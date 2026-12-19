@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import changelogRaw from "../CHANGELOG.md?raw";
 import {
   Activity,
   ArrowLeft,
@@ -52,6 +54,7 @@ import {
   applyAppThemeToRoot,
   AppSettingsConfig,
   DEFAULT_TERMINAL_THEME,
+  hasStoredAppSettings,
   loadAppSettings,
   loadThemeConfig,
   parseAppSettings,
@@ -88,6 +91,19 @@ import { TelemetryDrawer } from "./components/TelemetryDrawer";
 import { ResourcesWorkspace } from "./components/ResourcesWorkspace";
 import { VpsConfigWorkspace } from "./components/VpsConfigWorkspace";
 import { DashboardWorkspace } from "./components/DashboardWorkspace";
+import {
+  clearPendingUpdateMeta,
+  compareVersions,
+  loadLastSeenVersion,
+  loadPendingUpdateMeta,
+  normalizeVersion,
+  parseChangelogMarkdown,
+  resolveUpgradeChangelog,
+  saveLastSeenVersion,
+  savePendingUpdateMeta,
+  type ChangelogRelease,
+} from "./utils/changelog";
+import { ChangelogModal } from "./components/ChangelogModal";
 import { SessionLogsWorkspace } from "./components/SessionLogsWorkspace";
 import {
   getSettingsNavGroups,
@@ -102,6 +118,14 @@ const KEYCHAIN_TABS: TabResources[] = [
   "knownHosts",
   "connectionProxyProfiles",
 ];
+
+const BUNDLED_CHANGELOG = parseChangelogMarkdown(changelogRaw);
+
+type AutoUpdateState =
+  | { status: "idle" }
+  | { status: "downloading"; version: string; progressPercent: number | null }
+  | { status: "installing"; version: string }
+  | { status: "readyToRestart"; version: string; installedOnDisk: boolean };
 
 const EMPTY_RESOURCES: ResourcesStoreData = {
   groups: [],
@@ -187,32 +211,21 @@ export default function App() {
     values: Record<string, string>;
   } | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [pendingUpdate, setPendingUpdate] = useState<Update | null>(null);
-  const [isUpdating, setIsUpdating] = useState(false);
+  const [appVersion, setAppVersion] = useState("");
+  const [autoUpdate, setAutoUpdate] = useState<AutoUpdateState>({
+    status: "idle",
+  });
+  const [changelogModal, setChangelogModal] = useState<{
+    mode: "upgrade" | "history";
+    releases: ChangelogRelease[];
+    previousVersion?: string;
+    currentVersion: string;
+  } | null>(null);
   const t = getI18n(appSettings.language);
 
-  // Fails silently in dev (no endpoints) and on mobile (plugin not registered).
-  useEffect(() => {
-    check()
-      .then(setPendingUpdate)
-      .catch(() => undefined);
-  }, []);
-
-  const handleInstallUpdate = async () => {
-    // tauri-plugin-dialog replaces window.confirm with an async version, so await it.
-    if (!pendingUpdate || !(await window.confirm(t.updateConfirm))) return;
-    setIsUpdating(true);
-    try {
-      await pendingUpdate.downloadAndInstall();
-      await relaunch();
-    } catch (err) {
-      setIsUpdating(false);
-      window.alert(String(err));
-    }
-  };
-  const { isMacDesktop, isMobileApp } = useMemo(() => {
+  const { isMacDesktop, isWindowsDesktop, isMobileApp } = useMemo(() => {
     if (typeof navigator === "undefined") {
-      return { isMacDesktop: false, isMobileApp: false };
+      return { isMacDesktop: false, isWindowsDesktop: false, isMobileApp: false };
     }
     const ua = navigator.userAgent || "";
     const isIos =
@@ -220,10 +233,184 @@ export default function App() {
       (/Mac/i.test(navigator.platform) && (navigator.maxTouchPoints ?? 0) > 1);
     return {
       isMacDesktop: /Mac/i.test(navigator.platform) && !isIos,
+      isWindowsDesktop: /Win/i.test(navigator.platform) || /Windows/i.test(ua),
       // iOS/Android builds have no real PTY (only the embedded shell), so local tabs are disabled there
       isMobileApp: isIos || /Android/i.test(ua),
     };
   }, []);
+
+  const tabsCountRef = useRef(0);
+  useEffect(() => {
+    tabsCountRef.current = tabs.length;
+  }, [tabs.length]);
+
+  const appVersionRef = useRef("");
+  useEffect(() => {
+    appVersionRef.current = appVersion;
+  }, [appVersion]);
+
+  const updateCheckStartedRef = useRef(false);
+  const downloadedUpdateRef = useRef<Update | null>(null);
+  const closingForUpdateRef = useRef(false);
+
+  // Automatic zero-click update check & download (fails silently in dev and on mobile).
+  // Do NOT cancel this one-shot ref guard on unmount so React 18 StrictMode does not kill it.
+  useEffect(() => {
+    if (updateCheckStartedRef.current) return;
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    updateCheckStartedRef.current = true;
+
+    const runAutoUpdate = async () => {
+      try {
+        const update = await check();
+        if (!update) return;
+
+        const cleanVersion = normalizeVersion(update.version);
+        setAutoUpdate({
+          status: "downloading",
+          version: cleanVersion,
+          progressPercent: null,
+        });
+
+        let totalBytes = 0;
+        let downloadedBytes = 0;
+        await update.download((event) => {
+          if (event.event === "Started") {
+            totalBytes = event.data.contentLength ?? 0;
+          } else if (event.event === "Progress") {
+            downloadedBytes += event.data.chunkLength;
+            if (totalBytes > 0) {
+              const pct = Math.min(
+                99,
+                Math.round((downloadedBytes / totalBytes) * 100),
+              );
+              setAutoUpdate({
+                status: "downloading",
+                version: cleanVersion,
+                progressPercent: pct,
+              });
+            }
+          } else if (event.event === "Finished") {
+            setAutoUpdate({
+              status: "downloading",
+              version: cleanVersion,
+              progressPercent: 100,
+            });
+          }
+        });
+
+        savePendingUpdateMeta({
+          version: cleanVersion,
+          previousVersion: appVersionRef.current || undefined,
+          date: update.date,
+          body: update.body,
+        });
+
+        if (tabsCountRef.current === 0) {
+          setAutoUpdate({ status: "installing", version: cleanVersion });
+          await update.install({ restartAfterInstall: true });
+          await relaunch();
+          return;
+        }
+
+        if (!isWindowsDesktop) {
+          // macOS/Linux: replace bundle on disk without exiting active SSH sessions.
+          await update.install();
+          setAutoUpdate({
+            status: "readyToRestart",
+            version: cleanVersion,
+            installedOnDisk: true,
+          });
+        } else {
+          // Windows: NSIS installer exits the app on install(), so defer until close or user click.
+          downloadedUpdateRef.current = update;
+          setAutoUpdate({
+            status: "readyToRestart",
+            version: cleanVersion,
+            installedOnDisk: false,
+          });
+        }
+      } catch {
+        setAutoUpdate({ status: "idle" });
+      }
+    };
+
+    void runAutoUpdate();
+  }, [isWindowsDesktop]);
+
+  // Windows deferred install: apply downloaded update silently when the user closes the window.
+  useEffect(() => {
+    if (
+      autoUpdate.status !== "readyToRestart" ||
+      autoUpdate.installedOnDisk
+    ) {
+      return;
+    }
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+
+    const win = getCurrentWindow();
+    let unlisten: (() => void) | undefined;
+    let active = true;
+
+    win
+      .onCloseRequested(async (event) => {
+        if (closingForUpdateRef.current) return;
+        const pending = downloadedUpdateRef.current;
+        if (!pending) return;
+
+        closingForUpdateRef.current = true;
+        event.preventDefault();
+        try {
+          await pending.install({ restartAfterInstall: false });
+        } catch {
+          // Never trap the user unable to close the app.
+        } finally {
+          await win.destroy().catch(() => undefined);
+        }
+      })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [autoUpdate]);
+
+  const handleRestartForUpdate = async () => {
+    if (autoUpdate.status !== "readyToRestart") return;
+    if (tabsCountRef.current > 0) {
+      // tauri-plugin-dialog replaces window.confirm with an async version, so await it.
+      if (!(await window.confirm(t.updateRestartConfirm))) return;
+    }
+    const targetVersion = autoUpdate.version;
+    const needsInstall = !autoUpdate.installedOnDisk;
+    setAutoUpdate({ status: "installing", version: targetVersion });
+    try {
+      if (needsInstall && downloadedUpdateRef.current) {
+        closingForUpdateRef.current = true;
+        await downloadedUpdateRef.current.install({
+          restartAfterInstall: true,
+        });
+      }
+      await relaunch();
+    } catch (err) {
+      closingForUpdateRef.current = false;
+      setAutoUpdate({
+        status: "readyToRestart",
+        version: targetVersion,
+        installedOnDisk: !needsInstall,
+      });
+      window.alert(String(err));
+    }
+  };
 
   useEffect(() => {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
@@ -283,13 +470,22 @@ export default function App() {
   );
 
   const settingsSyncedRef = useRef(false);
+  const hadLocalSettingsOnMountRef = useRef(hasStoredAppSettings());
+  const lastSeenVersionRef = useRef(loadLastSeenVersion());
 
   useEffect(() => {
-    invoke<{
-      theme?: Partial<ThemeConfig>;
-      settings?: Partial<AppSettingsConfig>;
-    } | null>("get_ui_settings")
-      .then((disk) => {
+    const isTauri =
+      typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+    Promise.all([
+      invoke<{
+        theme?: Partial<ThemeConfig>;
+        settings?: Partial<AppSettingsConfig>;
+        lastSeenVersion?: string;
+      } | null>("get_ui_settings").catch(() => null),
+      isTauri ? getVersion().catch(() => "") : Promise.resolve(""),
+    ])
+      .then(([disk, rawVersion]) => {
         if (disk && (disk.theme || disk.settings)) {
           if (disk.theme) {
             const nextTheme = parseThemeConfig(disk.theme, disk.theme);
@@ -302,11 +498,64 @@ export default function App() {
             saveAppSettings(nextSettings);
             setAppSettings(nextSettings);
           }
-          settingsSyncedRef.current = true;
-        } else {
-          settingsSyncedRef.current = true;
+        }
+
+        const diskLastSeen =
+          typeof disk?.lastSeenVersion === "string"
+            ? normalizeVersion(disk.lastSeenVersion)
+            : "";
+        const localLastSeen = lastSeenVersionRef.current;
+        const storedLastSeen =
+          diskLastSeen && localLastSeen
+            ? compareVersions(diskLastSeen, localLastSeen) >= 0
+              ? diskLastSeen
+              : localLastSeen
+            : diskLastSeen || localLastSeen;
+        const isExistingInstall = Boolean(
+          disk !== null || hadLocalSettingsOnMountRef.current,
+        );
+
+        let nextLastSeen = storedLastSeen;
+        if (rawVersion) {
+          const curr = normalizeVersion(rawVersion);
+          setAppVersion(curr);
+          const resolution = resolveUpgradeChangelog({
+            currentVersion: curr,
+            lastSeenVersion: storedLastSeen,
+            isExistingInstall,
+            bundledReleases: BUNDLED_CHANGELOG,
+            pendingUpdateMeta: loadPendingUpdateMeta(),
+          });
+          if (!storedLastSeen || compareVersions(curr, storedLastSeen) > 0) {
+            nextLastSeen = curr;
+          }
+          if (nextLastSeen) {
+            lastSeenVersionRef.current = nextLastSeen;
+            saveLastSeenVersion(nextLastSeen);
+          }
+          if (resolution.shouldShow) {
+            clearPendingUpdateMeta();
+            setChangelogModal({
+              mode: "upgrade",
+              releases: resolution.releases,
+              previousVersion: resolution.previousVersion,
+              currentVersion: resolution.currentVersion,
+            });
+          }
+        }
+
+        settingsSyncedRef.current = true;
+        if (!disk || (rawVersion && diskLastSeen !== nextLastSeen)) {
           invoke("save_ui_settings", {
-            data: { theme: loadThemeConfig(), settings: loadAppSettings() },
+            data: {
+              theme: disk?.theme
+                ? parseThemeConfig(disk.theme, disk.theme)
+                : loadThemeConfig(),
+              settings: disk?.settings
+                ? parseAppSettings(disk.settings)
+                : loadAppSettings(),
+              lastSeenVersion: lastSeenVersionRef.current || undefined,
+            },
           }).catch(() => undefined);
         }
       })
@@ -321,7 +570,11 @@ export default function App() {
     saveAppSettings(appSettings);
     if (settingsSyncedRef.current) {
       invoke("save_ui_settings", {
-        data: { theme: themeConfig, settings: appSettings },
+        data: {
+          theme: themeConfig,
+          settings: appSettings,
+          lastSeenVersion: lastSeenVersionRef.current || undefined,
+        },
       }).catch(() => undefined);
     }
   }, [themeConfig, appSettings]);
@@ -1567,19 +1820,34 @@ export default function App() {
             </>
           )}
 
-          {pendingUpdate && (
+          {autoUpdate.status === "downloading" && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-secondary/70 text-muted-foreground border border-border/70 text-xs font-medium">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
+              <span>
+                {autoUpdate.progressPercent !== null
+                  ? t.updateDownloadingPct
+                      .replace("{v}", autoUpdate.version)
+                      .replace("{p}", String(autoUpdate.progressPercent))
+                  : t.updateDownloading.replace("{v}", autoUpdate.version)}
+              </span>
+            </span>
+          )}
+          {autoUpdate.status === "installing" && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/15 text-primary border border-primary/40 text-xs font-semibold">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              <span>{t.updateInstalling}</span>
+            </span>
+          )}
+          {autoUpdate.status === "readyToRestart" && (
             <button
               type="button"
-              onClick={handleInstallUpdate}
-              disabled={isUpdating}
-              title={t.updateConfirm}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/15 text-primary border border-primary/40 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+              onClick={handleRestartForUpdate}
+              title={t.updateReadyTooltip}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/15 text-primary border border-primary/40 text-xs font-semibold transition-all cursor-pointer hover:bg-primary/25"
             >
               <Download className="w-3.5 h-3.5" />
               <span>
-                {isUpdating
-                  ? t.updateInstalling
-                  : `${t.updateBtn} v${pendingUpdate.version.split("+")[0]}`}
+                {t.updateReadyRestart.replace("{v}", autoUpdate.version)}
               </span>
             </button>
           )}
@@ -2046,6 +2314,14 @@ export default function App() {
               onChangeTheme={handleUpdateTheme}
               onChangeAppSettings={handleUpdateAppSettings}
               onUpdateResources={handleUpdateResources}
+              onOpenChangelog={() =>
+                setChangelogModal({
+                  mode: "history",
+                  releases: BUNDLED_CHANGELOG,
+                  currentVersion:
+                    appVersion || BUNDLED_CHANGELOG[0]?.version || "",
+                })
+              }
             />
           )}
         </main>
@@ -2768,6 +3044,18 @@ export default function App() {
           </div>
         );
       })()}
+
+      {changelogModal && (
+        <ChangelogModal
+          language={appSettings.language}
+          mode={changelogModal.mode}
+          currentVersion={changelogModal.currentVersion}
+          previousVersion={changelogModal.previousVersion}
+          releases={changelogModal.releases}
+          allReleases={BUNDLED_CHANGELOG}
+          onClose={() => setChangelogModal(null)}
+        />
+      )}
 
       {workspaceNotice && (
         <div className="fixed bottom-4 right-4 z-50 max-w-sm px-3.5 py-2.5 rounded-xl bg-popover border border-warning/40 text-xs text-foreground shadow-2xl flex items-center gap-2.5">

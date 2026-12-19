@@ -137,10 +137,24 @@ export interface AppI18nStrings {
   settingsTmuxLocalLabel: string;
   settingsTmuxLocalDesc: string;
 
-  // App Update
-  updateBtn: string;
+  // App Update & Changelog
   updateInstalling: string;
-  updateConfirm: string;
+  updateDownloading: string;
+  updateDownloadingPct: string;
+  updateReadyRestart: string;
+  updateReadyTooltip: string;
+  updateRestartConfirm: string;
+  changelogWhatsNewTitle: string;
+  changelogHistoryTitle: string;
+  changelogAutoUpdatedBadge: string;
+  changelogCurrentBadge: string;
+  changelogRemoteNotesHint: string;
+  changelogShowAll: string;
+  changelogShowLatest: string;
+  changelogGotIt: string;
+  changelogClose: string;
+  changelogViewBtn: string;
+  changelogEmpty: string;
 
   // Server Config (VPS) — shared
   vpsCommonApply: string;
@@ -628,10 +642,25 @@ const VI_STRINGS: AppI18nStrings = {
   settingsTmuxLocalDesc:
     "Tự gắn vào session 'ssh-box' trên máy cục bộ (bỏ qua nếu chưa cài tmux)",
 
-  updateBtn: "Cập nhật",
   updateInstalling: "Đang cập nhật...",
-  updateConfirm:
-    "Tải bản mới và khởi động lại app? Các phiên SSH đang mở sẽ bị ngắt.",
+  updateDownloading: "Đang tải v{v}...",
+  updateDownloadingPct: "Đang tải v{v} ({p}%)",
+  updateReadyRestart: "v{v} sẵn sàng · Khởi động lại",
+  updateReadyTooltip:
+    "Bản mới sẽ tự áp dụng khi đóng app, hoặc bấm để khởi động lại ngay.",
+  updateRestartConfirm:
+    "Khởi động lại SSH Box để áp dụng bản mới? Các phiên SSH đang mở sẽ bị ngắt.",
+  changelogWhatsNewTitle: "Có gì mới",
+  changelogHistoryTitle: "Lịch sử cập nhật",
+  changelogAutoUpdatedBadge: "Đã tự động cập nhật",
+  changelogCurrentBadge: "Hiện tại",
+  changelogRemoteNotesHint: "Ghi chú phát hành",
+  changelogShowAll: "Xem tất cả phiên bản",
+  changelogShowLatest: "Chỉ xem bản mới cập nhật",
+  changelogGotIt: "Đã hiểu",
+  changelogClose: "Đóng",
+  changelogViewBtn: "Xem Changelog",
+  changelogEmpty: "Chưa có ghi chú thay đổi cho phiên bản này.",
   vpsCommonApply: "Áp dụng",
   vpsCommonDiscard: "Bỏ",
   vpsCommonPreviewApply: "Xem trước & áp dụng",
@@ -1162,10 +1191,25 @@ const EN_STRINGS: AppI18nStrings = {
   settingsTmuxLocalDesc:
     "Attach or create 'ssh-box' session in local shells (falls back if tmux is missing)",
 
-  updateBtn: "Update",
   updateInstalling: "Updating...",
-  updateConfirm:
-    "Download the new version and restart the app? Open SSH sessions will be closed.",
+  updateDownloading: "Downloading v{v}...",
+  updateDownloadingPct: "Downloading v{v} ({p}%)",
+  updateReadyRestart: "v{v} ready · Restart",
+  updateReadyTooltip:
+    "Will apply automatically on next launch, or click to restart now.",
+  updateRestartConfirm:
+    "Restart SSH Box to apply the update? Open SSH sessions will be closed.",
+  changelogWhatsNewTitle: "What's New",
+  changelogHistoryTitle: "Changelog",
+  changelogAutoUpdatedBadge: "Updated automatically",
+  changelogCurrentBadge: "Current",
+  changelogRemoteNotesHint: "Release notes",
+  changelogShowAll: "View all versions",
+  changelogShowLatest: "Show latest update only",
+  changelogGotIt: "Got it",
+  changelogClose: "Close",
+  changelogViewBtn: "View Changelog",
+  changelogEmpty: "No release notes available for this version.",
   vpsCommonApply: "Apply",
   vpsCommonDiscard: "Discard",
   vpsCommonPreviewApply: "Preview & apply",

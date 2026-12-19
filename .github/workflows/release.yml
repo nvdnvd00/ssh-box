@@ -1,4 +1,4 @@
-# Every push to main is a release: build Windows + macOS, then publish one GitHub Release whose latest.json feeds the Tauri updater.
+# Every push to main is a release: build Windows + macOS + Linux, then publish one GitHub Release whose latest.json feeds the Tauri updater.
 # Needs secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
 name: Release
 
@@ -31,6 +31,12 @@ jobs:
             files: |
               src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz*
               src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          - os: ubuntu-22.04
+            # Build on 22.04 (glibc 2.35) for broad compatibility across modern Linux distros.
+            args: --bundles deb,appimage
+            files: |
+              src-tauri/target/release/bundle/appimage/*.AppImage*
+              src-tauri/target/release/bundle/deb/*.deb
     runs-on: ${{ matrix.os }}
     outputs:
       # Both legs compute the same value, so whichever finishes last is fine.
@@ -43,6 +49,10 @@ jobs:
           cache: npm
       - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: npm ci
       - name: Build
         id: build
@@ -50,6 +60,8 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          NO_STRIP: true
         run: |
           # Version = package.json major.minor + run number as the last part (0.2.5), the same everywhere.
           # run_number restarts at 1 if this file is renamed: bump the minor in package.json when that happens.
@@ -84,8 +96,10 @@ jobs:
           mv Windows/*-setup.exe ssh-box-setup.exe
           mv macOS/macos/*.app.tar.gz ssh-box.app.tar.gz
           mv macOS/dmg/*.dmg ssh-box.dmg
+          mv Linux/appimage/*.AppImage ssh-box.AppImage
+          mv Linux/deb/*.deb ssh-box.deb
           # The universal .app serves both Mac platform keys.
-          node -e 'const fs=require("fs");const [version,url,winSig,macSig]=process.argv.slice(1);const mac={signature:fs.readFileSync(macSig,"utf8"),url:url+"/ssh-box.app.tar.gz"};fs.writeFileSync("latest.json",JSON.stringify({version,pub_date:new Date().toISOString(),platforms:{"windows-x86_64":{signature:fs.readFileSync(winSig,"utf8"),url:url+"/ssh-box-setup.exe"},"darwin-aarch64":mac,"darwin-x86_64":mac}},null,2))' "$VERSION" "$URL" Windows/*-setup.exe.sig macOS/macos/*.app.tar.gz.sig
+          node -e 'const fs=require("fs");const [version,url,winSig,macSig,linuxSig]=process.argv.slice(1);const mac={signature:fs.readFileSync(macSig,"utf8"),url:url+"/ssh-box.app.tar.gz"};fs.writeFileSync("latest.json",JSON.stringify({version,pub_date:new Date().toISOString(),platforms:{"windows-x86_64":{signature:fs.readFileSync(winSig,"utf8"),url:url+"/ssh-box-setup.exe"},"darwin-aarch64":mac,"darwin-x86_64":mac,"linux-x86_64":{signature:fs.readFileSync(linuxSig,"utf8"),url:url+"/ssh-box.AppImage"}}},null,2))' "$VERSION" "$URL" Windows/*-setup.exe.sig macOS/macos/*.app.tar.gz.sig Linux/appimage/*.AppImage.sig
           # gh uploads the assets to a draft and publishes it only once all of them are there.
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "$VERSION" --latest --generate-notes ssh-box-setup.exe ssh-box.app.tar.gz ssh-box.dmg latest.json
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$VERSION" --latest --generate-notes ssh-box-setup.exe ssh-box.app.tar.gz ssh-box.dmg ssh-box.AppImage ssh-box.deb latest.json
           cat latest.json

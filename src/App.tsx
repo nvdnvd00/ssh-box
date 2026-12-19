@@ -90,7 +90,11 @@ import {
 import { SplitWorkspace } from "./components/SplitWorkspace";
 import { normalizeTerminalInput } from "./components/TerminalPane";
 import { TelemetryDrawer } from "./components/TelemetryDrawer";
-import { AiDrawer, PendingAiPrompt } from "./components/AiDrawer";
+import {
+  AiDrawer,
+  AiSwitchTargetInfo,
+  PendingAiPrompt,
+} from "./components/AiDrawer";
 import { ResourcesWorkspace } from "./components/ResourcesWorkspace";
 import { VpsConfigWorkspace } from "./components/VpsConfigWorkspace";
 import { DashboardWorkspace } from "./components/DashboardWorkspace";
@@ -184,6 +188,7 @@ export default function App() {
   );
   const [telemetryDrawerOpen, setTelemetryDrawerOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiPinnedPaneId, setAiPinnedPaneId] = useState<string | null>(null);
   const [aiContextSharingEnabled, setAiContextSharingEnabled] = useState(true);
   const [aiActiveContainer, setAiActiveContainer] = useState<{
     id: string;
@@ -1571,55 +1576,167 @@ export default function App() {
 
   const currentTerminalMetrics = metricsMap[activeTerminalHostId] ?? null;
 
+  const aiDrawerAllowed =
+    (workspaceView === "terminal" && Boolean(activeLeaf)) ||
+    (workspaceView === "resources" && resourceSubTab === "docker");
+
+  const isAiTuiMode = appSettings.aiPreferredMode === "tui";
+
+  const allPaneEntries = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        leaf: LeafPaneNode;
+        tab: WorkspaceTab;
+        paneIndex: number;
+        totalPanesInTab: number;
+      }
+    >();
+    for (const tab of tabs) {
+      const leaves = collectLeaves(tab.root);
+      const totalPanesInTab = leaves.length;
+      leaves.forEach((leaf, idx) => {
+        map.set(leaf.paneId, {
+          leaf,
+          tab,
+          paneIndex: idx + 1,
+          totalPanesInTab,
+        });
+      });
+    }
+    return map;
+  }, [tabs]);
+
+  const openPaneIds = useMemo(
+    () => Array.from(allPaneEntries.keys()),
+    [allPaneEntries],
+  );
+
+  // Keep Terminal AI pinned to a single valid pane; reset pin when drawer closes so reopening binds freshly.
+  useEffect(() => {
+    if (!aiDrawerOpen) {
+      if (aiPinnedPaneId !== null) setAiPinnedPaneId(null);
+      return;
+    }
+    if (!isAiTuiMode) return;
+    if (!aiPinnedPaneId || !allPaneEntries.has(aiPinnedPaneId)) {
+      const fallback = activeLeaf?.paneId ?? null;
+      if (fallback !== aiPinnedPaneId) setAiPinnedPaneId(fallback);
+    }
+  }, [aiDrawerOpen, isAiTuiMode, aiPinnedPaneId, allPaneEntries, activeLeaf]);
+
+  const effectiveAiEntry = useMemo(() => {
+    if (isAiTuiMode && aiPinnedPaneId && allPaneEntries.has(aiPinnedPaneId)) {
+      return allPaneEntries.get(aiPinnedPaneId)!;
+    }
+    if (activeLeaf && allPaneEntries.has(activeLeaf.paneId)) {
+      return allPaneEntries.get(activeLeaf.paneId)!;
+    }
+    return null;
+  }, [isAiTuiMode, aiPinnedPaneId, allPaneEntries, activeLeaf]);
+
+  const effectiveAiLeaf = effectiveAiEntry?.leaf ?? activeLeaf;
+  const effectiveAiHostId =
+    effectiveAiLeaf?.kind === "ssh" && effectiveAiLeaf.host
+      ? effectiveAiLeaf.host.id
+      : "local";
+  const effectiveAiMetrics = metricsMap[effectiveAiHostId] ?? null;
+
+  const formatLeafHostLabel = (leaf: LeafPaneNode | null): string =>
+    leaf?.kind === "ssh" && leaf.host
+      ? `${leaf.host.user}@${leaf.host.alias || leaf.host.hostname}`
+      : "Local";
+
   const currentAiContext = useMemo<AgentActiveContext>(() => {
-    const openPanes = tabs.flatMap((tab) =>
-      collectLeaves(tab.root).map((leaf) => ({
-        paneId: leaf.paneId,
-        kind: leaf.kind,
-        hostId: leaf.kind === "ssh" && leaf.host ? leaf.host.id : "local",
-        hostLabel:
-          leaf.kind === "ssh" && leaf.host
-            ? `${leaf.host.user}@${leaf.host.alias || leaf.host.hostname}`
-            : "Local",
-        hostTags: leaf.kind === "ssh" && leaf.host?.tags ? leaf.host.tags : [],
-        status: leaf.status,
-      })),
-    );
-    const activeTags =
-      activeLeaf?.kind === "ssh" && activeLeaf.host?.tags
-        ? activeLeaf.host.tags
+    const containerHost =
+      aiActiveContainer?.hostId &&
+      aiActiveContainer.hostId !== "local" &&
+      (workspaceView !== "terminal" || effectiveAiLeaf?.kind !== "ssh")
+        ? hosts.find((h) => h.id === aiActiveContainer.hostId) ?? null
+        : null;
+    const activeTags = containerHost
+      ? containerHost.tags ?? []
+      : effectiveAiLeaf?.kind === "ssh" && effectiveAiLeaf.host?.tags
+        ? effectiveAiLeaf.host.tags
         : [];
-    const activeHostId =
-      activeLeaf?.kind === "ssh" && activeLeaf.host
-        ? activeLeaf.host.id
-        : activeTerminalHostId || "local";
-    const activeHostLabel =
-      activeLeaf?.kind === "ssh" && activeLeaf.host
-        ? `${activeLeaf.host.user}@${activeLeaf.host.alias || activeLeaf.host.hostname}`
-        : activeTerminalHostId && activeTerminalHostId !== "local"
-          ? activeTerminalHostId
+    const activeHostId = containerHost
+      ? containerHost.id
+      : effectiveAiLeaf?.kind === "ssh" && effectiveAiLeaf.host
+        ? effectiveAiLeaf.host.id
+        : effectiveAiHostId || "local";
+    const activeHostLabel = containerHost
+      ? `${containerHost.user}@${containerHost.alias || containerHost.hostname}`
+      : effectiveAiLeaf?.kind === "ssh" && effectiveAiLeaf.host
+        ? `${effectiveAiLeaf.host.user}@${effectiveAiLeaf.host.alias || effectiveAiLeaf.host.hostname}`
+        : effectiveAiHostId && effectiveAiHostId !== "local"
+          ? effectiveAiHostId
           : "Local";
+    const scopedMetrics = containerHost
+      ? metricsMap[containerHost.id] ?? null
+      : effectiveAiMetrics;
     return {
-      activePaneId: activeLeaf?.paneId ?? null,
-      paneKind: activeLeaf?.kind ?? null,
+      activePaneId: effectiveAiLeaf?.paneId ?? null,
+      paneKind: effectiveAiLeaf?.kind ?? null,
       hostId: activeHostId,
       hostLabel: activeHostLabel,
       hostTags: activeTags,
-      osInfo: currentTerminalMetrics?.osName ?? null,
+      osInfo: scopedMetrics?.osName ?? null,
       activeContainerId: aiActiveContainer?.id ?? null,
       activeContainerName: aiActiveContainer?.name ?? null,
       contextSharingEnabled: aiContextSharingEnabled,
-      openPanes,
-      latestMetrics: aiContextSharingEnabled ? currentTerminalMetrics : null,
+      openPanes: [],
+      latestMetrics: aiContextSharingEnabled ? scopedMetrics : null,
     };
   }, [
-    tabs,
-    activeLeaf,
-    activeTerminalHostId,
-    currentTerminalMetrics,
+    hosts,
+    workspaceView,
+    effectiveAiLeaf,
+    effectiveAiHostId,
+    effectiveAiMetrics,
+    metricsMap,
     aiActiveContainer,
     aiContextSharingEnabled,
   ]);
+
+  const aiBoundPaneId =
+    aiDrawerOpen && aiDrawerAllowed && workspaceView === "terminal"
+      ? (effectiveAiLeaf?.paneId ?? null)
+      : null;
+
+  const aiPaneBadge =
+    workspaceView === "terminal" &&
+    effectiveAiEntry &&
+    effectiveAiEntry.totalPanesInTab > 1
+      ? `#${effectiveAiEntry.paneIndex}`
+      : null;
+
+  const aiFocusedSwitchTarget = useMemo<AiSwitchTargetInfo | null>(() => {
+    if (!isAiTuiMode || workspaceView !== "terminal" || !effectiveAiEntry) {
+      return null;
+    }
+    const focusedEntry = activeLeaf
+      ? allPaneEntries.get(activeLeaf.paneId) ?? null
+      : null;
+    if (!focusedEntry || focusedEntry.leaf.paneId === effectiveAiEntry.leaf.paneId) {
+      return null;
+    }
+    return {
+      paneBadge:
+        focusedEntry.totalPanesInTab > 1
+          ? `#${focusedEntry.paneIndex}`
+          : null,
+      hostLabel: formatLeafHostLabel(focusedEntry.leaf),
+      isOtherTab: focusedEntry.tab.id !== effectiveAiEntry.tab.id,
+      tabTitle: focusedEntry.tab.title,
+    };
+  }, [isAiTuiMode, workspaceView, effectiveAiEntry, activeLeaf, allPaneEntries]);
+
+  const aiScopeKey =
+    workspaceView === "resources" && resourceSubTab === "docker"
+      ? aiActiveContainer
+        ? `docker:${aiActiveContainer.id}`
+        : "docker"
+      : (effectiveAiLeaf?.paneId ?? "default");
 
   useEffect(() => {
     invoke("update_agent_policy", {
@@ -1899,23 +2016,29 @@ export default function App() {
                 <Activity className="w-3.5 h-3.5" />
               </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setAiDrawerOpen((p) => {
-                    const next = !p;
-                    if (next) setTelemetryDrawerOpen(false);
-                    return next;
-                  })
-                }
-                title={t.aiTitle}
-                className={toolBtnClass(aiDrawerOpen)}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-              </button>
-
               <span className="w-px h-5 bg-border/80 mx-1" />
             </>
+          )}
+
+          {aiDrawerAllowed && (
+            <button
+              type="button"
+              onClick={() =>
+                setAiDrawerOpen((p) => {
+                  const next = !p;
+                  if (next) setTelemetryDrawerOpen(false);
+                  return next;
+                })
+              }
+              title={t.aiTitle}
+              className={`${toolBtnClass(aiDrawerOpen)} ${aiDrawerOpen ? "ai-orb-breathe" : ""}`}
+            >
+              <Sparkles
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                  aiDrawerOpen ? "scale-110" : ""
+                }`}
+              />
+            </button>
           )}
 
           {autoUpdate.status === "downloading" && (
@@ -2262,6 +2385,7 @@ export default function App() {
                   node={tab.root}
                   activePaneId={tab.activePaneId}
                   totalPanes={collectLeaves(tab.root).length}
+                  aiBoundPaneId={aiBoundPaneId}
                   themeConfig={themeConfig}
                   isVisible={
                     workspaceView === "terminal" && tab.id === activeTab?.id
@@ -2281,6 +2405,8 @@ export default function App() {
                   }
                   onOpenSessionLogs={() => setSessionLogsModalOpen(true)}
                   onAskAi={(leaf, snippet) => {
+                    handleFocusPane(leaf.paneId);
+                    setAiPinnedPaneId(leaf.paneId);
                     setTelemetryDrawerOpen(false);
                     setAiDrawerOpen(true);
                     if (snippet) {
@@ -2571,9 +2697,16 @@ export default function App() {
           />
         )}
 
-        {/* Phase 1 AI Agent Drawer (TUI + Local MCP Bridge + Approval Gate) */}
+        {/* Phase 1+2 AI Agent Drawer (Only on Terminal or Docker views; keeps Sidebar chat history when hidden) */}
         <AiDrawer
-          isOpen={aiDrawerOpen}
+          isOpen={aiDrawerOpen && aiDrawerAllowed}
+          scopeKey={aiScopeKey}
+          openPaneIds={openPaneIds}
+          paneBadge={aiPaneBadge}
+          focusedSwitchTarget={aiFocusedSwitchTarget}
+          onSwitchToFocusedTarget={() =>
+            setAiPinnedPaneId(activeLeaf?.paneId ?? null)
+          }
           themeConfig={themeConfig}
           appSettings={appSettings}
           language={appSettings.language}
@@ -2593,6 +2726,7 @@ export default function App() {
               aiExecutionPolicy: policy,
             }))
           }
+          onClearContainer={() => setAiActiveContainer(null)}
         />
       </div>
 

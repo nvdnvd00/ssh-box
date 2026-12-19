@@ -227,6 +227,51 @@ pub fn clear_session_logs_at(
     list_session_logs_at(dir, None)
 }
 
+pub fn sanitize_log_host_slug(host_label: &str) -> String {
+    let raw: String = host_label
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = raw.trim_matches(|c: char| c == '_' || c == '.' || c == '-');
+    let slug = if trimmed.is_empty() { "local" } else { trimmed };
+    slug.chars().take(48).collect()
+}
+
+pub fn append_ai_audit_line_at(dir: &Path, host_label: &str, line: &str) -> Result<PathBuf, String> {
+    use std::fs::OpenOptions;
+    use std::io::Write;
+
+    fs::create_dir_all(dir).map_err(|e| format!("Failed to create session logs dir: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    }
+
+    let slug = sanitize_log_host_slug(host_label);
+    let path = dir.join(format!("ai-audit-{slug}.log"));
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| format!("Failed to open AI audit session log: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+    writeln!(file, "{line}").map_err(|e| format!("Failed to write AI audit session log: {e}"))?;
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,6 +333,25 @@ mod tests {
         // Clear all removes everything
         let cleared = clear_session_logs_at(&tmp, None).unwrap();
         assert!(cleared.is_empty());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn appends_ai_audit_line_visible_in_session_logs() {
+        let tmp = std::env::temp_dir().join(format!("ssh-box-ai-audit-log-{}", uuid::Uuid::new_v4()));
+        let path = append_ai_audit_line_at(&tmp, "root@Prod API:22", "[1] [AI:run_ssh_command] ok")
+            .unwrap();
+        assert!(path.exists());
+        let file_name = path.file_name().unwrap().to_string_lossy().to_string();
+        assert!(file_name.starts_with("ai-audit-") && file_name.ends_with(".log"));
+
+        let listed = list_session_logs_at(&tmp, Some("AI:run_ssh_command")).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].file_name, file_name);
+
+        let page = read_session_log_at(&tmp, &file_name, Some(0), None).unwrap();
+        assert!(page.content.contains("[AI:run_ssh_command] ok"));
 
         let _ = fs::remove_dir_all(&tmp);
     }

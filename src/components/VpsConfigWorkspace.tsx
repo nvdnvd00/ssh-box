@@ -148,7 +148,8 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
 
   return (
     <div className="flex flex-col h-full min-w-0">
-      <div className="border-b border-border/70 px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="border-b border-border/70 px-4 sm:px-6 py-3">
+        <div className="max-w-5xl mx-auto w-full flex flex-wrap items-center gap-x-3 gap-y-2">
         <SelectField
           size="sm"
           className="w-full sm:w-64"
@@ -192,10 +193,12 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
             <RefreshCw className={`w-4 h-4 ${probing ? "animate-spin" : ""}`} />
           </button>
         )}
+        </div>
       </div>
 
       {probe && !isLocal && (
-      <div className="border-b border-border/70 px-2 flex gap-1 overflow-x-auto">
+      <div className="border-b border-border/70 px-4 sm:px-6 overflow-x-auto">
+        <div className="max-w-5xl mx-auto w-full flex gap-1">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -210,11 +213,12 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
             {tab.label}
           </button>
         ))}
+        </div>
       </div>
       )}
 
       <div className="flex-1 overflow-y-auto select-text">
-        <div className="max-w-4xl mx-auto w-full p-4 sm:p-6 space-y-4">
+        <div className="max-w-5xl mx-auto w-full p-4 sm:p-6 space-y-4">
           {isLocal && localOsError && <Notice tone="danger">{localOsError}</Notice>}
           {isLocal && localOs && <InstallerStudio key="local" vps={vps} os={localOs} />}
           {!isLocal && probeError && <Notice tone="danger">{probeError}</Notice>}

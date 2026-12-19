@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   Check,
   CornerDownLeft,
+  FileCode2,
+  Lock,
   RefreshCw,
   RotateCcw,
   Settings,
@@ -15,6 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal as TerminalIcon,
+  Undo2,
   X,
 } from "lucide-react";
 import type {
@@ -22,13 +25,20 @@ import type {
   AgentApprovalRequest,
   AgentCommandStagedEvent,
   AgentExecutionPolicy,
+  AgentFileBackupRecord,
+  AgentFileEditRequest,
   AgentRuntimeKind,
   AgentRuntimeOverrides,
+  AiDrawerMode,
   ApprovalDecision,
   CommandRisk,
   DetectedAgentRuntime,
+  FileEditDecision,
   StartAgentSessionResponse,
 } from "../types";
+import { AiSidebarView } from "./AiSidebarView";
+import { computeImeDiff, normalizeTerminalInput } from "./TerminalPane";
+import { isApplePlatform } from "../shortcuts";
 import {
   AppLanguage,
   AppSettingsConfig,
@@ -43,8 +53,20 @@ export interface PendingAiPrompt {
   text: string;
 }
 
+export interface AiSwitchTargetInfo {
+  paneBadge: string | null;
+  hostLabel: string;
+  isOtherTab: boolean;
+  tabTitle?: string;
+}
+
 interface AiDrawerProps {
   isOpen: boolean;
+  scopeKey: string;
+  openPaneIds: string[];
+  paneBadge?: string | null;
+  focusedSwitchTarget?: AiSwitchTargetInfo | null;
+  onSwitchToFocusedTarget?: () => void;
   themeConfig: ThemeConfig;
   appSettings: AppSettingsConfig;
   language: AppLanguage;
@@ -56,6 +78,7 @@ interface AiDrawerProps {
   onClose: () => void;
   onOpenAiSettings: () => void;
   onChangePolicy: (policy: AgentExecutionPolicy) => void;
+  onClearContainer?: () => void;
 }
 
 const textEncoder = new TextEncoder();
@@ -83,10 +106,16 @@ function buildOverrides(settings: AppSettingsConfig): AgentRuntimeOverrides {
   return {
     claudePath: settings.aiClaudePath ?? "",
     codexPath: settings.aiCodexPath ?? "",
-    customCommand: settings.aiCustomCommand ?? "",
-    customArgs: settings.aiCustomArgs ?? "",
+    opencodePath: settings.aiOpencodePath ?? "",
   };
 }
+
+const ACP_LABELS: Record<string, string> = {
+  opencode: "OpenCode",
+  gemini: "Gemini CLI",
+  claudeAcp: "Claude Agent",
+  codexAcp: "Codex",
+};
 
 interface AiTuiViewProps {
   runtimeKind: AgentRuntimeKind;
@@ -117,6 +146,7 @@ const AiTuiView: React.FC<AiTuiViewProps> = ({
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const sessionRef = useRef<StartAgentSessionResponse | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
   const onSessionChangeRef = useRef(onSessionChange);
   const onErrorRef = useRef(onError);
   const onConsumePromptRef = useRef(onConsumePendingPrompt);
@@ -134,7 +164,7 @@ const AiTuiView: React.FC<AiTuiViewProps> = ({
     let cancelled = false;
     let activeSession: StartAgentSessionResponse | null = null;
     let resizeObserver: ResizeObserver | null = null;
-    let inputDisposable: { dispose: () => void } | null = null;
+    let trackedInput = "";
 
     const term = new Terminal({
       cursorBlink: true,
@@ -155,6 +185,241 @@ const AiTuiView: React.FC<AiTuiViewProps> = ({
     term.open(el);
     termRef.current = term;
     fitRef.current = fitAddon;
+
+    const sendRawStringToPty = (str: string) => {
+      if (!activeSession) return;
+      const normalized = normalizeTerminalInput(str);
+      if (!normalized) return;
+      if (term.hasSelection()) {
+        term.clearSelection();
+      }
+      invoke("write_pane_input", {
+        paneId: activeSession.paneId,
+        data: Array.from(textEncoder.encode(normalized)),
+      }).catch(() => undefined);
+    };
+
+    const resetTextareaBuffer = (resetImeContext = false) => {
+      const hadText =
+        trackedInput.length > 0 ||
+        Boolean(term.textarea && term.textarea.value.length > 0);
+      trackedInput = "";
+      if (term.textarea) {
+        term.textarea.value = "";
+        if (resetImeContext && hadText) {
+          term.textarea.blur();
+          term.textarea.focus({ preventScroll: true });
+        }
+      }
+    };
+
+    const onWindowBlur = () => {
+      resetTextareaBuffer(true);
+    };
+    window.addEventListener("blur", onWindowBlur);
+
+    // Intercept composition & input events in capture phase before xterm's CompositionHelper drops/locks them on macOS WKWebView
+    const onCompositionEvent = (e: Event) => {
+      if (e.target === term.textarea) {
+        e.stopPropagation();
+      }
+    };
+
+    const onTextareaInput = (e: Event) => {
+      if (!term.textarea || e.target !== term.textarea) return;
+      e.stopPropagation();
+
+      const inputType = (e as InputEvent).inputType;
+      if (inputType === "insertFromPaste" || inputType === "insertFromDrop") {
+        resetTextareaBuffer(false);
+        return;
+      }
+
+      const rawValue = normalizeTerminalInput(term.textarea.value);
+      if (rawValue.includes("\n") || rawValue.includes("\r")) {
+        const cleanValue = rawValue.replace(/[\r\n]+/g, "");
+        const { backspaces, insertText } = computeImeDiff(
+          trackedInput,
+          cleanValue,
+        );
+        const delta = "\x7f".repeat(backspaces) + insertText;
+        if (delta) {
+          sendRawStringToPty(delta);
+        }
+        resetTextareaBuffer(true);
+        sendRawStringToPty("\r");
+        return;
+      }
+
+      const { backspaces, insertText } = computeImeDiff(trackedInput, rawValue);
+      trackedInput = rawValue;
+
+      const payload = "\x7f".repeat(backspaces) + insertText;
+      if (payload) {
+        sendRawStringToPty(payload);
+      }
+
+      if (rawValue.endsWith(" ") || rawValue.endsWith("\t")) {
+        trackedInput = "";
+        term.textarea.value = "";
+      }
+    };
+
+    const onPasteReset = () => {
+      resetTextareaBuffer(false);
+    };
+
+    const onContextMenuReset = () => {
+      trackedInput = "";
+    };
+
+    el.addEventListener("compositionstart", onCompositionEvent, true);
+    el.addEventListener("compositionupdate", onCompositionEvent, true);
+    el.addEventListener("compositionend", onCompositionEvent, true);
+    el.addEventListener("input", onTextareaInput, true);
+    el.addEventListener("paste", onPasteReset, true);
+    el.addEventListener("contextmenu", onContextMenuReset, true);
+
+    term.attachCustomKeyEventHandler((ev: KeyboardEvent) => {
+      const isModifierOnly =
+        ev.key === "Shift" ||
+        ev.key === "Control" ||
+        ev.key === "Alt" ||
+        ev.key === "Meta";
+
+      if (isApplePlatform && ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+        const key = ev.key.toLowerCase();
+        if (key === "c" && term.hasSelection()) {
+          if (ev.type === "keydown") {
+            ev.preventDefault();
+            navigator.clipboard
+              .writeText(term.getSelection())
+              .catch(() => undefined);
+            term.clearSelection();
+          }
+          return false;
+        }
+        if (key === "v") {
+          if (ev.type === "keydown") {
+            resetTextareaBuffer(false);
+          }
+          return false;
+        }
+        if (key === "a") {
+          if (ev.type === "keydown") {
+            ev.preventDefault();
+            term.selectAll();
+          }
+          return false;
+        }
+      }
+      if (ev.metaKey) {
+        if (ev.type === "keydown" && !isModifierOnly) {
+          resetTextareaBuffer(true);
+        }
+        return true;
+      }
+
+      // Treat Option+Space (Alt+Space) on macOS as a standard ASCII space so it never inserts NBSP (\u00A0)
+      if (
+        ev.altKey &&
+        !ev.ctrlKey &&
+        !ev.metaKey &&
+        (ev.code === "Space" || ev.key === "\u00a0" || ev.key === " ")
+      ) {
+        if (ev.type === "keydown") {
+          ev.preventDefault();
+          resetTextareaBuffer(true);
+          sendRawStringToPty(" ");
+        }
+        return false;
+      }
+
+      if (!isApplePlatform && ev.ctrlKey && !ev.altKey && ev.type === "keydown") {
+        const key = ev.key.toLowerCase();
+        if (key === "c" && term.hasSelection()) {
+          navigator.clipboard
+            .writeText(term.getSelection())
+            .catch(() => undefined);
+          term.clearSelection();
+          return false;
+        }
+        if (key === "v") {
+          resetTextareaBuffer(false);
+          return false;
+        }
+      }
+
+      const isControlOrNavCode =
+        ev.code === "Enter" ||
+        ev.code === "NumpadEnter" ||
+        ev.code === "Tab" ||
+        ev.code === "Escape" ||
+        ev.code === "ArrowUp" ||
+        ev.code === "ArrowDown" ||
+        ev.code === "ArrowLeft" ||
+        ev.code === "ArrowRight" ||
+        ev.code === "Home" ||
+        ev.code === "End" ||
+        ev.code === "PageUp" ||
+        ev.code === "PageDown" ||
+        ev.code === "Delete" ||
+        /^F([1-9]|1[0-2])$/.test(ev.code);
+
+      if (ev.ctrlKey || ev.altKey || isControlOrNavCode) {
+        if (ev.type === "keydown" && !isModifierOnly) {
+          resetTextareaBuffer(true);
+          if (
+            (ev.code === "Enter" || ev.code === "NumpadEnter") &&
+            (ev.keyCode === 229 || ev.isComposing)
+          ) {
+            ev.preventDefault();
+            sendRawStringToPty("\r");
+            return false;
+          }
+        }
+        return true;
+      }
+
+      const isBackspace =
+        ev.code === "Backspace" || ev.key === "Backspace" || ev.keyCode === 8;
+      if (isBackspace) {
+        if (trackedInput.length > 0) {
+          return false;
+        }
+        if (ev.type === "keydown" && (ev.keyCode === 229 || ev.isComposing)) {
+          ev.preventDefault();
+          sendRawStringToPty("\x7f");
+          return false;
+        }
+        return true;
+      }
+
+      const isImeOrPrintable =
+        ev.isComposing ||
+        ev.keyCode === 229 ||
+        ev.key === "Dead" ||
+        ev.key.length === 1;
+
+      if (isImeOrPrintable) {
+        return false;
+      }
+
+      return true;
+    });
+
+    const inputDisposable = term.onData((data) => {
+      sendRawStringToPty(data);
+    });
+
+    const binaryDisposable = term.onBinary((bin) => {
+      if (!activeSession) return;
+      const bytes = Array.from(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+      invoke("write_pane_input", {
+        paneId: activeSession.paneId,
+        data: bytes,
+      }).catch(() => undefined);
+    });
 
     const safeFit = () => {
       try {
@@ -198,17 +463,10 @@ const AiTuiView: React.FC<AiTuiViewProps> = ({
         }
         activeSession = res;
         sessionRef.current = res;
+        setSessionReady(true);
         onSessionChangeRef.current(res);
         safeFit();
         term.focus();
-
-        inputDisposable = term.onData((data) => {
-          if (!activeSession) return;
-          invoke("write_pane_input", {
-            paneId: activeSession.paneId,
-            data: Array.from(textEncoder.encode(data)),
-          }).catch(() => undefined);
-        });
       })
       .catch((err) => {
         if (!cancelled) {
@@ -225,13 +483,22 @@ const AiTuiView: React.FC<AiTuiViewProps> = ({
     return () => {
       cancelled = true;
       resizeObserver?.disconnect();
-      inputDisposable?.dispose();
+      window.removeEventListener("blur", onWindowBlur);
+      el.removeEventListener("compositionstart", onCompositionEvent, true);
+      el.removeEventListener("compositionupdate", onCompositionEvent, true);
+      el.removeEventListener("compositionend", onCompositionEvent, true);
+      el.removeEventListener("input", onTextareaInput, true);
+      el.removeEventListener("paste", onPasteReset, true);
+      el.removeEventListener("contextmenu", onContextMenuReset, true);
+      inputDisposable.dispose();
+      binaryDisposable.dispose();
       if (activeSession) {
         invoke("stop_agent_session", {
           sessionId: activeSession.sessionId,
         }).catch(() => undefined);
       }
       sessionRef.current = null;
+      setSessionReady(false);
       onSessionChangeRef.current(null);
       term.dispose();
       termRef.current = null;
@@ -263,9 +530,9 @@ const AiTuiView: React.FC<AiTuiViewProps> = ({
     themeConfig.cursorStyle,
   ]);
 
-  // Deliver handoff prompts from Terminal selection or Docker Logs without auto-submitting
+  // Deliver handoff prompts from Terminal selection or Docker Logs once PTY session is ready
   useEffect(() => {
-    if (!pendingPrompt || !sessionRef.current) return;
+    if (!pendingPrompt || !sessionReady || !sessionRef.current) return;
     const cleaned = pendingPrompt.text.replace(/\r?\n/g, " ").trim();
     if (cleaned) {
       invoke("write_pane_input", {
@@ -275,7 +542,7 @@ const AiTuiView: React.FC<AiTuiViewProps> = ({
       termRef.current?.focus();
     }
     onConsumePromptRef.current();
-  }, [pendingPrompt]);
+  }, [pendingPrompt, sessionReady]);
 
   return (
     <div
@@ -291,6 +558,11 @@ const AiTuiView: React.FC<AiTuiViewProps> = ({
 
 export const AiDrawer: React.FC<AiDrawerProps> = ({
   isOpen,
+  scopeKey,
+  openPaneIds,
+  paneBadge,
+  focusedSwitchTarget,
+  onSwitchToFocusedTarget,
   themeConfig,
   appSettings,
   language,
@@ -302,19 +574,33 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
   onClose,
   onOpenAiSettings,
   onChangePolicy,
+  onClearContainer,
 }) => {
   const t = getI18n(language);
+  const drawerMode: AiDrawerMode = appSettings.aiPreferredMode ?? "sidebar";
   const [drawerWidth, setDrawerWidth] = useState(480);
   const [selectedRuntime, setSelectedRuntime] = useState<AgentRuntimeKind>(
     appSettings.aiDefaultRuntime,
   );
   const [detected, setDetected] = useState<DetectedAgentRuntime[]>([]);
   const [detecting, setDetecting] = useState(false);
+  const [hasScanned, setHasScanned] = useState(false);
+  const [sidebarStreaming, setSidebarStreaming] = useState(false);
   const [sessionInfo, setSessionInfo] =
     useState<StartAgentSessionResponse | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [restartNonce, setRestartNonce] = useState(0);
   const [approvals, setApprovals] = useState<AgentApprovalRequest[]>([]);
+  const [pendingFileEdits, setPendingFileEdits] = useState<
+    AgentFileEditRequest[]
+  >([]);
+  const [recentBackup, setRecentBackup] =
+    useState<AgentFileBackupRecord | null>(null);
+  const [rollingBack, setRollingBack] = useState(false);
+  const [rollbackNotice, setRollbackNotice] = useState<{
+    text: string;
+    isError?: boolean;
+  } | null>(null);
   const [stagedToast, setStagedToast] = useState<AgentCommandStagedEvent | null>(
     null,
   );
@@ -337,24 +623,26 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       setDetected([]);
     } finally {
       setDetecting(false);
+      setHasScanned(true);
     }
   }, [
     appSettings.aiClaudePath,
     appSettings.aiCodexPath,
-    appSettings.aiCustomCommand,
-    appSettings.aiCustomArgs,
+    appSettings.aiOpencodePath,
   ]);
 
   useEffect(() => {
-    if (isOpen && appSettings.aiAgentEnabled) {
+    if (isOpen && appSettings.aiAgentEnabled && drawerMode === "tui") {
       rescanRuntimes();
     }
-  }, [isOpen, appSettings.aiAgentEnabled, rescanRuntimes]);
+  }, [isOpen, appSettings.aiAgentEnabled, drawerMode, rescanRuntimes]);
 
-  // Listen for SSH Box Approval Gate requests and command-staged notifications
+  // Listen for SSH Box Approval Gate, file-edit diff previews, backups, and command-staged notifications
   useEffect(() => {
     let unlistenApproval: (() => void) | null = null;
     let unlistenStaged: (() => void) | null = null;
+    let unlistenFileEdit: (() => void) | null = null;
+    let unlistenFileApplied: (() => void) | null = null;
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
     listen<AgentApprovalRequest>("agent:approval-requested", (event) => {
@@ -365,6 +653,23 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       );
     }).then((fn) => {
       unlistenApproval = fn;
+    });
+
+    listen<AgentFileEditRequest>("agent:file-edit-requested", (event) => {
+      setPendingFileEdits((prev) =>
+        prev.some((a) => a.requestId === event.payload.requestId)
+          ? prev
+          : [...prev, event.payload],
+      );
+    }).then((fn) => {
+      unlistenFileEdit = fn;
+    });
+
+    listen<AgentFileBackupRecord>("agent:file-edit-applied", (event) => {
+      setRecentBackup(event.payload);
+      setRollbackNotice(null);
+    }).then((fn) => {
+      unlistenFileApplied = fn;
     });
 
     listen<AgentCommandStagedEvent>("agent:command-staged", (event) => {
@@ -378,6 +683,8 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
     return () => {
       unlistenApproval?.();
       unlistenStaged?.();
+      unlistenFileEdit?.();
+      unlistenFileApplied?.();
       if (toastTimer) clearTimeout(toastTimer);
     };
   }, []);
@@ -391,6 +698,38 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       await invoke("resolve_agent_approval", { requestId, decision });
     } catch {
       // Request may already have expired or resolved
+    }
+  };
+
+  const handleResolveFileEdit = async (
+    requestId: string,
+    decision: FileEditDecision,
+  ) => {
+    setPendingFileEdits((prev) => prev.filter((a) => a.requestId !== requestId));
+    try {
+      await invoke("resolve_agent_file_edit", { requestId, decision });
+    } catch {
+      // Request may already have expired or resolved
+    }
+  };
+
+  const handleRollbackBackup = async () => {
+    if (!recentBackup || rollingBack) return;
+    setRollingBack(true);
+    setRollbackNotice(null);
+    try {
+      await invoke<string>("rollback_agent_file_edit", {
+        backupId: recentBackup.backupId,
+      });
+      setRecentBackup(null);
+      setRollbackNotice({ text: t.aiRollbackDone });
+    } catch (err) {
+      setRollbackNotice({
+        text: `${t.aiRollbackFailed}: ${String(err)}`,
+        isError: true,
+      });
+    } finally {
+      setRollingBack(false);
     }
   };
 
@@ -413,7 +752,10 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
     window.addEventListener("mouseup", onUp);
   };
 
-  if (!isOpen) return null;
+  // Keep Sidebar mounted while hidden so chat history persists across collapse/reopen
+  const keepMountedInSidebar =
+    appSettings.aiAgentEnabled && drawerMode === "sidebar";
+  if (!isOpen && !keepMountedInSidebar) return null;
 
   const currentMeta = detected.find((d) => d.kind === selectedRuntime);
   const prodHost = isProdLabel(
@@ -421,6 +763,11 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
     activeContext.hostLabel,
   );
   const activeRuntimeAvailable = currentMeta?.available ?? false;
+
+  const activeModeBadge =
+    appSettings.aiSidebarBackend === "acp"
+      ? ACP_LABELS[appSettings.aiAcpRuntime] ?? appSettings.aiAcpRuntime
+      : appSettings.aiLlmModel || appSettings.aiLlmProvider;
 
   const riskBadge = (risk: CommandRisk) => {
     if (risk === "highRisk") {
@@ -447,49 +794,75 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
     );
   };
 
+  const isAiBusy = sidebarStreaming || (drawerMode === "tui" && detecting);
+
   return (
     <aside
       style={{ width: drawerWidth }}
-      className="relative h-full shrink-0 border-l border-border bg-card/95 backdrop-blur-md flex flex-col z-20 select-none"
+      className={`relative h-full shrink-0 border-l border-border bg-card/95 backdrop-blur-md flex-col z-20 select-none overflow-hidden ${
+        isOpen ? "flex ai-drawer-enter" : "hidden"
+      }`}
     >
+      {/* Traveling light beam along the top edge while AI is thinking/streaming */}
+      {isAiBusy && (
+        <div className="absolute top-0 left-0 right-0 h-[2px] ai-stream-beam z-40 pointer-events-none" />
+      )}
+
       {/* Left-edge drag resizer */}
       <div
         onMouseDown={handleResizeStart}
         className="absolute top-0 bottom-0 left-0 w-1 cursor-col-resize hover:bg-primary/50 transition-colors z-30"
       />
 
-      {/* 1. Header */}
+      {/* 1. Minimal Single-Mode Header */}
       <div className="px-3 py-2.5 border-b border-border flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-6 h-6 rounded-lg bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0">
+          <div
+            className={`w-6 h-6 rounded-lg bg-primary/15 border border-primary/35 flex items-center justify-center shrink-0 transition-all ${
+              isAiBusy ? "ai-orb-breathe-fast" : "ai-orb-breathe"
+            }`}
+          >
             <Sparkles className="w-3.5 h-3.5 text-primary" />
           </div>
-          <select
-            value={selectedRuntime}
-            onChange={(e) => {
-              setSelectedRuntime(e.target.value as AgentRuntimeKind);
-              setSessionError(null);
-            }}
-            className="h-7 px-2 rounded-lg bg-secondary border border-border text-xs font-semibold text-foreground focus:outline-none focus:border-primary cursor-pointer"
-          >
-            <option value="claude">Claude Code</option>
-            <option value="codex">Codex CLI</option>
-            <option value="custom">Custom CLI</option>
-          </select>
-          <span
-            title={
-              sessionInfo
-                ? `MCP 127.0.0.1:${sessionInfo.mcpPort}`
-                : "Disconnected"
-            }
-            className={`w-2 h-2 rounded-full shrink-0 ${
-              sessionInfo
-                ? "bg-emerald-400"
-                : sessionError
-                  ? "bg-rose-400"
-                  : "bg-muted-foreground/50"
-            }`}
-          />
+          {drawerMode === "tui" ? (
+            <>
+              <select
+                value={selectedRuntime}
+                onChange={(e) => {
+                  setSelectedRuntime(e.target.value as AgentRuntimeKind);
+                  setSessionError(null);
+                }}
+                className="h-7 px-2 rounded-lg bg-secondary border border-border text-xs font-semibold text-foreground focus:outline-none focus:border-primary cursor-pointer min-w-0"
+              >
+                <option value="claude">Claude Code</option>
+                <option value="codex">Codex</option>
+                <option value="opencode">OpenCode</option>
+              </select>
+              <span
+                title={
+                  sessionInfo
+                    ? `MCP 127.0.0.1:${sessionInfo.mcpPort}`
+                    : "Disconnected"
+                }
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  sessionInfo
+                    ? "bg-emerald-400"
+                    : sessionError
+                      ? "bg-rose-400"
+                      : "bg-muted-foreground/50"
+                }`}
+              />
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAiSettings}
+              title={t.aiOpenSettings}
+              className="text-xs font-semibold text-foreground hover:text-primary truncate cursor-pointer text-left"
+            >
+              {activeModeBadge}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -505,14 +878,16 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
             <option value="askAll">{t.aiPolicyAskAll}</option>
             <option value="autoReadOnly">{t.aiPolicyAutoReadOnly}</option>
           </select>
-          <button
-            type="button"
-            onClick={() => setRestartNonce((n) => n + 1)}
-            title={t.aiRestart}
-            className="h-7 w-7 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
+          {drawerMode === "tui" && (
+            <button
+              type="button"
+              onClick={() => setRestartNonce((n) => n + 1)}
+              title={t.aiRestart}
+              className="h-7 w-7 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenAiSettings}
@@ -532,10 +907,25 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
         </div>
       </div>
 
-      {/* 2. Context Strip */}
+      {/* 2. Context Strip (Option A: locked strictly to active pane/host) */}
       <div className="px-3 py-1.5 border-b border-border/70 bg-background/50 flex items-center justify-between gap-2 text-[11px] shrink-0">
         <div className="flex items-center gap-1.5 min-w-0 truncate">
+          <span
+            title={
+              language === "vi"
+                ? "Phạm vi cô lập: chỉ đọc và thao tác đúng pane/host đang chọn"
+                : "Isolated scope: locked to the currently focused pane/host only"
+            }
+            className="inline-flex items-center gap-1 text-primary/90 shrink-0"
+          >
+            <Lock className="w-3 h-3" />
+          </span>
           <TerminalIcon className="w-3 h-3 text-muted-foreground shrink-0" />
+          {paneBadge && (
+            <span className="px-1.5 py-0.2 rounded bg-primary/15 text-primary border border-primary/35 font-mono text-[10px] font-semibold shrink-0">
+              {paneBadge}
+            </span>
+          )}
           <span className="truncate font-mono text-foreground/90">
             {activeContext.hostLabel || "Local"}
           </span>
@@ -545,27 +935,72 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
             </span>
           )}
           {activeContext.activeContainerName && (
-            <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-400 border border-sky-500/35 text-[9px] font-mono truncate max-w-[110px]">
-              {activeContext.activeContainerName}
+            <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-400 border border-sky-500/35 text-[9px] font-mono inline-flex items-center gap-1 max-w-[130px] shrink-0">
+              <span className="truncate">{activeContext.activeContainerName}</span>
+              {onClearContainer && (
+                <button
+                  type="button"
+                  onClick={onClearContainer}
+                  className="hover:text-foreground cursor-pointer"
+                  aria-label="Detach container"
+                >
+                  ×
+                </button>
+              )}
             </span>
           )}
         </div>
         <button
           type="button"
           onClick={onToggleContextSharing}
-          className={`px-1.5 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer shrink-0 transition-colors ${
+          className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer shrink-0 transition-all inline-flex items-center gap-1.5 active:scale-95 ${
             contextSharingEnabled
               ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
               : "bg-secondary text-muted-foreground border-border"
           }`}
         >
-          {contextSharingEnabled ? t.aiContextSharing : t.aiContextPaused}
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              contextSharingEnabled
+                ? "bg-emerald-400 animate-pulse"
+                : "bg-muted-foreground/60"
+            }`}
+          />
+          <span>{contextSharingEnabled ? t.aiContextSharing : t.aiContextPaused}</span>
         </button>
       </div>
 
+      {/* 2b. Explicit pin notice when Terminal AI is locked to another pane */}
+      {drawerMode === "tui" && focusedSwitchTarget && onSwitchToFocusedTarget && (
+        <div className="px-3 py-1.5 border-b border-amber-500/30 bg-amber-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0 truncate text-amber-200/95">
+            <Lock className="w-3 h-3 text-amber-400 shrink-0" />
+            <span className="truncate">
+              {language === "vi"
+                ? `Đang khóa vào ${paneBadge ? `${paneBadge} · ` : ""}${activeContext.hostLabel || "Local"}`
+                : `Locked to ${paneBadge ? `${paneBadge} · ` : ""}${activeContext.hostLabel || "Local"}`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onSwitchToFocusedTarget}
+            title={
+              focusedSwitchTarget.isOtherTab && focusedSwitchTarget.tabTitle
+                ? `${focusedSwitchTarget.tabTitle} · ${focusedSwitchTarget.hostLabel}`
+                : focusedSwitchTarget.hostLabel
+            }
+            className="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold text-[10px] shrink-0 cursor-pointer transition-colors"
+          >
+            {language === "vi"
+              ? `Chuyển sang ${focusedSwitchTarget.paneBadge ? `${focusedSwitchTarget.paneBadge} · ` : ""}${focusedSwitchTarget.hostLabel}`
+              : `Switch to ${focusedSwitchTarget.paneBadge ? `${focusedSwitchTarget.paneBadge} · ` : ""}${focusedSwitchTarget.hostLabel}`}
+          </button>
+        </div>
+      )}
+
       {/* 3. Staged Command Toast */}
       {stagedToast && (
-        <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[11px] text-emerald-300 flex items-start gap-2 shrink-0">
+        <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[11px] text-emerald-300 flex items-start gap-2 shrink-0 ai-toast-enter">
           <CornerDownLeft className="w-3.5 h-3.5 mt-0.5 shrink-0" />
           <div className="min-w-0">
             <div className="font-semibold">{t.aiCommandStagedToast}</div>
@@ -576,13 +1011,171 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
         </div>
       )}
 
-      {/* 4. Approval Queue Bar */}
-      {approvals.length > 0 && (
-        <div className="p-2.5 border-b border-amber-500/40 bg-amber-500/10 space-y-2 max-h-60 overflow-y-auto shrink-0">
-          {approvals.map((req) => (
+      {/* 3b. 1-Click Rollback Banner for latest applied file edit */}
+      {(recentBackup || rollbackNotice) && (
+        <div
+          className={`mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 shrink-0 ai-toast-enter ${
+            rollbackNotice?.isError
+              ? "bg-rose-500/15 border-rose-500/35 text-rose-300"
+              : "bg-sky-500/12 border-sky-500/35 text-sky-200"
+          }`}
+        >
+          <div className="min-w-0 flex-1">
+            {rollbackNotice ? (
+              <div className="truncate">{rollbackNotice.text}</div>
+            ) : recentBackup ? (
+              <>
+                <div className="font-semibold truncate">
+                  {t.aiBackupApplied}:{" "}
+                  <span className="font-mono">{recentBackup.originalPath}</span>
+                </div>
+                <div className="font-mono text-[10px] opacity-80 truncate">
+                  {recentBackup.backupPath}
+                </div>
+              </>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {recentBackup && (
+              <button
+                type="button"
+                disabled={rollingBack}
+                onClick={handleRollbackBackup}
+                className="h-6 px-2 rounded-md bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Undo2 className="w-3 h-3" />
+                <span>{t.aiRollback}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setRecentBackup(null);
+                setRollbackNotice(null);
+              }}
+              className="h-6 w-6 rounded-md hover:bg-white/10 inline-flex items-center justify-center cursor-pointer"
+              aria-label="Dismiss"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 3c. SFTP File Edit Diff-Preview Approval Queue */}
+      {pendingFileEdits.length > 0 && (
+        <div className="p-2.5 border-b border-sky-500/40 bg-sky-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
+          {pendingFileEdits.map((req) => (
             <div
               key={req.requestId}
-              className="rounded-xl border border-border bg-card p-2.5 space-y-2 shadow-sm"
+              className="rounded-xl border border-border border-l-[3px] border-l-sky-500 bg-card p-2.5 space-y-2 shadow-sm ai-approval-card"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground min-w-0">
+                  <FileCode2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>{t.aiFileEditTitle}</span>
+                  <span className="font-mono text-primary truncate">
+                    {req.hostLabel}
+                  </span>
+                  {req.isProd && (
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[9px] font-bold">
+                      PROD
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 text-[10px] font-mono shrink-0">
+                  {req.isNewFile ? (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 font-semibold">
+                      {t.aiFileEditNew}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="text-emerald-400">+{req.addedLines}</span>
+                      <span className="text-rose-400">-{req.removedLines}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="text-[11px] font-mono text-foreground/95 bg-background/80 border border-border/70 rounded-md px-2 py-1 truncate select-text">
+                {req.path}
+              </div>
+              {req.reason && (
+                <p className="text-[11px] text-muted-foreground leading-snug select-text">
+                  {req.reason}
+                </p>
+              )}
+              <div className="rounded-lg border border-border bg-background overflow-auto max-h-36 font-mono text-[10px] leading-4 select-text">
+                {req.diffLines.map((line, idx) => {
+                  const rowCls =
+                    line.kind === "add"
+                      ? "bg-emerald-500/12 text-emerald-300"
+                      : line.kind === "remove"
+                        ? "bg-rose-500/12 text-rose-300"
+                        : line.kind === "skip"
+                          ? "text-muted-foreground/70 italic bg-secondary/40"
+                          : "text-muted-foreground";
+                  const prefix =
+                    line.kind === "add"
+                      ? "+"
+                      : line.kind === "remove"
+                        ? "-"
+                        : line.kind === "skip"
+                          ? " "
+                          : " ";
+                  return (
+                    <div
+                      key={idx}
+                      className={`px-2 py-0.5 whitespace-pre ${rowCls}`}
+                    >
+                      <span className="inline-block w-3 select-none opacity-70">
+                        {prefix}
+                      </span>
+                      {line.text}
+                    </div>
+                  );
+                })}
+                {req.truncated && (
+                  <div className="px-2 py-1 text-[10px] text-amber-300 bg-amber-500/10 border-t border-border/60">
+                    {t.aiFileEditTruncated}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleResolveFileEdit(req.requestId, "apply")}
+                  className="h-7 px-2.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 cursor-pointer"
+                >
+                  <Check className="w-3 h-3" />
+                  {t.aiFileEditApply}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResolveFileEdit(req.requestId, "deny")}
+                  className="h-7 px-2.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400 text-[11px] font-medium inline-flex items-center gap-1 hover:bg-rose-500/25 cursor-pointer ml-auto"
+                >
+                  <X className="w-3 h-3" />
+                  {t.aiFileEditDeny}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 4. Approval Queue Bar */}
+      {approvals.length > 0 && (
+        <div className="p-2.5 border-b border-amber-500/40 bg-amber-500/10 space-y-2 max-h-[48%] overflow-y-auto shrink-0">
+          {approvals.map((req, idx) => (
+            <div
+              key={req.requestId}
+              className={`rounded-xl border border-border bg-card p-2.5 space-y-2 shadow-sm ai-approval-card border-l-[3px] ${
+                req.risk === "highRisk"
+                  ? "border-l-rose-500"
+                  : req.risk === "safeRead"
+                    ? "border-l-emerald-500"
+                    : "border-l-amber-500"
+              }`}
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground min-w-0">
@@ -595,6 +1188,11 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                       PROD
                     </span>
                   )}
+                  {approvals.length > 1 && (
+                    <span className="px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border font-mono text-[9px] shrink-0">
+                      {idx + 1}/{approvals.length}
+                    </span>
+                  )}
                 </div>
                 {riskBadge(req.risk)}
               </div>
@@ -603,7 +1201,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                   {req.reason}
                 </p>
               )}
-              <pre className="text-[11px] font-mono bg-background border border-border rounded-lg px-2 py-1.5 overflow-x-auto text-foreground select-text whitespace-pre-wrap break-all">
+              <pre className="text-[11px] font-mono bg-background border border-border rounded-lg px-2 py-1.5 max-h-28 overflow-auto text-foreground select-text whitespace-pre-wrap break-all">
                 {req.command}
               </pre>
               {req.riskReasons.length > 0 && (
@@ -611,7 +1209,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                   {req.riskReasons.join(" · ")}
                 </div>
               )}
-              <div className="flex items-center gap-1.5 pt-0.5">
+              <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
                 <button
                   type="button"
                   onClick={() => handleResolveApproval(req.requestId, "run")}
@@ -644,7 +1242,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
         </div>
       )}
 
-      {/* 5. Body (Phase 1: AiTuiView; Phase 2 adds AiSidebarView here) */}
+      {/* 5. Body (Phase 2: Sidebar mode OR Phase 1: Embedded TUI mode) */}
       <div className="flex-1 min-h-0 flex flex-col bg-background/40">
         {!appSettings.aiAgentEnabled ? (
           <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
@@ -666,7 +1264,19 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
               {t.aiOpenSettings}
             </button>
           </div>
-        ) : detecting && detected.length === 0 ? (
+        ) : drawerMode === "sidebar" ? (
+          <AiSidebarView
+            scopeKey={scopeKey}
+            openPaneIds={openPaneIds}
+            paneBadge={paneBadge}
+            appSettings={appSettings}
+            language={language}
+            activeContext={activeContext}
+            pendingPrompt={pendingPrompt}
+            onConsumePendingPrompt={onConsumePendingPrompt}
+            onStreamingChange={setSidebarStreaming}
+          />
+        ) : !hasScanned || (detecting && detected.length === 0) ? (
           <div className="flex-1 flex items-center justify-center gap-2 text-xs text-muted-foreground">
             <RefreshCw className="w-4 h-4 animate-spin text-primary" />
             <span>Detecting local CLI runtimes…</span>

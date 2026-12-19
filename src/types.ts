@@ -658,7 +658,7 @@ export interface DockerFullSnapshot {
   networks: DockerNetworkItem[];
 }
 
-export type AgentRuntimeKind = "claude" | "codex" | "custom";
+export type AgentRuntimeKind = "claude" | "codex" | "opencode";
 
 export type AgentExecutionPolicy = "suggestOnly" | "askAll" | "autoReadOnly";
 
@@ -673,8 +673,7 @@ export type AgentExecutionEnv =
 export interface AgentRuntimeOverrides {
   claudePath: string;
   codexPath: string;
-  customCommand: string;
-  customArgs: string;
+  opencodePath: string;
 }
 
 export interface DetectedAgentRuntime {
@@ -732,6 +731,40 @@ export interface AgentApprovalRequest {
   createdAt: number;
 }
 
+export type FileEditDecision = "apply" | "deny";
+export type DiffLineKind = "context" | "add" | "remove" | "skip";
+
+export interface DiffLine {
+  kind: DiffLineKind;
+  oldLine?: number | null;
+  newLine?: number | null;
+  text: string;
+}
+
+export interface AgentFileEditRequest {
+  requestId: string;
+  hostId: string;
+  hostLabel: string;
+  isProd: boolean;
+  path: string;
+  reason: string;
+  isNewFile: boolean;
+  addedLines: number;
+  removedLines: number;
+  truncated: boolean;
+  diffLines: DiffLine[];
+  createdAt: number;
+}
+
+export interface AgentFileBackupRecord {
+  backupId: string;
+  hostId: string;
+  hostLabel: string;
+  originalPath: string;
+  backupPath: string;
+  createdAt: number;
+}
+
 export interface AgentCommandStagedEvent {
   paneId: string;
   command: string;
@@ -748,6 +781,63 @@ export interface AgentAuditEntry {
   risk: CommandRisk;
   decision: string;
   outcome: string;
+}
+
+export type AiDrawerMode = "sidebar" | "tui";
+
+export type AiSidebarBackend = "llm" | "acp";
+
+export type LlmProviderKind =
+  | "ollama"
+  | "openaiCompatible"
+  | "anthropic"
+  | "minimax";
+
+export type AcpRuntimeKind =
+  | "opencode"
+  | "gemini"
+  | "claudeAcp"
+  | "codexAcp";
+
+export interface DetectedAcpRuntime {
+  kind: AcpRuntimeKind;
+  id: string;
+  label: string;
+  available: boolean;
+  executablePath?: string | null;
+  args: string[];
+  note?: string | null;
+}
+
+export type AiSidebarEvent =
+  | { kind: "textDelta"; text: string }
+  | { kind: "thoughtDelta"; text: string }
+  | {
+      kind: "toolCall";
+      id: string;
+      name: string;
+      title: string;
+      status: string;
+      summary?: string | null;
+    }
+  | { kind: "done"; stopReason: string }
+  | { kind: "error"; message: string };
+
+export interface AiToolCallTrace {
+  id: string;
+  name: string;
+  title: string;
+  status: string;
+  summary?: string | null;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  thought?: string;
+  toolCalls?: AiToolCallTrace[];
+  error?: boolean;
 }
 
 export function createPaneId(): string {

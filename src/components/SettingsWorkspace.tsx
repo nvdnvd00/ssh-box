@@ -42,7 +42,15 @@ import {
   ThemeConfig,
 } from "../themes";
 import { getI18n } from "../i18n";
-import { MachineTag, ResourcesStoreData } from "../types";
+import {
+  AcpRuntimeKind,
+  AgentAuditEntry,
+  DetectedAcpRuntime,
+  DetectedAgentRuntime,
+  LlmProviderKind,
+  MachineTag,
+  ResourcesStoreData,
+} from "../types";
 import { SelectField } from "./SelectField";
 import { ShortcutSettings } from "./ShortcutSettings";
 import {
@@ -58,6 +66,7 @@ export type SettingsTabId =
   | "connections"
   | "dashboard"
   | "terminal"
+  | "aiAgent"
   | "tags"
   | "diagnostics"
   | "shortcuts"
@@ -127,6 +136,11 @@ export function getSettingsNavGroups(lang: AppLanguage): {
           icon: <TerminalIcon className="w-4 h-4 text-amber-400" />,
         },
         {
+          id: "aiAgent",
+          label: i18n.aiTitle,
+          icon: <Sparkles className="w-4 h-4 text-emerald-400" />,
+        },
+        {
           id: "tags",
           label: lang === "vi" ? "Nhãn máy chủ (Tags)" : "Machine Tags",
           icon: <Tag className="w-4 h-4 text-pink-400" />,
@@ -175,6 +189,79 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
     { id: string; label: string }[]
   >([]);
   const [appVersion, setAppVersion] = useState("");
+  const [agentRuntimes, setAgentRuntimes] = useState<DetectedAgentRuntime[]>(
+    [],
+  );
+  const [scanningAgents, setScanningAgents] = useState(false);
+  const [agentAuditLog, setAgentAuditLog] = useState<AgentAuditEntry[]>([]);
+  const [acpRuntimes, setAcpRuntimes] = useState<DetectedAcpRuntime[]>([]);
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [hasSavedApiKey, setHasSavedApiKey] = useState(false);
+  const [apiKeyNotice, setApiKeyNotice] = useState<string | null>(null);
+
+  const rescanAgentRuntimes = () => {
+    setScanningAgents(true);
+    Promise.all([
+      invoke<DetectedAgentRuntime[]>("detect_agent_runtimes", {
+        overrides: {
+          claudePath: appSettings.aiClaudePath ?? "",
+          codexPath: appSettings.aiCodexPath ?? "",
+          opencodePath: appSettings.aiOpencodePath ?? "",
+        },
+      }).catch(() => []),
+      invoke<DetectedAcpRuntime[]>("detect_acp_runtimes").catch(() => []),
+    ])
+      .then(([tuiList, acpList]) => {
+        setAgentRuntimes(tuiList);
+        setAcpRuntimes(acpList);
+      })
+      .finally(() => setScanningAgents(false));
+  };
+
+  useEffect(() => {
+    if (activeTab !== "aiAgent") return;
+    rescanAgentRuntimes();
+    invoke<AgentAuditEntry[]>("get_agent_audit_log")
+      .then(setAgentAuditLog)
+      .catch(() => setAgentAuditLog([]));
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== "aiAgent") return;
+    invoke<boolean>("has_ai_provider_api_key", {
+      providerId: appSettings.aiLlmProvider,
+    })
+      .then(setHasSavedApiKey)
+      .catch(() => setHasSavedApiKey(false));
+  }, [activeTab, appSettings.aiLlmProvider]);
+
+  const handleSaveApiKey = async () => {
+    if (!apiKeyInput.trim()) return;
+    setApiKeyNotice(null);
+    try {
+      await invoke("set_ai_provider_api_key", {
+        providerId: appSettings.aiLlmProvider,
+        apiKey: apiKeyInput.trim(),
+      });
+      setApiKeyInput("");
+      setHasSavedApiKey(true);
+      setApiKeyNotice(i18n.aiKeychainSaved);
+    } catch (err) {
+      setApiKeyNotice(String(err));
+    }
+  };
+
+  const handleRemoveApiKey = async () => {
+    setApiKeyNotice(null);
+    try {
+      await invoke("delete_ai_provider_api_key", {
+        providerId: appSettings.aiLlmProvider,
+      });
+      setHasSavedApiKey(false);
+    } catch (err) {
+      setApiKeyNotice(String(err));
+    }
+  };
 
   useEffect(() => {
     getVersion()
@@ -228,14 +315,16 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
     <div className="flex h-full w-full bg-background text-foreground overflow-hidden select-none">
       {/* Settings Content Surface */}
       <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-        <div className="h-14 shrink-0 px-8 border-b border-border/70 flex items-center justify-between bg-header/40 backdrop-blur-md">
-          <h1 className="text-base font-semibold tracking-tight text-foreground">
-            {currentTabTitle}
-          </h1>
+        <div className="h-14 shrink-0 px-8 border-b border-border/70 flex items-center bg-header/40 backdrop-blur-md">
+          <div className="max-w-4xl mx-auto w-full flex items-center justify-between">
+            <h1 className="text-base font-semibold tracking-tight text-foreground">
+              {currentTabTitle}
+            </h1>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto px-8 py-6">
-          <div className="max-w-2xl space-y-7 pb-10 ui-fade-slide">
+          <div className="max-w-4xl mx-auto w-full space-y-7 pb-10 ui-fade-slide">
             {/* GENERAL TAB: Language, Fast Sync, App Theme & Accent Color */}
             {activeTab === "general" && (
               <>
@@ -347,7 +436,7 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                     Controls the application window, sidebar, cards, and modals
                     independently of the SSH/Local terminal canvas.
                   </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
                     {APP_THEMES.map((t) => {
                       const active = themeConfig.appTheme === t.id;
                       return (
@@ -1865,6 +1954,625 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                 onChangeAppSettings={onChangeAppSettings}
               />
             )}
+
+            {/* AI AGENT TAB (Mode-scoped progressive disclosure) */}
+            {activeTab === "aiAgent" && (() => {
+              const activeUiMode: "byok" | "acp" | "tui" =
+                appSettings.aiPreferredMode === "tui"
+                  ? "tui"
+                  : appSettings.aiSidebarBackend === "acp"
+                    ? "acp"
+                    : "byok";
+              const selectedTuiMeta = agentRuntimes.find(
+                (r) => r.kind === appSettings.aiDefaultRuntime,
+              );
+              const selectedAcpMeta = acpRuntimes.find(
+                (r) => r.kind === appSettings.aiAcpRuntime,
+              );
+              const selectMode = (mode: "byok" | "acp" | "tui") => {
+                if (mode === "tui") {
+                  onChangeAppSettings((prev) => ({
+                    ...prev,
+                    aiPreferredMode: "tui",
+                  }));
+                } else {
+                  onChangeAppSettings((prev) => ({
+                    ...prev,
+                    aiPreferredMode: "sidebar",
+                    aiSidebarBackend: mode === "acp" ? "acp" : "llm",
+                  }));
+                }
+              };
+
+              return (
+                <>
+                  {/* 1. Simple On/Off Toggle */}
+                  <section>
+                    <div className="rounded-2xl border border-border/80 bg-card/65 px-4 py-3.5 flex items-center justify-between gap-4">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-[13px] font-medium text-foreground">
+                          {lang === "vi"
+                            ? "Bật Trợ lý AI"
+                            : "Enable AI Assistant"}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {i18n.aiTosNote}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            aiAgentEnabled: !prev.aiAgentEnabled,
+                          }))
+                        }
+                        className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                          appSettings.aiAgentEnabled
+                            ? "bg-primary"
+                            : "bg-secondary border border-border"
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                            appSettings.aiAgentEnabled
+                              ? "translate-x-6"
+                              : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </section>
+
+                  {appSettings.aiAgentEnabled && (
+                    <>
+                      {/* 2. Mode Picker (pick ONE active mode) */}
+                      <section className="space-y-2">
+                        <h2 className="text-[13px] font-semibold text-foreground px-1">
+                          {lang === "vi" ? "Cách kết nối" : "Connection Mode"}
+                        </h2>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          {(
+                            [
+                              {
+                                id: "byok",
+                                icon: <KeyRound className="w-3.5 h-3.5 text-emerald-400" />,
+                                title: "API Key / Ollama",
+                                desc:
+                                  lang === "vi"
+                                    ? "Khung chat · Ollama, OpenAI, Anthropic, MiniMax"
+                                    : "Chat panel · Ollama, OpenAI, Anthropic, MiniMax",
+                              },
+                              {
+                                id: "acp",
+                                icon: <Sparkles className="w-3.5 h-3.5 text-sky-400" />,
+                                title:
+                                  lang === "vi"
+                                    ? "Công cụ AI (Khung chat)"
+                                    : "AI Tool (Chat)",
+                                desc:
+                                  lang === "vi"
+                                    ? "Khung chat · OpenCode, Gemini CLI..."
+                                    : "Chat panel · OpenCode, Gemini CLI...",
+                              },
+                              {
+                                id: "tui",
+                                icon: <TerminalIcon className="w-3.5 h-3.5 text-amber-400" />,
+                                title:
+                                  lang === "vi"
+                                    ? "Công cụ AI (Terminal)"
+                                    : "AI Tool (Terminal)",
+                                desc:
+                                  lang === "vi"
+                                    ? "Mở trực tiếp Claude Code, Codex, OpenCode"
+                                    : "Run Claude Code, Codex, OpenCode directly",
+                              },
+                            ] as const
+                          ).map((item) => {
+                            const selected = activeUiMode === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => selectMode(item.id)}
+                                className={`text-left rounded-2xl border p-3.5 transition-all hover:-translate-y-0.5 active:scale-[0.985] cursor-pointer space-y-1.5 ${
+                                  selected
+                                    ? "border-primary bg-primary/10 shadow-xs"
+                                    : "border-border/80 bg-card/65 hover:bg-accent/50"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                                    {item.icon}
+                                    <span>{item.title}</span>
+                                  </span>
+                                  {selected && (
+                                    <Check className="w-3.5 h-3.5 text-primary shrink-0" />
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground leading-snug">
+                                  {item.desc}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+
+                      {/* 3. Single Active Mode Configuration Card */}
+                      {activeUiMode === "byok" && (
+                        <section key="cfg-byok" className="space-y-2 ai-msg-enter">
+                          <h2 className="text-[13px] font-semibold text-foreground px-1">
+                            {lang === "vi"
+                              ? "Cài đặt API / Ollama"
+                              : "API / Ollama Setup"}
+                          </h2>
+                          <div className="rounded-2xl border border-border/80 bg-card/65 p-4 space-y-3">
+                            <label className="block space-y-1">
+                              <span className="text-xs text-muted-foreground">
+                                Provider
+                              </span>
+                              <select
+                                value={appSettings.aiLlmProvider}
+                                onChange={(e) => {
+                                  const p = e.target.value as LlmProviderKind;
+                                  const presets: Record<
+                                    LlmProviderKind,
+                                    { baseUrl: string; model: string }
+                                  > = {
+                                    ollama: {
+                                      baseUrl: "http://127.0.0.1:11434/v1",
+                                      model: "qwen2.5-coder:7b",
+                                    },
+                                    openaiCompatible: {
+                                      baseUrl: "https://api.openai.com/v1",
+                                      model: "gpt-4o-mini",
+                                    },
+                                    anthropic: {
+                                      baseUrl: "https://api.anthropic.com/v1",
+                                      model: "claude-sonnet-4-20250514",
+                                    },
+                                    minimax: {
+                                      baseUrl: "https://api.minimax.io/v1",
+                                      model: "MiniMax-M4",
+                                    },
+                                  };
+                                  onChangeAppSettings((prev) => ({
+                                    ...prev,
+                                    aiLlmProvider: p,
+                                    aiLlmBaseUrl: presets[p].baseUrl,
+                                    aiLlmModel: presets[p].model,
+                                  }));
+                                }}
+                                className="w-full h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground"
+                              >
+                                <option value="ollama">
+                                  {lang === "vi"
+                                    ? "Ollama (Trên máy)"
+                                    : "Ollama (Local)"}
+                                </option>
+                                <option value="minimax">MiniMax</option>
+                                <option value="openaiCompatible">
+                                  {lang === "vi"
+                                    ? "OpenAI (hoặc tương thích)"
+                                    : "OpenAI-compatible"}
+                                </option>
+                                <option value="anthropic">
+                                  Anthropic (Claude)
+                                </option>
+                              </select>
+                            </label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <label className="block space-y-1">
+                                <span className="text-xs text-muted-foreground">
+                                  Base URL
+                                </span>
+                                <input
+                                  type="text"
+                                  value={appSettings.aiLlmBaseUrl}
+                                  onChange={(e) =>
+                                    onChangeAppSettings((prev) => ({
+                                      ...prev,
+                                      aiLlmBaseUrl: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full h-8 px-3 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                                />
+                              </label>
+                              <label className="block space-y-1">
+                                <span className="text-xs text-muted-foreground">
+                                  Model
+                                </span>
+                                <input
+                                  type="text"
+                                  value={appSettings.aiLlmModel}
+                                  onChange={(e) =>
+                                    onChangeAppSettings((prev) => ({
+                                      ...prev,
+                                      aiLlmModel: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full h-8 px-3 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                                />
+                              </label>
+                            </div>
+                            <div className="space-y-1.5 pt-2 border-t border-border/50">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-muted-foreground">
+                                  API Key
+                                  {appSettings.aiLlmProvider === "ollama"
+                                    ? lang === "vi"
+                                      ? " (tùy chọn)"
+                                      : " (optional)"
+                                    : ""}
+                                </span>
+                                {hasSavedApiKey && (
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-semibold">
+                                    {i18n.aiKeychainSaved}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="password"
+                                  value={apiKeyInput}
+                                  onChange={(e) =>
+                                    setApiKeyInput(e.target.value)
+                                  }
+                                  placeholder={
+                                    appSettings.aiLlmProvider === "ollama"
+                                      ? lang === "vi"
+                                        ? "Không bắt buộc với Ollama"
+                                        : "Optional for Ollama"
+                                      : lang === "vi"
+                                        ? "Dán API key…"
+                                        : "Paste API key…"
+                                  }
+                                  className="flex-1 h-8 px-3 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleSaveApiKey}
+                                  disabled={!apiKeyInput.trim()}
+                                  className="h-8 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-semibold cursor-pointer disabled:opacity-40"
+                                >
+                                  {i18n.aiSaveKeyBtn}
+                                </button>
+                                {hasSavedApiKey && (
+                                  <button
+                                    type="button"
+                                    onClick={handleRemoveApiKey}
+                                    className="h-8 px-2.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400 text-xs font-medium cursor-pointer"
+                                  >
+                                    {i18n.aiRemoveKeyBtn}
+                                  </button>
+                                )}
+                              </div>
+                              {apiKeyNotice && (
+                                <div className="text-[11px] text-emerald-400">
+                                  {apiKeyNotice}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </section>
+                      )}
+
+                      {activeUiMode === "acp" && (
+                        <section key="cfg-acp" className="space-y-2 ai-msg-enter">
+                          <div className="flex items-center justify-between px-1">
+                            <h2 className="text-[13px] font-semibold text-foreground">
+                              {lang === "vi"
+                                ? "Chọn công cụ AI"
+                                : "Select AI Tool"}
+                            </h2>
+                            <button
+                              type="button"
+                              onClick={rescanAgentRuntimes}
+                              className="h-7 px-2.5 rounded-lg bg-secondary border border-border text-[11px] font-medium text-foreground inline-flex items-center gap-1.5 hover:bg-accent cursor-pointer"
+                            >
+                              <Zap
+                                className={`w-3 h-3 ${scanningAgents ? "animate-pulse text-primary" : ""}`}
+                              />
+                              {i18n.aiRescan}
+                            </button>
+                          </div>
+                          <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60">
+                            <div className="flex items-center justify-between gap-4 px-4 py-3">
+                              <span className="text-[13px] text-foreground">
+                                {lang === "vi" ? "Công cụ" : "Tool"}
+                              </span>
+                              <select
+                                value={appSettings.aiAcpRuntime}
+                                onChange={(e) =>
+                                  onChangeAppSettings((prev) => ({
+                                    ...prev,
+                                    aiAcpRuntime: e.target
+                                      .value as AcpRuntimeKind,
+                                  }))
+                                }
+                                className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground"
+                              >
+                                <option value="opencode">OpenCode</option>
+                                <option value="gemini">Gemini CLI</option>
+                                <option value="claudeAcp">Claude Agent</option>
+                                <option value="codexAcp">Codex</option>
+                              </select>
+                            </div>
+                            {selectedAcpMeta && (
+                              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                                <div className="min-w-0">
+                                  <div className="text-xs font-medium text-foreground">
+                                    {selectedAcpMeta.label}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-muted-foreground truncate">
+                                    {selectedAcpMeta.available
+                                      ? `${selectedAcpMeta.executablePath} ${selectedAcpMeta.args.join(" ")}`
+                                      : selectedAcpMeta.note}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                                    selectedAcpMeta.available
+                                      ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                                      : "bg-secondary text-muted-foreground border border-border"
+                                  }`}
+                                >
+                                  {selectedAcpMeta.available
+                                    ? lang === "vi"
+                                      ? "Sẵn sàng"
+                                      : "Ready"
+                                    : lang === "vi"
+                                      ? "Chưa có"
+                                      : "Missing"}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </section>
+                      )}
+
+                      {activeUiMode === "tui" && (
+                        <section key="cfg-tui" className="space-y-2 ai-msg-enter">
+                          <div className="flex items-center justify-between px-1">
+                            <h2 className="text-[13px] font-semibold text-foreground">
+                              {lang === "vi"
+                                ? "Chọn công cụ Terminal"
+                                : "Select Terminal Tool"}
+                            </h2>
+                            <button
+                              type="button"
+                              onClick={rescanAgentRuntimes}
+                              className="h-7 px-2.5 rounded-lg bg-secondary border border-border text-[11px] font-medium text-foreground inline-flex items-center gap-1.5 hover:bg-accent cursor-pointer"
+                            >
+                              <Zap
+                                className={`w-3 h-3 ${scanningAgents ? "animate-pulse text-primary" : ""}`}
+                              />
+                              {i18n.aiRescan}
+                            </button>
+                          </div>
+                          <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60">
+                            <div className="flex items-center justify-between gap-4 px-4 py-3">
+                              <span className="text-[13px] text-foreground">
+                                {lang === "vi" ? "Công cụ" : "Tool"}
+                              </span>
+                              <select
+                                value={appSettings.aiDefaultRuntime}
+                                onChange={(e) =>
+                                  onChangeAppSettings((prev) => ({
+                                    ...prev,
+                                    aiDefaultRuntime: e.target.value as
+                                      | "claude"
+                                      | "codex"
+                                      | "opencode",
+                                  }))
+                                }
+                                className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground"
+                              >
+                                <option value="claude">Claude Code</option>
+                                <option value="codex">Codex</option>
+                                <option value="opencode">OpenCode</option>
+                              </select>
+                            </div>
+                            {selectedTuiMeta && (
+                              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                                <div className="min-w-0">
+                                  <div className="text-xs font-medium text-foreground flex items-center gap-2">
+                                    <span>{selectedTuiMeta.label}</span>
+                                    {selectedTuiMeta.executionEnv.kind ===
+                                      "wsl" && (
+                                      <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 text-[10px] font-mono">
+                                        WSL:{" "}
+                                        {selectedTuiMeta.executionEnv.distro}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-muted-foreground truncate">
+                                    {selectedTuiMeta.available
+                                      ? `${selectedTuiMeta.executablePath}${selectedTuiMeta.version ? ` · ${selectedTuiMeta.version}` : ""}`
+                                      : selectedTuiMeta.note ||
+                                        i18n.aiRuntimeUnavailable}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                                    selectedTuiMeta.available
+                                      ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                                      : "bg-secondary text-muted-foreground border border-border"
+                                  }`}
+                                >
+                                  {selectedTuiMeta.available
+                                    ? lang === "vi"
+                                      ? "Sẵn sàng"
+                                      : "Ready"
+                                    : lang === "vi"
+                                      ? "Chưa có"
+                                      : "Missing"}
+                                </span>
+                              </div>
+                            )}
+                            <div className="p-4">
+                              <label className="block space-y-1">
+                                <span className="text-xs text-muted-foreground">
+                                  {lang === "vi"
+                                    ? "Đường dẫn tùy chọn"
+                                    : "Custom path (optional)"}
+                                </span>
+                                <input
+                                  type="text"
+                                  value={
+                                    appSettings.aiDefaultRuntime === "claude"
+                                      ? appSettings.aiClaudePath
+                                      : appSettings.aiDefaultRuntime === "codex"
+                                        ? appSettings.aiCodexPath
+                                        : appSettings.aiOpencodePath
+                                  }
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    onChangeAppSettings((prev) => ({
+                                      ...prev,
+                                      ...(prev.aiDefaultRuntime === "claude"
+                                        ? { aiClaudePath: val }
+                                        : prev.aiDefaultRuntime === "codex"
+                                          ? { aiCodexPath: val }
+                                          : { aiOpencodePath: val }),
+                                    }));
+                                  }}
+                                  placeholder={
+                                    appSettings.aiDefaultRuntime === "claude"
+                                      ? "Auto-detect (e.g. /opt/homebrew/bin/claude)"
+                                      : appSettings.aiDefaultRuntime === "codex"
+                                        ? "Auto-detect (e.g. /usr/local/bin/codex)"
+                                        : "Auto-detect (e.g. /opt/homebrew/bin/opencode)"
+                                  }
+                                  className="w-full h-8 px-3 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                                />
+                              </label>
+                            </div>
+                          </div>
+                        </section>
+                      )}
+
+                      {/* 4. Compact Shared Safety Policy */}
+                      <section className="space-y-2">
+                        <h2 className="text-[13px] font-semibold text-foreground px-1">
+                          {lang === "vi" ? "An toàn" : "Safety"}
+                        </h2>
+                        <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60">
+                          <div className="flex items-center justify-between gap-4 px-4 py-3">
+                            <span className="text-[13px] text-foreground">
+                              {lang === "vi"
+                                ? "Quyền chạy lệnh"
+                                : "Command Permission"}
+                            </span>
+                            <select
+                              value={appSettings.aiExecutionPolicy}
+                              onChange={(e) =>
+                                onChangeAppSettings((prev) => ({
+                                  ...prev,
+                                  aiExecutionPolicy: e.target.value as
+                                    | "suggestOnly"
+                                    | "askAll"
+                                    | "autoReadOnly",
+                                }))
+                              }
+                              className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground"
+                            >
+                              <option value="suggestOnly">
+                                {i18n.aiPolicySuggestOnly}
+                              </option>
+                              <option value="askAll">
+                                {i18n.aiPolicyAskAll}
+                              </option>
+                              <option value="autoReadOnly">
+                                {i18n.aiPolicyAutoReadOnly}
+                              </option>
+                            </select>
+                          </div>
+                          <div className="flex items-center justify-between gap-4 px-4 py-3">
+                            <div className="space-y-0.5">
+                              <div className="text-[13px] text-foreground">
+                                {lang === "vi"
+                                  ? "Bảo vệ máy chủ Production"
+                                  : "Protect Production Servers"}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {lang === "vi"
+                                  ? "Luôn hỏi duyệt trước khi chạy lệnh trên máy chủ Production."
+                                  : "Always ask before running commands on production servers."}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChangeAppSettings((prev) => ({
+                                  ...prev,
+                                  aiProtectProdHosts: !prev.aiProtectProdHosts,
+                                }))
+                              }
+                              className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                                appSettings.aiProtectProdHosts
+                                  ? "bg-primary"
+                                  : "bg-secondary border border-border"
+                              }`}
+                            >
+                              <span
+                                className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                                  appSettings.aiProtectProdHosts
+                                    ? "translate-x-6"
+                                    : "translate-x-1"
+                                }`}
+                              />
+                            </button>
+                          </div>
+                        </div>
+                      </section>
+
+                      {/* 5. Collapsible Command History */}
+                      <details className="rounded-2xl border border-border/80 bg-card/65 p-3">
+                        <summary className="text-xs font-semibold text-foreground cursor-pointer px-1 select-none">
+                          {lang === "vi"
+                            ? `Lịch sử lệnh AI (${agentAuditLog.length})`
+                            : `Command History (${agentAuditLog.length})`}
+                        </summary>
+                        <div className="mt-2.5 space-y-2 max-h-56 overflow-y-auto">
+                          {agentAuditLog.length === 0 ? (
+                            <div className="text-xs text-muted-foreground text-center py-3">
+                              {i18n.aiAuditEmpty}
+                            </div>
+                          ) : (
+                            [...agentAuditLog].reverse().map((entry) => (
+                              <div
+                                key={entry.id}
+                                className="rounded-xl bg-background/70 border border-border/60 p-2.5 space-y-1 text-[11px]"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono font-semibold text-foreground truncate">
+                                    {entry.hostLabel}
+                                  </span>
+                                  <span className="text-[10px] text-muted-foreground font-mono shrink-0">
+                                    {entry.decision} · {entry.risk}
+                                  </span>
+                                </div>
+                                <div className="font-mono text-muted-foreground truncate">
+                                  {entry.command}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground/80">
+                                  {new Date(
+                                    entry.timestamp * 1000,
+                                  ).toLocaleString()}{" "}
+                                  · {entry.outcome}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </details>
+                    </>
+                  )}
+                </>
+              );
+            })()}
 
             {/* ABOUT TAB */}
             {activeTab === "about" && (

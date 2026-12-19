@@ -20,6 +20,7 @@ import {
   ScrollText,
   Search,
   ShieldCheck,
+  Sparkles,
   Terminal as TerminalIcon,
   Waypoints,
   X,
@@ -67,6 +68,8 @@ interface TerminalPaneProps {
   leaf: LeafPaneNode;
   isActive: boolean;
   showFocusBorder: boolean;
+  paneNumber?: number;
+  isAiTarget?: boolean;
   themeConfig: ThemeConfig;
   isVisible?: boolean;
   language?: AppLanguage;
@@ -78,6 +81,7 @@ interface TerminalPaneProps {
   highlightRules?: KeywordHighlightRule[];
   onToggleHighlights?: () => void;
   onOpenSessionLogs?: () => void;
+  onAskAi?: (snippet: string) => void;
   broadcastTargetPaneIds?: string[];
   onFocus: () => void;
   onUpdateStatus: (
@@ -133,6 +137,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   leaf,
   isActive,
   showFocusBorder,
+  paneNumber,
+  isAiTarget = false,
   themeConfig,
   isVisible = true,
   language = "vi",
@@ -144,6 +150,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   highlightRules = [],
   onToggleHighlights,
   onOpenSessionLogs,
+  onAskAi,
   broadcastTargetPaneIds,
   onFocus,
   onUpdateStatus,
@@ -1218,9 +1225,33 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             />
           </span>
           <TerminalIcon className="w-3 h-3 text-muted-foreground shrink-0" />
+          {paneNumber !== undefined && (
+            <span
+              className={`px-1.5 py-0.2 rounded font-mono text-[10px] font-semibold shrink-0 border ${
+                isActive
+                  ? "bg-primary/15 text-primary border-primary/35"
+                  : "bg-secondary text-muted-foreground border-border"
+              }`}
+            >
+              #{paneNumber}
+            </span>
+          )}
           <span className="font-medium text-foreground truncate">
             {leaf.title}
           </span>
+          {isAiTarget && (
+            <span
+              title={
+                language === "vi"
+                  ? "AI đang kết nối với pane này"
+                  : "AI is currently bound to this pane"
+              }
+              className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-primary/15 text-primary border border-primary/35 font-semibold text-[10px] shrink-0"
+            >
+              <Sparkles className="w-2.5 h-2.5 shrink-0" />
+              AI
+            </span>
+          )}
           {connectionRoute && !connectionRoute.isDirect && routeBadgeLabel && (
             <span
               title={routeTooltip}
@@ -1376,6 +1407,20 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               }`}
             >
               <Highlighter className="w-3 h-3" />
+            </button>
+          )}
+          {onAskAi && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const sel = termRef.current?.getSelection()?.trim() ?? "";
+                onAskAi(sel);
+              }}
+              title={t.aiAskBtn}
+              className="p-1 hover:bg-primary/15 hover:text-primary rounded-md transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3" />
             </button>
           )}
           <button

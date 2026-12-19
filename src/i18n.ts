@@ -339,6 +339,61 @@ export interface AppI18nStrings {
   dockerLogsAutoScroll: string;
   dockerLogsJumpBottom: string;
   dockerLogsWrap: string;
+  aiTitle: string;
+  aiAskBtn: string;
+  aiDiagnoseDockerBtn: string;
+  aiOptInTitle: string;
+  aiOptInDesc: string;
+  aiOpenSettings: string;
+  aiRescan: string;
+  aiRestart: string;
+  aiRuntimeUnavailable: string;
+  aiContextSharing: string;
+  aiContextPaused: string;
+  aiPolicySuggestOnly: string;
+  aiPolicyAskAll: string;
+  aiPolicyAutoReadOnly: string;
+  aiRiskSafe: string;
+  aiRiskMutate: string;
+  aiRiskHigh: string;
+  aiApprovalTitle: string;
+  aiApproveRun: string;
+  aiApproveInsert: string;
+  aiApproveDeny: string;
+  aiCommandStagedToast: string;
+  aiTosNote: string;
+  aiAuditEmpty: string;
+  aiModeSidebar: string;
+  aiModeTui: string;
+  aiBackendLlm: string;
+  aiBackendAcp: string;
+  aiPlaceholder: string;
+  aiSend: string;
+  aiStop: string;
+  aiClearChat: string;
+  aiCopyBtn: string;
+  aiCopiedBtn: string;
+  aiInsertBtn: string;
+  aiExplainBtn: string;
+  aiKeychainSaved: string;
+  aiSaveKeyBtn: string;
+  aiRemoveKeyBtn: string;
+  aiQuickTail: string;
+  aiQuickDiag: string;
+  aiQuickDocker: string;
+  aiQuickVpsAudit: string;
+  aiFileEditTitle: string;
+  aiFileEditNew: string;
+  aiFileEditApply: string;
+  aiFileEditDeny: string;
+  aiFileEditTruncated: string;
+  aiBackupApplied: string;
+  aiRollback: string;
+  aiRollbackDone: string;
+  aiRollbackFailed: string;
+  aiThoughtLabel: string;
+  aiCommandOutputLabel: string;
+  aiRunningLabel: string;
   dockerLogsSearchPlaceholder: string;
   dockerLogsClear: string;
   dockerLogsCopy: string;
@@ -891,6 +946,63 @@ const VI_STRINGS: AppI18nStrings = {
   dockerLogsAutoScroll: "Tự cuộn",
   dockerLogsJumpBottom: "Xuống cuối",
   dockerLogsWrap: "Xuống dòng",
+  aiTitle: "Trợ lý AI",
+  aiAskBtn: "Hỏi AI",
+  aiDiagnoseDockerBtn: "Chẩn đoán bằng AI",
+  aiOptInTitle: "Trợ lý AI",
+  aiOptInDesc:
+    "Bật Trợ lý AI trong Cài đặt để giải thích lỗi, xem log Docker và gợi ý lệnh cho máy chủ của bạn.",
+  aiOpenSettings: "Mở cài đặt AI",
+  aiRescan: "Quét lại",
+  aiRestart: "Khởi động lại phiên",
+  aiRuntimeUnavailable: "Chưa tìm thấy công cụ này trên máy.",
+  aiContextSharing: "Chia sẻ ngữ cảnh",
+  aiContextPaused: "Đã tạm dừng chia sẻ ngữ cảnh",
+  aiPolicySuggestOnly: "Chỉ gợi ý",
+  aiPolicyAskAll: "Hỏi trước khi chạy",
+  aiPolicyAutoReadOnly: "Tự chạy lệnh đọc",
+  aiRiskSafe: "An toàn",
+  aiRiskMutate: "Thay đổi",
+  aiRiskHigh: "Rủi ro cao",
+  aiApprovalTitle: "Yêu cầu duyệt lệnh SSH",
+  aiApproveRun: "Chạy",
+  aiApproveInsert: "Chèn vào Terminal",
+  aiApproveDeny: "Từ chối",
+  aiCommandStagedToast: "Đã chèn lệnh vào Terminal (chưa bấm Enter)",
+  aiTosNote:
+    "Dùng mô hình AI hoặc công cụ AI đã cài sẵn trên máy của bạn.",
+  aiAuditEmpty: "Chưa có lệnh nào được chạy.",
+  aiModeSidebar: "Khung chat",
+  aiModeTui: "Terminal",
+  aiBackendLlm: "API Key / Ollama",
+  aiBackendAcp: "Công cụ AI",
+  aiPlaceholder: "Hỏi về lỗi terminal, log Docker hoặc lệnh SSH… (Enter để gửi)",
+  aiSend: "Gửi",
+  aiStop: "Dừng",
+  aiClearChat: "Xóa hội thoại",
+  aiCopyBtn: "Sao chép",
+  aiCopiedBtn: "Đã chép",
+  aiInsertBtn: "Chèn",
+  aiExplainBtn: "Giải thích",
+  aiKeychainSaved: "Đã lưu",
+  aiSaveKeyBtn: "Lưu",
+  aiRemoveKeyBtn: "Xóa",
+  aiQuickTail: "Đọc lỗi terminal",
+  aiQuickDiag: "Kiểm tra máy chủ",
+  aiQuickDocker: "Xem log Docker",
+  aiQuickVpsAudit: "Kiểm tra bảo mật VPS",
+  aiFileEditTitle: "Đề xuất sửa file",
+  aiFileEditNew: "FILE MỚI",
+  aiFileEditApply: "Áp dụng (kèm backup)",
+  aiFileEditDeny: "Từ chối",
+  aiFileEditTruncated: "Đã rút gọn diff dài để hiển thị nhanh.",
+  aiBackupApplied: "Đã lưu kèm bản sao lưu",
+  aiRollback: "Hoàn tác",
+  aiRollbackDone: "Đã khôi phục file từ bản sao lưu.",
+  aiRollbackFailed: "Hoàn tác thất bại",
+  aiThoughtLabel: "Quá trình suy nghĩ",
+  aiCommandOutputLabel: "Kết quả lệnh",
+  aiRunningLabel: "Đang chạy…",
   dockerLogsSearchPlaceholder: "Lọc log...",
   dockerLogsClear: "Xoá",
   dockerLogsCopy: "Sao chép",
@@ -1440,6 +1552,63 @@ const EN_STRINGS: AppI18nStrings = {
   dockerLogsAutoScroll: "Auto-scroll",
   dockerLogsJumpBottom: "Jump to bottom",
   dockerLogsWrap: "Wrap",
+  aiTitle: "AI Assistant",
+  aiAskBtn: "Ask AI",
+  aiDiagnoseDockerBtn: "Diagnose with AI",
+  aiOptInTitle: "AI Assistant",
+  aiOptInDesc:
+    "Enable AI Assistant in Settings to explain errors, inspect Docker logs, and suggest commands for your server.",
+  aiOpenSettings: "Open AI Settings",
+  aiRescan: "Rescan",
+  aiRestart: "Restart session",
+  aiRuntimeUnavailable: "Tool not found on this computer.",
+  aiContextSharing: "Sharing context",
+  aiContextPaused: "Context sharing paused",
+  aiPolicySuggestOnly: "Suggest only",
+  aiPolicyAskAll: "Ask before running",
+  aiPolicyAutoReadOnly: "Auto-run read-only",
+  aiRiskSafe: "Safe read",
+  aiRiskMutate: "Mutate",
+  aiRiskHigh: "High risk",
+  aiApprovalTitle: "SSH Command Approval Required",
+  aiApproveRun: "Run",
+  aiApproveInsert: "Insert into Terminal",
+  aiApproveDeny: "Deny",
+  aiCommandStagedToast: "Staged command in terminal (Enter not pressed)",
+  aiTosNote:
+    "Use an AI API, local Ollama, or an AI tool installed on your computer.",
+  aiAuditEmpty: "No commands executed yet.",
+  aiModeSidebar: "Chat",
+  aiModeTui: "Terminal",
+  aiBackendLlm: "API Key / Ollama",
+  aiBackendAcp: "AI Tool",
+  aiPlaceholder: "Ask about terminal errors, Docker logs, or SSH commands… (Enter to send)",
+  aiSend: "Send",
+  aiStop: "Stop",
+  aiClearChat: "Clear chat",
+  aiCopyBtn: "Copy",
+  aiCopiedBtn: "Copied",
+  aiInsertBtn: "Insert",
+  aiExplainBtn: "Explain",
+  aiKeychainSaved: "Saved",
+  aiSaveKeyBtn: "Save",
+  aiRemoveKeyBtn: "Remove",
+  aiQuickTail: "Read terminal",
+  aiQuickDiag: "Check server",
+  aiQuickDocker: "Docker logs",
+  aiQuickVpsAudit: "VPS Security Audit",
+  aiFileEditTitle: "Proposed file edit",
+  aiFileEditNew: "NEW FILE",
+  aiFileEditApply: "Apply (with backup)",
+  aiFileEditDeny: "Deny",
+  aiFileEditTruncated: "Diff truncated for preview.",
+  aiBackupApplied: "Saved with backup",
+  aiRollback: "Rollback",
+  aiRollbackDone: "File restored from backup.",
+  aiRollbackFailed: "Rollback failed",
+  aiThoughtLabel: "Thinking",
+  aiCommandOutputLabel: "Command output",
+  aiRunningLabel: "Running…",
   dockerLogsSearchPlaceholder: "Filter logs...",
   dockerLogsClear: "Clear",
   dockerLogsCopy: "Copy",

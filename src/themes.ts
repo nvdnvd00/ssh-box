@@ -76,6 +76,19 @@ export interface AppSettingsConfig {
   highlightRules: KeywordHighlightRule[];
   /** Shortcut id → combo the user picked; "" = unbound. Absent ids use the platform default. */
   shortcuts: Record<string, string>;
+  aiAgentEnabled: boolean;
+  aiDefaultRuntime: "claude" | "codex" | "opencode";
+  aiExecutionPolicy: "suggestOnly" | "askAll" | "autoReadOnly";
+  aiProtectProdHosts: boolean;
+  aiClaudePath: string;
+  aiCodexPath: string;
+  aiOpencodePath: string;
+  aiPreferredMode: "sidebar" | "tui";
+  aiSidebarBackend: "llm" | "acp";
+  aiLlmProvider: "ollama" | "openaiCompatible" | "anthropic" | "minimax";
+  aiLlmBaseUrl: string;
+  aiLlmModel: string;
+  aiAcpRuntime: "opencode" | "gemini" | "claudeAcp" | "codexAcp";
 }
 
 export interface ThemeConfig extends AppThemeConfig, TerminalThemeConfig {}
@@ -558,6 +571,19 @@ export const DEFAULT_APP_SETTINGS: AppSettingsConfig = {
   highlightRulesEnabled: true,
   highlightRules: DEFAULT_HIGHLIGHT_RULES,
   shortcuts: {},
+  aiAgentEnabled: false,
+  aiDefaultRuntime: "claude",
+  aiExecutionPolicy: "askAll",
+  aiProtectProdHosts: true,
+  aiClaudePath: "",
+  aiCodexPath: "",
+  aiOpencodePath: "",
+  aiPreferredMode: "sidebar",
+  aiSidebarBackend: "llm",
+  aiLlmProvider: "ollama",
+  aiLlmBaseUrl: "http://127.0.0.1:11434/v1",
+  aiLlmModel: "qwen2.5-coder:7b",
+  aiAcpRuntime: "opencode",
 };
 
 export const DEFAULT_THEME_CONFIG: ThemeConfig = {
@@ -725,6 +751,68 @@ export function parseAppSettings(
         : DEFAULT_APP_SETTINGS.highlightRulesEnabled,
     highlightRules: sanitizeHighlightRules(parsed.highlightRules),
     shortcuts: parseShortcutOverrides(parsed.shortcuts),
+    aiAgentEnabled:
+      typeof parsed.aiAgentEnabled === "boolean"
+        ? parsed.aiAgentEnabled
+        : DEFAULT_APP_SETTINGS.aiAgentEnabled,
+    aiDefaultRuntime:
+      parsed.aiDefaultRuntime === "claude" ||
+      parsed.aiDefaultRuntime === "codex" ||
+      parsed.aiDefaultRuntime === "opencode"
+        ? parsed.aiDefaultRuntime
+        : DEFAULT_APP_SETTINGS.aiDefaultRuntime,
+    aiExecutionPolicy:
+      parsed.aiExecutionPolicy === "suggestOnly" ||
+      parsed.aiExecutionPolicy === "askAll" ||
+      parsed.aiExecutionPolicy === "autoReadOnly"
+        ? parsed.aiExecutionPolicy
+        : DEFAULT_APP_SETTINGS.aiExecutionPolicy,
+    aiProtectProdHosts:
+      typeof parsed.aiProtectProdHosts === "boolean"
+        ? parsed.aiProtectProdHosts
+        : DEFAULT_APP_SETTINGS.aiProtectProdHosts,
+    aiClaudePath:
+      typeof parsed.aiClaudePath === "string"
+        ? parsed.aiClaudePath
+        : DEFAULT_APP_SETTINGS.aiClaudePath,
+    aiCodexPath:
+      typeof parsed.aiCodexPath === "string"
+        ? parsed.aiCodexPath
+        : DEFAULT_APP_SETTINGS.aiCodexPath,
+    aiOpencodePath:
+      typeof parsed.aiOpencodePath === "string"
+        ? parsed.aiOpencodePath
+        : DEFAULT_APP_SETTINGS.aiOpencodePath,
+    aiPreferredMode:
+      parsed.aiPreferredMode === "sidebar" || parsed.aiPreferredMode === "tui"
+        ? parsed.aiPreferredMode
+        : DEFAULT_APP_SETTINGS.aiPreferredMode,
+    aiSidebarBackend:
+      parsed.aiSidebarBackend === "llm" || parsed.aiSidebarBackend === "acp"
+        ? parsed.aiSidebarBackend
+        : DEFAULT_APP_SETTINGS.aiSidebarBackend,
+    aiLlmProvider:
+      parsed.aiLlmProvider === "ollama" ||
+      parsed.aiLlmProvider === "openaiCompatible" ||
+      parsed.aiLlmProvider === "anthropic" ||
+      parsed.aiLlmProvider === "minimax"
+        ? parsed.aiLlmProvider
+        : DEFAULT_APP_SETTINGS.aiLlmProvider,
+    aiLlmBaseUrl:
+      typeof parsed.aiLlmBaseUrl === "string"
+        ? parsed.aiLlmBaseUrl
+        : DEFAULT_APP_SETTINGS.aiLlmBaseUrl,
+    aiLlmModel:
+      typeof parsed.aiLlmModel === "string"
+        ? parsed.aiLlmModel
+        : DEFAULT_APP_SETTINGS.aiLlmModel,
+    aiAcpRuntime:
+      parsed.aiAcpRuntime === "opencode" ||
+      parsed.aiAcpRuntime === "gemini" ||
+      parsed.aiAcpRuntime === "claudeAcp" ||
+      parsed.aiAcpRuntime === "codexAcp"
+        ? parsed.aiAcpRuntime
+        : DEFAULT_APP_SETTINGS.aiAcpRuntime,
   };
 }
 

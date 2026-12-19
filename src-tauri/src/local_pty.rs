@@ -178,7 +178,7 @@ fn parse_wsl_list(raw: &[u8]) -> Vec<String> {
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn build_native_shell_path(inherited_path: Option<&str>, home: &Path) -> String {
+pub(crate) fn build_native_shell_path(inherited_path: Option<&str>, home: &Path) -> String {
     let sep = if cfg!(target_os = "windows") { ";" } else { ":" };
     let mut entries: Vec<String> = Vec::new();
     let mut push_unique = |dir: String| {
@@ -404,6 +404,96 @@ impl LocalPtyManager {
         let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
         let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
         Ok((pair.master, writer, child, reader))
+    }
+
+    pub fn spawn_command<F>(
+        &self,
+        pane_id: String,
+        program: String,
+        args: Vec<String>,
+        cwd: Option<PathBuf>,
+        env_overrides: Vec<(String, String)>,
+        cols: u16,
+        rows: u16,
+        on_output: F,
+    ) -> Result<(), String>
+    where
+        F: FnMut(Vec<u8>) -> bool + Send + 'static,
+    {
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        {
+            let pty_system = native_pty_system();
+            let pair = pty_system
+                .openpty(PtySize {
+                    rows: rows.max(4),
+                    cols: cols.max(20),
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| e.to_string())?;
+
+            let mut cmd = CommandBuilder::new(&program);
+            for arg in args {
+                cmd.arg(arg);
+            }
+            cmd.env("TERM", "xterm-256color");
+            cmd.env("COLORTERM", "truecolor");
+            cmd.env("TERM_PROGRAM", "SSH-Box");
+            cmd.env("LANG", "en_US.UTF-8");
+            for (k, v) in env_overrides {
+                cmd.env(k, v);
+            }
+            if let Some(dir) = cwd {
+                if dir.exists() {
+                    cmd.cwd(dir);
+                }
+            }
+
+            let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+            drop(pair.slave);
+
+            let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+            let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+
+            let (tx_bytes, rx_bytes) = mpsc::channel::<Vec<u8>>(64);
+            let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>(1);
+
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 16 * 1024];
+                while let Ok(n) = reader.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    if tx_bytes.blocking_send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            });
+
+            let mut cb = on_output;
+            tokio::spawn(async move {
+                let stream_reader = ChannelReader::new(rx_bytes);
+                let _ = batch_stream_to_sink(stream_reader, move |chunk| cb(chunk), shutdown_rx)
+                    .await;
+            });
+
+            self.panes.lock().unwrap().insert(
+                pane_id,
+                LocalPaneBackend::Native(NativePaneHandle {
+                    master: pair.master,
+                    writer,
+                    child,
+                    shutdown_tx,
+                }),
+            );
+            Ok(())
+        }
+
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            let _ = (pane_id, program, args, cwd, env_overrides, cols, rows, on_output);
+            Err("Local agent runtimes are only supported on desktop".to_string())
+        }
     }
 
     fn spawn_embedded_pane<F>(

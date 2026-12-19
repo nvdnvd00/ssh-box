@@ -108,6 +108,7 @@ interface SplitWorkspaceProps {
   node: PaneNode;
   activePaneId: string;
   totalPanes: number;
+  aiBoundPaneId?: string | null;
   themeConfig: ThemeConfig;
   isVisible?: boolean;
   language?: AppLanguage;
@@ -119,6 +120,7 @@ interface SplitWorkspaceProps {
   highlightRules?: KeywordHighlightRule[];
   onToggleHighlights?: () => void;
   onOpenSessionLogs?: () => void;
+  onAskAi?: (leaf: LeafPaneNode, snippet: string) => void;
   broadcastTargetPaneIds?: string[];
   onFocusPane: (paneId: string) => void;
   onUpdateLeafStatus: (
@@ -145,6 +147,7 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
   node,
   activePaneId,
   totalPanes,
+  aiBoundPaneId,
   themeConfig,
   isVisible = true,
   language,
@@ -156,6 +159,7 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
   highlightRules,
   onToggleHighlights,
   onOpenSessionLogs,
+  onAskAi,
   broadcastTargetPaneIds,
   onFocusPane,
   onUpdateLeafStatus,
@@ -166,10 +170,18 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
   onSaveQuickHost,
 }) => {
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
-  const { leaves, dividers } = useMemo(() => {
+  const { leaves, dividers, paneNumberById } = useMemo(() => {
     const layout = computeSplitLayout(node);
+    const paneNumberById = new Map<string, number>();
+    layout.leaves.forEach((item, idx) => {
+      paneNumberById.set(item.leaf.paneId, idx + 1);
+    });
     layout.leaves.sort((a, b) => a.leaf.paneId.localeCompare(b.leaf.paneId));
-    return layout;
+    return {
+      leaves: layout.leaves,
+      dividers: layout.dividers,
+      paneNumberById,
+    };
   }, [node]);
 
   const handleMouseDownDivider = (
@@ -226,6 +238,8 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
             leaf={leaf}
             isActive={leaf.paneId === activePaneId}
             showFocusBorder={totalPanes > 1}
+            paneNumber={totalPanes > 1 ? paneNumberById.get(leaf.paneId) : undefined}
+            isAiTarget={Boolean(aiBoundPaneId && leaf.paneId === aiBoundPaneId)}
             themeConfig={themeConfig}
             isVisible={isVisible}
             language={language}
@@ -237,6 +251,7 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
             highlightRules={highlightRules}
             onToggleHighlights={onToggleHighlights}
             onOpenSessionLogs={onOpenSessionLogs}
+            onAskAi={onAskAi ? (snippet) => onAskAi(leaf, snippet) : undefined}
             broadcastTargetPaneIds={broadcastTargetPaneIds}
             onFocus={() => onFocusPane(leaf.paneId)}
             onUpdateStatus={(status, extra) =>

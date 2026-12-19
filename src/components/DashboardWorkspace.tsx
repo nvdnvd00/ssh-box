@@ -640,7 +640,8 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
         </div>
 
         {/* Scrollable Telemetry Canvas */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto p-6">
+          <div className="max-w-[1600px] mx-auto w-full space-y-5">
           {/* Top Machine Banner with 3 Circular Ring Gauges */}
           <div className="rounded-2xl border border-border/80 bg-card/75 p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs">
             <div className="flex items-center gap-4">
@@ -1230,6 +1231,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
       </div>
     );
@@ -1378,7 +1380,8 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
       </div>
 
       {/* Main Dashboard Content */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+      <div className="flex-1 overflow-y-auto p-6">
+        <div className="max-w-[1600px] mx-auto w-full space-y-6">
         {/* 3 Summary Counter Cards: Total / Online / Offline */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-2xl border border-border/80 bg-card/75 p-5 flex items-center justify-between shadow-xs">
@@ -1426,7 +1429,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
 
         {/* MODE 1: DETAILED GRID */}
         {displayStyle === "grid" && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
             {/* 1. Localhost Machine Card */}
             <div
               onClick={() => onSelectHost("local")}
@@ -2055,6 +2058,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
             </table>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

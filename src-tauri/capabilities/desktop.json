@@ -11,6 +11,7 @@
   "permissions": [
     "updater:default",
     "process:allow-restart",
-    "dialog:allow-message"
+    "dialog:allow-message",
+    "core:window:allow-destroy"
   ]
 }

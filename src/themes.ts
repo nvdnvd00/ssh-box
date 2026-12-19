@@ -728,6 +728,15 @@ export function parseAppSettings(
   };
 }
 
+export function hasStoredAppSettings(): boolean {
+  try {
+    if (typeof localStorage === "undefined") return false;
+    return localStorage.getItem(APP_SETTINGS_STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function loadAppSettings(): AppSettingsConfig {
   try {
     const raw = localStorage.getItem(APP_SETTINGS_STORAGE_KEY);

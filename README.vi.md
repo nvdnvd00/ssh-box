@@ -51,11 +51,17 @@ Tải bản cài đặt mới nhất tại [**GitHub Releases**](https://github.
 | :--- | :--- | :--- |
 | **macOS** (`Apple Silicon` & `Intel`) | Universal `.dmg` | [**Tải `ssh-box.dmg`**](https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box.dmg) |
 | **Windows** (`64-bit`) | Bộ cài `.exe` | [**Tải `ssh-box-setup.exe`**](https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box-setup.exe) |
+| **Linux** (`x86_64`) | `.AppImage` (Portable & Tự cập nhật) | [**Tải `ssh-box.AppImage`**](https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box.AppImage) |
+| **Linux** (`x86_64`) | Debian / Ubuntu `.deb` | [**Tải `ssh-box.deb`**](https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box.deb) |
 
 > [!TIP]
 > - **Mở lần đầu trên macOS:** Nếu macOS Gatekeeper chặn khi mở lần đầu, hãy chạy lệnh sau trong Terminal:
 >   ```bash
 >   xattr -cr "/Applications/SSH Box.app"
+>   ```
+> - **Linux AppImage:** Cấp quyền thực thi trước khi mở:
+>   ```bash
+>   chmod +x ssh-box.AppImage && ./ssh-box.AppImage
 >   ```
 > - **Tự động cập nhật:** Kiểm tra và nâng cấp phiên bản mới trực tiếp ngay trong **Cài đặt → Cập nhật**.
 

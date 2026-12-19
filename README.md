@@ -51,11 +51,17 @@ Get the latest version from [**GitHub Releases**](https://github.com/nvdnvd00/ss
 | :--- | :--- | :--- |
 | **macOS** (`Apple Silicon` & `Intel`) | Universal `.dmg` | [**Download `ssh-box.dmg`**](https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box.dmg) |
 | **Windows** (`64-bit`) | Installer `.exe` | [**Download `ssh-box-setup.exe`**](https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box-setup.exe) |
+| **Linux** (`x86_64`) | `.AppImage` (Portable & Auto-Update) | [**Download `ssh-box.AppImage`**](https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box.AppImage) |
+| **Linux** (`x86_64`) | Debian / Ubuntu `.deb` | [**Download `ssh-box.deb`**](https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box.deb) |
 
 > [!TIP]
 > - **macOS First Launch:** If Gatekeeper blocks the app on first open, run:
 >   ```bash
 >   xattr -cr "/Applications/SSH Box.app"
+>   ```
+> - **Linux AppImage:** Mark the file executable before launching:
+>   ```bash
+>   chmod +x ssh-box.AppImage && ./ssh-box.AppImage
 >   ```
 > - **Auto-Updates:** SSH Box checks for new releases and updates directly from **Settings → Updates**.
 

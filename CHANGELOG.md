@@ -34,7 +34,8 @@ All notable changes to **SSH Box** are documented in this file.
 ### Changed
 - Full Obsidian Dark and Zinc Light semantic CSS token coverage across new Wave 1–3 components.
 - Complete bilingual VI/EN localization for all new features and modals (`Esc` closes every modal).
-- Updated `README.md` and `README.vi.md` to reflect Wave 1–3 capabilities.
+- Updated `README.md` and `README.vi.md` to reflect Wave 1–3 capabilities and Linux downloads.
+- Added automated **Linux (`x86_64`)** release builds (`ssh-box.AppImage` + `ssh-box.deb` + `linux-x86_64` updater entry in `latest.json`) on `ubuntu-22.04` in `.github/workflows/release.yml`.
 
 ## [0.2.5] and earlier
 - Automated GitHub Actions releases for macOS Universal (`.dmg` + `.app.tar.gz`) and Windows NSIS (`-setup.exe`) with Tauri updater (`latest.json`).

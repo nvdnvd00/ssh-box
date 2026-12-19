@@ -26,12 +26,14 @@ import {
   Server,
   Settings,
   Shield,
+  Sparkles,
   Terminal as TerminalIcon,
   Trash2,
   Waypoints,
   X,
 } from "lucide-react";
 import {
+  AgentActiveContext,
   collectLeaves,
   createLocalLeaf,
   createSshLeaf,
@@ -88,6 +90,7 @@ import {
 import { SplitWorkspace } from "./components/SplitWorkspace";
 import { normalizeTerminalInput } from "./components/TerminalPane";
 import { TelemetryDrawer } from "./components/TelemetryDrawer";
+import { AiDrawer, PendingAiPrompt } from "./components/AiDrawer";
 import { ResourcesWorkspace } from "./components/ResourcesWorkspace";
 import { VpsConfigWorkspace } from "./components/VpsConfigWorkspace";
 import { DashboardWorkspace } from "./components/DashboardWorkspace";
@@ -180,6 +183,16 @@ export default function App() {
     typeof window !== "undefined" ? window.innerWidth >= 768 : true,
   );
   const [telemetryDrawerOpen, setTelemetryDrawerOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiContextSharingEnabled, setAiContextSharingEnabled] = useState(true);
+  const [aiActiveContainer, setAiActiveContainer] = useState<{
+    id: string;
+    name: string;
+    hostId: string;
+  } | null>(null);
+  const [aiPendingPrompt, setAiPendingPrompt] =
+    useState<PendingAiPrompt | null>(null);
+  const aiPromptSeqRef = useRef(0);
   const [snippetsDrawerOpen, setSnippetsDrawerOpen] = useState(false);
   const [sessionLogsModalOpen, setSessionLogsModalOpen] = useState(false);
   const [snippetDrawerSearch, setSnippetDrawerSearch] = useState("");
@@ -1558,6 +1571,70 @@ export default function App() {
 
   const currentTerminalMetrics = metricsMap[activeTerminalHostId] ?? null;
 
+  const currentAiContext = useMemo<AgentActiveContext>(() => {
+    const openPanes = tabs.flatMap((tab) =>
+      collectLeaves(tab.root).map((leaf) => ({
+        paneId: leaf.paneId,
+        kind: leaf.kind,
+        hostId: leaf.kind === "ssh" && leaf.host ? leaf.host.id : "local",
+        hostLabel:
+          leaf.kind === "ssh" && leaf.host
+            ? `${leaf.host.user}@${leaf.host.alias || leaf.host.hostname}`
+            : "Local",
+        hostTags: leaf.kind === "ssh" && leaf.host?.tags ? leaf.host.tags : [],
+        status: leaf.status,
+      })),
+    );
+    const activeTags =
+      activeLeaf?.kind === "ssh" && activeLeaf.host?.tags
+        ? activeLeaf.host.tags
+        : [];
+    const activeHostId =
+      activeLeaf?.kind === "ssh" && activeLeaf.host
+        ? activeLeaf.host.id
+        : activeTerminalHostId || "local";
+    const activeHostLabel =
+      activeLeaf?.kind === "ssh" && activeLeaf.host
+        ? `${activeLeaf.host.user}@${activeLeaf.host.alias || activeLeaf.host.hostname}`
+        : activeTerminalHostId && activeTerminalHostId !== "local"
+          ? activeTerminalHostId
+          : "Local";
+    return {
+      activePaneId: activeLeaf?.paneId ?? null,
+      paneKind: activeLeaf?.kind ?? null,
+      hostId: activeHostId,
+      hostLabel: activeHostLabel,
+      hostTags: activeTags,
+      osInfo: currentTerminalMetrics?.osName ?? null,
+      activeContainerId: aiActiveContainer?.id ?? null,
+      activeContainerName: aiActiveContainer?.name ?? null,
+      contextSharingEnabled: aiContextSharingEnabled,
+      openPanes,
+      latestMetrics: aiContextSharingEnabled ? currentTerminalMetrics : null,
+    };
+  }, [
+    tabs,
+    activeLeaf,
+    activeTerminalHostId,
+    currentTerminalMetrics,
+    aiActiveContainer,
+    aiContextSharingEnabled,
+  ]);
+
+  useEffect(() => {
+    invoke("update_agent_policy", {
+      policy: appSettings.aiExecutionPolicy,
+      protectProdHosts: appSettings.aiProtectProdHosts,
+    }).catch(() => undefined);
+  }, [appSettings.aiExecutionPolicy, appSettings.aiProtectProdHosts]);
+
+  useEffect(() => {
+    if (!aiDrawerOpen) return;
+    invoke("sync_agent_context", { context: currentAiContext }).catch(
+      () => undefined,
+    );
+  }, [aiDrawerOpen, currentAiContext]);
+
   const navItems: {
     id: TabResources;
     tabs?: TabResources[];
@@ -1806,7 +1883,13 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setTelemetryDrawerOpen((p) => !p)}
+                onClick={() =>
+                  setTelemetryDrawerOpen((p) => {
+                    const next = !p;
+                    if (next) setAiDrawerOpen(false);
+                    return next;
+                  })
+                }
                 title={withShortcutHint(
                   "Toggle Side Monitor Drawer",
                   "toggleMonitor",
@@ -1814,6 +1897,21 @@ export default function App() {
                 className={toolBtnClass(telemetryDrawerOpen)}
               >
                 <Activity className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setAiDrawerOpen((p) => {
+                    const next = !p;
+                    if (next) setTelemetryDrawerOpen(false);
+                    return next;
+                  })
+                }
+                title={t.aiTitle}
+                className={toolBtnClass(aiDrawerOpen)}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
               </button>
 
               <span className="w-px h-5 bg-border/80 mx-1" />
@@ -2182,6 +2280,21 @@ export default function App() {
                     }))
                   }
                   onOpenSessionLogs={() => setSessionLogsModalOpen(true)}
+                  onAskAi={(leaf, snippet) => {
+                    setTelemetryDrawerOpen(false);
+                    setAiDrawerOpen(true);
+                    if (snippet) {
+                      aiPromptSeqRef.current += 1;
+                      const label =
+                        leaf.kind === "ssh" && leaf.host
+                          ? `${leaf.host.user}@${leaf.host.alias || leaf.host.hostname}`
+                          : "Local";
+                      setAiPendingPrompt({
+                        id: aiPromptSeqRef.current,
+                        text: `Help me understand/fix this output from ${label}: ${snippet.slice(0, 1200)}`,
+                      });
+                    }
+                  }}
                   broadcastTargetPaneIds={broadcastTargetPaneIds}
                   onFocusPane={handleFocusPane}
                   onUpdateLeafStatus={handleUpdateLeafStatus}
@@ -2297,6 +2410,20 @@ export default function App() {
                           highlightRulesEnabled: !prev.highlightRulesEnabled,
                         }))
                       }
+                      onDiagnoseDockerWithAi={(payload) => {
+                        setAiActiveContainer({
+                          id: payload.containerId,
+                          name: payload.containerName,
+                          hostId: payload.hostId,
+                        });
+                        setTelemetryDrawerOpen(false);
+                        setAiDrawerOpen(true);
+                        aiPromptSeqRef.current += 1;
+                        setAiPendingPrompt({
+                          id: aiPromptSeqRef.current,
+                          text: `Diagnose Docker container "${payload.containerName}" (${payload.containerId}) on host "${payload.hostId}". Please call read_docker_logs to inspect recent logs and explain any errors.`,
+                        });
+                      }}
                     />
                   </div>
                 </>
@@ -2443,6 +2570,30 @@ export default function App() {
             }}
           />
         )}
+
+        {/* Phase 1 AI Agent Drawer (TUI + Local MCP Bridge + Approval Gate) */}
+        <AiDrawer
+          isOpen={aiDrawerOpen}
+          themeConfig={themeConfig}
+          appSettings={appSettings}
+          language={appSettings.language}
+          activeContext={currentAiContext}
+          contextSharingEnabled={aiContextSharingEnabled}
+          pendingPrompt={aiPendingPrompt}
+          onToggleContextSharing={() => setAiContextSharingEnabled((p) => !p)}
+          onConsumePendingPrompt={() => setAiPendingPrompt(null)}
+          onClose={() => setAiDrawerOpen(false)}
+          onOpenAiSettings={() => {
+            setSettingsSection("aiAgent");
+            setWorkspaceView("settings");
+          }}
+          onChangePolicy={(policy) =>
+            handleUpdateAppSettings((prev) => ({
+              ...prev,
+              aiExecutionPolicy: policy,
+            }))
+          }
+        />
       </div>
 
       {/* Dynamic Snippet Variable Prompt Modal */}

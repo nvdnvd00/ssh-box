@@ -20,6 +20,7 @@ import {
   ScrollText,
   Search,
   ShieldCheck,
+  Sparkles,
   Terminal as TerminalIcon,
   Waypoints,
   X,
@@ -78,6 +79,7 @@ interface TerminalPaneProps {
   highlightRules?: KeywordHighlightRule[];
   onToggleHighlights?: () => void;
   onOpenSessionLogs?: () => void;
+  onAskAi?: (snippet: string) => void;
   broadcastTargetPaneIds?: string[];
   onFocus: () => void;
   onUpdateStatus: (
@@ -144,6 +146,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   highlightRules = [],
   onToggleHighlights,
   onOpenSessionLogs,
+  onAskAi,
   broadcastTargetPaneIds,
   onFocus,
   onUpdateStatus,
@@ -1376,6 +1379,20 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               }`}
             >
               <Highlighter className="w-3 h-3" />
+            </button>
+          )}
+          {onAskAi && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const sel = termRef.current?.getSelection()?.trim() ?? "";
+                onAskAi(sel);
+              }}
+              title={t.aiAskBtn}
+              className="p-1 hover:bg-primary/15 hover:text-primary rounded-md transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3" />
             </button>
           )}
           <button

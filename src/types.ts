@@ -658,6 +658,98 @@ export interface DockerFullSnapshot {
   networks: DockerNetworkItem[];
 }
 
+export type AgentRuntimeKind = "claude" | "codex" | "custom";
+
+export type AgentExecutionPolicy = "suggestOnly" | "askAll" | "autoReadOnly";
+
+export type CommandRisk = "safeRead" | "mutate" | "highRisk";
+
+export type ApprovalDecision = "run" | "insertInstead" | "deny";
+
+export type AgentExecutionEnv =
+  | { kind: "native" }
+  | { kind: "wsl"; distro: string };
+
+export interface AgentRuntimeOverrides {
+  claudePath: string;
+  codexPath: string;
+  customCommand: string;
+  customArgs: string;
+}
+
+export interface DetectedAgentRuntime {
+  kind: AgentRuntimeKind;
+  id: string;
+  label: string;
+  available: boolean;
+  executablePath?: string | null;
+  version?: string | null;
+  executionEnv: AgentExecutionEnv;
+  note?: string | null;
+}
+
+export interface StartAgentSessionResponse {
+  sessionId: string;
+  paneId: string;
+  runtimeId: string;
+  runtimeLabel: string;
+  mcpPort: number;
+}
+
+export interface AgentOpenPaneSummary {
+  paneId: string;
+  kind: "ssh" | "local";
+  hostId?: string | null;
+  hostLabel: string;
+  hostTags: string[];
+  status: string;
+}
+
+export interface AgentActiveContext {
+  activePaneId?: string | null;
+  paneKind?: "ssh" | "local" | null;
+  hostId?: string | null;
+  hostLabel?: string | null;
+  hostTags: string[];
+  osInfo?: string | null;
+  activeContainerId?: string | null;
+  activeContainerName?: string | null;
+  contextSharingEnabled: boolean;
+  openPanes: AgentOpenPaneSummary[];
+  latestMetrics?: ServerMetrics | null;
+}
+
+export interface AgentApprovalRequest {
+  requestId: string;
+  hostId: string;
+  hostLabel: string;
+  paneId?: string | null;
+  isProd: boolean;
+  command: string;
+  reason: string;
+  risk: CommandRisk;
+  riskReasons: string[];
+  createdAt: number;
+}
+
+export interface AgentCommandStagedEvent {
+  paneId: string;
+  command: string;
+  explanation: string;
+}
+
+export interface AgentAuditEntry {
+  id: string;
+  timestamp: number;
+  hostId: string;
+  hostLabel: string;
+  tool: string;
+  command: string;
+  risk: CommandRisk;
+  decision: string;
+  outcome: string;
+}
+
 export function createPaneId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return `pane-${crypto.randomUUID()}`;

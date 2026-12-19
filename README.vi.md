@@ -67,26 +67,29 @@ Tải bản cài đặt mới nhất tại [**GitHub Releases**](https://github.
 
 ### 🖥️ Terminal 120fps & Chia đôi màn hình (Split Panes)
 - **Hiển thị mượt mà:** Tăng tốc bằng GPU giúp terminal luôn giữ tốc độ phản hồi tức thì ngay cả khi xả log lớn hoặc chạy `btop`, `tmux`, `nvim`.
-- **Chia khung linh hoạt:** Chia dọc hoặc ngang màn hình thành nhiều khung làm việc song song cho cả SSH và shell cục bộ.
-- **Làm việc không gián đoạn:** Kết nối lại chỉ với 1 phím khi rớt mạng mà không mất log trên màn hình, hỗ trợ tự động gắn phiên `tmux` và **Bảng lệnh nhanh** (`⌘K` / `Ctrl+Shift+P`).
+- **Chia khung linh hoạt & Saved Workspaces:** Chia dọc hoặc ngang màn hình thành nhiều khung làm việc song song cho cả SSH và shell cục bộ; lưu và khôi phục bố cục tab mà không lưu mật khẩu.
+- **Kết nối nhanh & Tìm kiếm nâng cao:** Mở kết nối tức thì từ **Bảng lệnh nhanh** (`⌘K` / `Ctrl+Shift+P`) bằng cú pháp `user@host:port` hoặc `ssh ...`; tìm kiếm trong terminal hỗ trợ phân biệt hoa/thường (`Aa`), nguyên từ (`\b`) và regex (`.*`).
+- **Làm việc không gián đoạn:** Tự động kết nối lại theo exponential backoff (giữ nguyên scrollback cũ), tuỳ chọn tự động gắn phiên `tmux`, **Quy tắc tô sáng từ khoá** tuỳ chỉnh và trình xem **Nhật ký phiên (Session Logs)** hỗ trợ tìm kiếm toàn văn.
 
 ### 📊 Giám sát máy chủ thời gian thực & Quản lý Docker
 - **Theo dõi sức khoẻ máy chủ:** Quan sát trực quan mức tải CPU từng nhân, RAM & Swap, dung lượng ổ đĩa, biểu đồ tốc độ mạng RX/TX, nhiệt độ CPU và các tiến trình tiêu thụ nhiều tài nguyên nhất.
-- **Quản lý Docker trực quan:** Xem danh sách container và image, thực hiện bật, tắt, khởi động lại hoặc xoá chỉ với 1 cú nhấp chuột.
+- **Quản lý Docker & Live Logs:** Xem danh sách container/image, bật/tắt/khởi động lại/xoá nhanh và xem stream log container trực tiếp (`-f`, timestamps, lọc/tìm kiếm, tải `.log`).
+- **Tổ chức máy chủ gọn gàng:** Sắp xếp máy chủ theo **Thư mục lồng nhau (Nested Folders)** và chỉnh sửa hàng loạt với **Bulk Edit**.
 
 ### 🛡️ Cấu hình bảo mật VPS & Cài đặt công cụ 1 chạm
 - **Quản trị máy chủ không cần nhớ lệnh:** Cấu hình trực quan **SSH**, **Tường lửa (Firewall)** và **Người dùng & Khoá truy cập** trên cả máy chủ Linux, macOS và Windows.
 - **Bảo vệ chống tự khoá máy (Anti-Lockout):** Xem trước mọi thay đổi (`cũ → mới`) trước khi áp dụng. SSH Box tự động kiểm tra kết nối mới và hoàn tác (rollback) nếu cấu hình mới làm gián đoạn truy cập của bạn.
-- **Trình cài đặt công cụ (Tool Installer):** Kiểm tra những công cụ bảo mật và lập trình còn thiếu (`UFW`, `Fail2ban`, `Unattended Upgrades`, `Docker`, `Git`, `Node.js`, `Nginx`, `Tailscale`, `Claude Code`, `tmux`, `ripgrep`, `htop`, v.v.) và cài đặt hàng loạt chỉ với 1 chạm cho cả VPS lẫn máy cá nhân.
+- **Trình cài đặt công cụ (Tool Installer):** Kiểm tra những công cụ bảo mật và lập trình còn thiếu (`UFW`, `Fail2ban`, `Unattended Upgrades`, `Docker`, `Git`, `Node.js`, `Nginx`, `Tailscale`, `Claude Code`, `tmux`, `ripgrep`, `htop`, v.v.) và cài đặt hàng loạt kèm thanh tiến trình terminal trực tiếp.
 
 ### 📂 Trình quản lý file SFTP 2 cột
-- **Duyệt file song song Local ↔ Remote:** Kéo thả, tải lên và tải xuống file/thư mục nhanh chóng giữa máy tính của bạn và máy chủ từ xa.
-- **Sửa file & Phân quyền trực tiếp:** Mở và chỉnh sửa nhanh file văn bản từ xa ngay trong ứng dụng, tạo/đổi tên/xoá thư mục và đổi quyền `chmod` trực quan.
+- **Duyệt file song song Local ↔ Remote:** Chọn nhiều file/thư mục để Upload, Download, đổi quyền `chmod` và xoá hàng loạt.
+- **Kéo thả & Hàng đợi truyền tệp:** Kéo thả trực tiếp giữa 2 pane hoặc từ hệ điều hành vào đúng thư mục đích, quản lý qua thanh **Transfer Queue** có thể thu gọn (tốc độ, phần trăm, huỷ và thử lại).
+- **Trình sửa mã & Phân quyền trực tiếp:** Chỉnh sửa file văn bản từ xa có tô sáng cú pháp (syntax highlighting) ngay trong ứng dụng, tạo/đổi tên/xoá thư mục và đổi quyền `chmod` trực quan.
 
 ### 🔐 Bảo mật Keychain & Bộ công cụ mạng chuyên sâu
-- **Tự động đồng bộ `~/.ssh/config`:** Nhận diện ngay danh sách host sẵn có và sắp xếp khoa học theo nhóm hoặc thẻ màu.
+- **Tự động đồng bộ `~/.ssh/config`:** Nhận diện ngay danh sách host sẵn có (kể cả `ProxyJump`) và sắp xếp khoa học theo thư mục lồng nhau hoặc thẻ màu.
 - **An toàn tuyệt đối với Keychain hệ điều hành:** Mật khẩu và passphrase được bảo vệ trực tiếp trong **macOS Keychain**, **Windows Credential Manager**, hoặc **Linux Secret Service**.
-- **Đầy đủ đồ nghề mạng:** Tích hợp **Tạo & Quản lý SSH Key**, **Định danh (Identities)** dùng chung, **Jump Host (Bastion)**, **Proxy SOCKS5 / HTTP**, **Port Forwarding** (`Local`, `Remote`, `Dynamic`), kho **Snippets** lệnh mẫu và **Sao lưu/Khôi phục dữ liệu mã hoá**.
+- **Đầy đủ đồ nghề mạng:** Tích hợp **Tạo & Quản lý SSH Key**, **Định danh (Identities)** dùng chung, **Jump Host (Bastion)** nhiều hop kèm phát hiện vòng lặp và nhãn lộ trình, **Proxy SOCKS5 / HTTP CONNECT**, **Port Forwarding** (`Local`, `Remote`, `Dynamic`) kèm kiểm tra sức khoẻ & tự kết nối lại, kho **Snippets có biến** (`{{var:default}}`) và **Sao lưu/Khôi phục dữ liệu mã hoá**.
 
 ### 🎨 Cá nhân hoá theo phong cách của bạn
 - **Giao diện & Bảng màu:** **5 chủ đề ứng dụng** (Sáng & Tối), **6 màu nhấn** và **8 bảng màu Terminal** kinh điển (`Monokai`, `Tokyo Night`, `Catppuccin Mocha`, `Dracula`, `One Dark`, `Nord`, `Obsidian`, `Solarized Light`).

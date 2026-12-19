@@ -67,26 +67,29 @@ Get the latest version from [**GitHub Releases**](https://github.com/nvdnvd00/ss
 
 ### 🖥️ 120fps Terminal & Split Panes
 - **Silky-Smooth Rendering:** GPU-powered terminal that stays fast and responsive even under heavy logs, `btop`, `tmux`, or `nvim`.
-- **Flexible Split Workspace:** Split any tab vertically or horizontally into multiple SSH and local shell panes.
-- **Always Ready:** Instant one-key reconnect when a network drops, optional automatic `tmux` session persistence, and a global **Command Palette** (`⌘K` / `Ctrl+Shift+P`).
+- **Flexible Split Workspace & Saved Workspaces:** Split any tab vertically or horizontally into multiple SSH and local shell panes, and save/restore tab layouts without storing credentials.
+- **Quick Connect & Advanced Search:** Jump into any server from the **Command Palette** (`⌘K` / `Ctrl+Shift+P`) with `user@host:port` or `ssh ...` syntax, and search terminal scrollback with case sensitivity (`Aa`), whole word (`\b`), and regex (`.*`).
+- **Always Ready:** Automatic reconnect with exponential backoff (preserving scrollback), optional automatic `tmux` session persistence, custom **Keyword Highlight Rules**, and a **Session Logs Viewer** with full-text search.
 
 ### 📊 Live Server Dashboard & Docker Control
 - **Real-Time Health Monitoring:** Track CPU load per core, RAM & Swap, Disk usage, live Network RX/TX speeds, CPU temperature, and top processes at a glance.
-- **Docker Manager:** Inspect running and stopped containers or images, and start, stop, restart, or remove them with a click.
+- **Docker Manager & Live Logs:** Inspect running and stopped containers or images, perform start/stop/restart/remove actions, and stream live container logs (`-f`, timestamps, search, filter, download `.log`).
+- **Organized Host Management:** Group servers into **Nested Folders** and update multiple hosts at once with **Bulk Edit**.
 
 ### 🛡️ Visual Server Config & One-Click Tool Installer
 - **Safe Server Hardening:** Visually configure **SSH settings**, **Firewall rules**, and **Users & SSH Access Keys** across Linux, macOS, and Windows servers.
 - **Anti-Lockout Protection:** Preview every change (`old → new`) before applying. SSH Box verifies new settings before committing and automatically rolls back if a change would disconnect you.
-- **One-Click Tool Installer:** Audit and install essential security and developer tools (`UFW`, `Fail2ban`, `Unattended Upgrades`, `Docker`, `Git`, `Node.js`, `Nginx`, `Tailscale`, `Claude Code`, `tmux`, `ripgrep`, `htop`, and more) on remote servers or your local machine.
+- **One-Click Tool Installer:** Audit and install essential security and developer tools (`UFW`, `Fail2ban`, `Unattended Upgrades`, `Docker`, `Git`, `Node.js`, `Nginx`, `Tailscale`, `Claude Code`, `tmux`, `ripgrep`, `htop`, and more) on remote servers or your local machine with live terminal progress output.
 
 ### 📂 Dual-Pane SFTP File Manager
-- **Side-by-Side Local ↔ Remote Browser:** Transfer files and folders effortlessly between your computer and server.
-- **Built-in Editing & Permissions:** Edit remote text files directly inside the app, manage folders, and update file permissions (`chmod`) visually.
+- **Side-by-Side Local ↔ Remote Browser:** Multi-select files and folders for bulk Upload, Download, `chmod`, and Delete.
+- **Drag-and-Drop & Transfer Queue:** Drag directly between panes or from your OS into target folders, backed by a collapsible **Transfer Queue** with live speed, progress, cancel, and retry controls.
+- **Built-in Code Editor & Permissions:** Edit remote text files with syntax highlighting right inside the app, manage folders, and update file permissions (`chmod`) visually.
 
 ### 🔐 Keychain Security & Network Toolbox
-- **Instant `~/.ssh/config` Sync:** Automatically imports your existing SSH config and lets you organize servers with custom groups and color tags.
+- **Instant `~/.ssh/config` Sync:** Automatically imports your existing SSH config (including `ProxyJump`) and lets you organize servers with nested folders and color tags.
 - **Native System Keychain:** Passwords and SSH key passphrases are protected by **macOS Keychain**, **Windows Credential Manager**, or **Linux Secret Service**.
-- **Complete SSH Toolkit:** Built-in **SSH Key Generator**, reusable **Identities**, **Jump Hosts (Bastion)**, **SOCKS5 / HTTP Proxies**, visual **Port Forwarding** (`Local`, `Remote`, `Dynamic`), **Command Snippets**, and **Encrypted Backup Export/Import**.
+- **Complete SSH Toolkit:** Built-in **SSH Key Generator**, reusable **Identities**, multi-hop **Jump Hosts (Bastion)** with cycle detection & route badges, **SOCKS5 / HTTP CONNECT Proxies**, visual **Port Forwarding** (`Local`, `Remote`, `Dynamic`) with health check & auto-reconnect, **Parameterized Snippets** (`{{var:default}}`), and **Encrypted Backup Export/Import**.
 
 ### 🎨 Designed to Fit Your Workflow
 - **Themes & Colors:** Choose from **5 App Themes** (Dark & Light), **6 Accent Colors**, and **8 Terminal Color Schemes** (`Monokai`, `Tokyo Night`, `Catppuccin Mocha`, `Dracula`, `One Dark`, `Nord`, `Obsidian`, `Solarized Light`).

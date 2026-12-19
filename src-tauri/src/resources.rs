@@ -114,12 +114,22 @@ pub struct PortForwardingRule {
     pub connection_proxy_profile_id: Option<String>,
     #[serde(default)]
     pub auto_start: bool,
+    #[serde(default = "default_true_pf")]
+    pub auto_reconnect: bool,
     #[serde(default)]
     pub created_date: u64,
     #[serde(default)]
     pub last_started_date: Option<u64>,
     #[serde(default = "default_pf_status")]
-    pub status: String, // "idle" | "running" | "stopped" | "failed"
+    pub status: String, // "idle" | "running" | "reconnecting" | "stopped" | "failed"
+    #[serde(default = "default_health_status")]
+    pub health_status: String, // "unknown" | "healthy" | "degraded" | "reconnecting" | "down"
+    #[serde(default)]
+    pub latency_ms: Option<u64>,
+    #[serde(default)]
+    pub reconnect_attempts: u32,
+    #[serde(default)]
+    pub last_checked_at: Option<u64>,
     #[serde(default)]
     pub error_message: Option<String>,
 }
@@ -130,6 +140,68 @@ fn default_loopback() -> String {
 
 fn default_pf_status() -> String {
     "idle".to_string()
+}
+
+fn default_true_pf() -> bool {
+    true
+}
+
+fn default_health_status() -> String {
+    "unknown".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedQuickHost {
+    pub alias: String,
+    pub hostname: String,
+    pub user: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum SavedPaneNode {
+    #[serde(rename_all = "camelCase")]
+    Leaf {
+        kind: String,
+        #[serde(default)]
+        host_id: Option<String>,
+        #[serde(default)]
+        quick_host: Option<SavedQuickHost>,
+        title: String,
+        #[serde(default)]
+        startup_command: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Split {
+        direction: String,
+        ratio: f64,
+        first: Box<SavedPaneNode>,
+        second: Box<SavedPaneNode>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedWorkspaceTab {
+    pub title: String,
+    pub root: SavedPaneNode,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedWorkspace {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub remark: String,
+    #[serde(default)]
+    pub tabs: Vec<SavedWorkspaceTab>,
+    #[serde(default)]
+    pub active_tab_index: usize,
+    #[serde(default)]
+    pub created_date: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -191,6 +263,8 @@ pub struct ResourcesStoreData {
     pub snippets: Vec<SnippetItem>,
     #[serde(default)]
     pub snippet_history: Vec<SnippetExecutionRecord>,
+    #[serde(default)]
+    pub saved_workspaces: Vec<SavedWorkspace>,
 }
 
 pub fn default_resources_dir() -> PathBuf {
@@ -226,6 +300,10 @@ pub fn load_resources() -> ResourcesStoreData {
 
 pub fn upsert_group_at(path: &Path, mut group: MachineGroup) -> Result<ResourcesStoreData, String> {
     let mut store = load_resources_at(path);
+    group.name = crate::host_store::normalize_folder_path(&group.name);
+    if group.name.is_empty() {
+        return Err("Group name cannot be empty".to_string());
+    }
     if group.id.trim().is_empty() {
         group.id = format!("grp:{}", uuid::Uuid::new_v4());
     }
@@ -234,6 +312,8 @@ pub fn upsert_group_at(path: &Path, mut group: MachineGroup) -> Result<Resources
     }
     if let Some(existing) = store.groups.iter_mut().find(|g| g.id == group.id) {
         *existing = group;
+    } else if let Some(existing) = store.groups.iter_mut().find(|g| g.name == group.name) {
+        existing.remark = group.remark;
     } else {
         store.groups.push(group);
     }
@@ -241,9 +321,90 @@ pub fn upsert_group_at(path: &Path, mut group: MachineGroup) -> Result<Resources
     Ok(store)
 }
 
+pub fn rename_group_tree_at(
+    path: &Path,
+    old_prefix: &str,
+    new_prefix: &str,
+) -> Result<ResourcesStoreData, String> {
+    let old_norm = crate::host_store::normalize_folder_path(old_prefix);
+    let new_norm = crate::host_store::normalize_folder_path(new_prefix);
+    if old_norm.is_empty() || new_norm.is_empty() {
+        return Err("Folder path cannot be empty".to_string());
+    }
+    if old_norm == crate::host_store::SSH_CONFIG_GROUP {
+        return Err("Cannot rename ~/.ssh/config folder".to_string());
+    }
+    let mut store = load_resources_at(path);
+    let mut renamed_exact = false;
+    for group in &mut store.groups {
+        if let Some(next_name) =
+            crate::host_store::rename_folder_prefix(&group.name, &old_norm, &new_norm)
+        {
+            if group.name == old_norm {
+                renamed_exact = true;
+            }
+            group.name = next_name;
+        }
+    }
+    if !renamed_exact && !store.groups.iter().any(|g| g.name == new_norm) {
+        store.groups.push(MachineGroup {
+            id: format!("grp:{}", uuid::Uuid::new_v4()),
+            name: new_norm,
+            remark: String::new(),
+            created_date: now_unix(),
+        });
+    }
+    save_resources_at(path, &store)?;
+    Ok(store)
+}
+
+pub fn delete_group_tree_at(path: &Path, folder_path: &str) -> Result<ResourcesStoreData, String> {
+    let norm = crate::host_store::normalize_folder_path(folder_path);
+    let mut store = load_resources_at(path);
+    store
+        .groups
+        .retain(|g| !crate::host_store::folder_matches_prefix(&g.name, &norm));
+    save_resources_at(path, &store)?;
+    Ok(store)
+}
+
 pub fn delete_group_at(path: &Path, group_id: &str) -> Result<ResourcesStoreData, String> {
     let mut store = load_resources_at(path);
     store.groups.retain(|g| g.id != group_id);
+    save_resources_at(path, &store)?;
+    Ok(store)
+}
+
+pub fn upsert_workspace_at(
+    path: &Path,
+    mut ws: SavedWorkspace,
+) -> Result<ResourcesStoreData, String> {
+    let mut store = load_resources_at(path);
+    ws.name = ws.name.trim().to_string();
+    if ws.name.is_empty() {
+        return Err("Workspace name cannot be empty".to_string());
+    }
+    if ws.id.trim().is_empty() {
+        ws.id = format!("ws:{}", uuid::Uuid::new_v4());
+    }
+    if ws.created_date == 0 {
+        ws.created_date = now_unix();
+    }
+    if let Some(existing) = store.saved_workspaces.iter_mut().find(|w| w.id == ws.id) {
+        *existing = ws;
+    } else {
+        store.saved_workspaces.push(ws);
+    }
+    save_resources_at(path, &store)?;
+    Ok(store)
+}
+
+pub fn delete_workspace_at(
+    path: &Path,
+    workspace_id: &str,
+) -> Result<ResourcesStoreData, String> {
+    let mut store = load_resources_at(path);
+    store.saved_workspaces.retain(|w| w.id != workspace_id);
     save_resources_at(path, &store)?;
     Ok(store)
 }
@@ -1547,6 +1708,131 @@ mod tests {
         let store = load_resources_at(&store_path);
         assert!(store.ssh_keys.is_empty());
         assert!(store.proxy_profiles.is_empty());
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn roundtrips_saved_workspaces_and_backward_compat_defaults() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("ssh-box-ws-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let store_path = tmp_dir.join("resources.json");
+
+        // Old resources.json missing savedWorkspaces and new PortForwardingRule fields
+        std::fs::write(
+            &store_path,
+            r#"{
+              "portForwardingRules": [{
+                "id": "pf:old",
+                "name": "DB",
+                "mode": "local",
+                "machineId": "m1",
+                "localPort": 5432,
+                "targetPort": 5432
+              }]
+            }"#,
+        )
+        .unwrap();
+        let loaded = load_resources_at(&store_path);
+        assert!(loaded.saved_workspaces.is_empty());
+        assert!(loaded.port_forwarding_rules[0].auto_reconnect);
+        assert_eq!(loaded.port_forwarding_rules[0].health_status, "unknown");
+        assert_eq!(loaded.port_forwarding_rules[0].latency_ms, None);
+
+        let ws = SavedWorkspace {
+            id: "".into(),
+            name: "Prod Ops".into(),
+            remark: "API + Logs".into(),
+            tabs: vec![SavedWorkspaceTab {
+                title: "Main".into(),
+                root: SavedPaneNode::Split {
+                    direction: "vertical".into(),
+                    ratio: 0.5,
+                    first: Box::new(SavedPaneNode::Leaf {
+                        kind: "ssh".into(),
+                        host_id: Some("custom:1".into()),
+                        quick_host: None,
+                        title: "root@api".into(),
+                        startup_command: None,
+                    }),
+                    second: Box::new(SavedPaneNode::Leaf {
+                        kind: "ssh".into(),
+                        host_id: None,
+                        quick_host: Some(SavedQuickHost {
+                            alias: "quick-box".into(),
+                            hostname: "10.0.0.9".into(),
+                            user: "dev".into(),
+                            port: 2222,
+                        }),
+                        title: "dev@10.0.0.9".into(),
+                        startup_command: Some("htop".into()),
+                    }),
+                },
+            }],
+            active_tab_index: 0,
+            created_date: 0,
+        };
+
+        let after_save = upsert_workspace_at(&store_path, ws).unwrap();
+        assert_eq!(after_save.saved_workspaces.len(), 1);
+        let ws_id = after_save.saved_workspaces[0].id.clone();
+        assert!(ws_id.starts_with("ws:"));
+
+        let after_del = delete_workspace_at(&store_path, &ws_id).unwrap();
+        assert!(after_del.saved_workspaces.is_empty());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn renames_and_deletes_nested_group_trees() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("ssh-box-grp-tree-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let store_path = tmp_dir.join("resources.json");
+
+        upsert_group_at(
+            &store_path,
+            MachineGroup {
+                id: "".into(),
+                name: " Production / EU ".into(),
+                remark: "".into(),
+                created_date: 0,
+            },
+        )
+        .unwrap();
+        upsert_group_at(
+            &store_path,
+            MachineGroup {
+                id: "".into(),
+                name: "Production/EU/Web".into(),
+                remark: "".into(),
+                created_date: 0,
+            },
+        )
+        .unwrap();
+        upsert_group_at(
+            &store_path,
+            MachineGroup {
+                id: "".into(),
+                name: "Staging".into(),
+                remark: "".into(),
+                created_date: 0,
+            },
+        )
+        .unwrap();
+
+        let renamed = rename_group_tree_at(&store_path, "Production", "Prod").unwrap();
+        assert!(renamed.groups.iter().any(|g| g.name == "Prod"));
+        assert!(renamed.groups.iter().any(|g| g.name == "Prod/EU"));
+        assert!(renamed.groups.iter().any(|g| g.name == "Prod/EU/Web"));
+        assert!(renamed.groups.iter().any(|g| g.name == "Staging"));
+
+        let deleted = delete_group_tree_at(&store_path, "Prod/EU").unwrap();
+        assert!(deleted.groups.iter().any(|g| g.name == "Prod"));
+        assert!(!deleted.groups.iter().any(|g| g.name == "Prod/EU"));
+        assert!(!deleted.groups.iter().any(|g| g.name == "Prod/EU/Web"));
+
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

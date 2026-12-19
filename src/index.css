@@ -139,6 +139,19 @@
   --success: #047857;
   --warning: #b45309;
   --danger: #b91c1c;
+  --syn-comment: #64748b;
+  --syn-string: #047857;
+  --syn-keyword: #7c3aed;
+  --syn-number: #b45309;
+  --syn-key: #0369a1;
+  --syn-variable: #be185d;
+  --syn-operator: #475569;
+  --syn-match-bg: rgba(245, 158, 11, 0.26);
+  --syn-match-active-bg: rgba(245, 158, 11, 0.52);
+  --syn-active-line: rgba(15, 23, 42, 0.045);
+  --badge-snippet-bg: rgba(190, 24, 93, 0.1);
+  --badge-snippet-fg: #9d174d;
+  --badge-snippet-border: rgba(190, 24, 93, 0.28);
 }
 
 /* ============================================================================
@@ -220,6 +233,19 @@
 
 :root {
   accent-color: var(--primary);
+  --syn-comment: #64748b;
+  --syn-string: #34d399;
+  --syn-keyword: #c084fc;
+  --syn-number: #fbbf24;
+  --syn-key: #38bdf8;
+  --syn-variable: #f472b6;
+  --syn-operator: #94a3b8;
+  --syn-match-bg: rgba(250, 204, 21, 0.24);
+  --syn-match-active-bg: rgba(245, 158, 11, 0.55);
+  --syn-active-line: rgba(148, 163, 184, 0.08);
+  --badge-snippet-bg: rgba(236, 72, 153, 0.16);
+  --badge-snippet-fg: #f472b6;
+  --badge-snippet-border: rgba(236, 72, 153, 0.34);
 }
 
 html,

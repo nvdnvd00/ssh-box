@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
@@ -439,11 +439,42 @@ pub struct MultiplexedSession {
     remote_forwards: Arc<Mutex<HashMap<u32, (String, u16)>>>,
 }
 
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub fn tunnel_reconnect_backoff(attempt: u32) -> Duration {
+    let secs = match attempt {
+        0 | 1 => 2,
+        2 => 4,
+        3 => 8,
+        4 => 16,
+        _ => 30,
+    };
+    Duration::from_secs(secs)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TunnelRuntimeState {
+    pub status: String, // "running" | "reconnecting" | "failed" | "stopped"
+    pub health: String, // "healthy" | "degraded" | "reconnecting" | "down"
+    pub latency_ms: Option<u64>,
+    pub reconnect_attempts: u32,
+    pub last_checked_at: Option<u64>,
+    pub error_message: Option<String>,
+}
+
 #[derive(Default, Clone)]
 pub struct SshPool {
     sessions: Arc<tokio::sync::Mutex<HashMap<String, Arc<MultiplexedSession>>>>,
     pane_txs: Arc<Mutex<HashMap<String, (String, mpsc::UnboundedSender<SshPaneCommand>)>>>,
-    forward_stops: Arc<Mutex<HashMap<String, mpsc::Sender<()>>>>,
+    forward_stops: Arc<Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>>,
+    forward_states: Arc<Mutex<HashMap<String, TunnelRuntimeState>>>,
+    forward_meta: Arc<Mutex<HashMap<String, (PortForwardingRule, HostEntry)>>>,
 }
 
 impl SshPool {
@@ -478,6 +509,78 @@ impl SshPool {
             .await
             .insert(host.id.clone(), session.clone());
         Ok(session)
+    }
+
+    pub async fn reconnect_host_session(
+        &self,
+        host: &HostEntry,
+    ) -> Result<Arc<MultiplexedSession>, String> {
+        if let Some(old) = self.sessions.lock().await.remove(&host.id) {
+            let h = old.handle.lock().await;
+            let _ = h
+                .disconnect(Disconnect::ByApplication, "Reconnecting tunnel", "en")
+                .await;
+        }
+        let (handle, fp, remote_forwards, auth_used) = Self::connect_new(host, None).await?;
+        let session = Arc::new(MultiplexedSession {
+            host_id: host.id.clone(),
+            fingerprint: fp,
+            auth_used,
+            handle: tokio::sync::Mutex::new(handle),
+            remote_forwards,
+        });
+        self.sessions
+            .lock()
+            .await
+            .insert(host.id.clone(), session.clone());
+        Ok(session)
+    }
+
+    /// Probes SSH transport liveness via an ephemeral session channel open/close,
+    /// avoiding empty TCP connections to forwarded DB/service ports.
+    pub async fn probe_session_rtt(&self, host_id: &str) -> Result<u64, String> {
+        let session = {
+            let map = self.sessions.lock().await;
+            map.get(host_id)
+                .cloned()
+                .ok_or_else(|| format!("No active SSH session for {host_id}"))?
+        };
+        let started = Instant::now();
+        let probe_res = tokio::time::timeout(Duration::from_secs(5), async {
+            let handle = session.handle.lock().await;
+            if handle.is_closed() {
+                return Err("SSH session is closed".to_string());
+            }
+            let channel = handle
+                .channel_open_session()
+                .await
+                .map_err(|e| format!("SSH health probe failed: {e}"))?;
+            drop(handle);
+            let _ = channel.close().await;
+            Ok(())
+        })
+        .await;
+
+        match probe_res {
+            Ok(Ok(())) => Ok(started.elapsed().as_millis() as u64),
+            Ok(Err(err)) => {
+                self.evict_session_if_same(host_id, &session).await;
+                Err(err)
+            }
+            Err(_) => {
+                self.evict_session_if_same(host_id, &session).await;
+                Err("SSH health probe timed out".to_string())
+            }
+        }
+    }
+
+    async fn evict_session_if_same(&self, host_id: &str, expected: &Arc<MultiplexedSession>) {
+        let mut map = self.sessions.lock().await;
+        if let Some(current) = map.get(host_id) {
+            if Arc::ptr_eq(current, expected) {
+                map.remove(host_id);
+            }
+        }
     }
 
     // Connects and authenticates without touching the pool (the form's host may be unsaved).
@@ -1092,11 +1195,29 @@ impl SshPool {
             Err(e) => return Err(format!("Failed to bind {bind_addr}: {e}")),
         };
 
-        let (stop_tx, mut stop_rx) = mpsc::channel::<()>(1);
+        let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+        let watchdog_rx = stop_rx.clone();
         self.forward_stops
             .lock()
             .unwrap()
-            .insert(rule.id.clone(), stop_tx);
+            .insert(rule.id.clone(), stop_tx.clone());
+        self.forward_meta
+            .lock()
+            .unwrap()
+            .insert(rule.id.clone(), (rule.clone(), host.clone()));
+
+        let initial_rtt = self.probe_session_rtt(&host.id).await.ok();
+        self.forward_states.lock().unwrap().insert(
+            rule.id.clone(),
+            TunnelRuntimeState {
+                status: "running".to_string(),
+                health: "healthy".to_string(),
+                latency_ms: initial_rtt,
+                reconnect_attempts: 0,
+                last_checked_at: Some(now_unix_secs()),
+                error_message: None,
+            },
+        );
 
         let mode = rule.mode.clone();
         let target_host = if rule.target_host.trim().is_empty() {
@@ -1110,10 +1231,22 @@ impl SshPool {
             rule.target_port
         };
 
+        self.spawn_tunnel_watchdog(
+            rule.clone(),
+            host.clone(),
+            None,
+            stop_tx,
+            watchdog_rx,
+        );
+
         tokio::spawn(async move {
             loop {
                 tokio::select! {
-                    _ = stop_rx.recv() => break,
+                    changed = stop_rx.changed() => {
+                        if changed.is_err() || *stop_rx.borrow() {
+                            break;
+                        }
+                    }
                     accept_res = listener.accept() => {
                         let Ok((mut tcp_stream, peer_addr)) = accept_res else { break };
                         let pool_cl = pool.clone();
@@ -1246,23 +1379,202 @@ impl SshPool {
             ));
         }
 
-        let (stop_tx, mut stop_rx) = mpsc::channel::<()>(1);
+        let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+        let watchdog_rx = stop_rx.clone();
         self.forward_stops
             .lock()
             .unwrap()
-            .insert(rule.id.clone(), stop_tx);
+            .insert(rule.id.clone(), stop_tx.clone());
+        self.forward_meta
+            .lock()
+            .unwrap()
+            .insert(rule.id.clone(), (rule.clone(), host.clone()));
+
+        let initial_rtt = self.probe_session_rtt(&host.id).await.ok();
+        self.forward_states.lock().unwrap().insert(
+            rule.id.clone(),
+            TunnelRuntimeState {
+                status: "running".to_string(),
+                health: "healthy".to_string(),
+                latency_ms: initial_rtt,
+                reconnect_attempts: 0,
+                last_checked_at: Some(now_unix_secs()),
+                error_message: None,
+            },
+        );
+
+        let active_session = Arc::new(tokio::sync::Mutex::new(session));
+        let remote_spec = remote_forward_spec(rule)?;
+        self.spawn_tunnel_watchdog(
+            rule.clone(),
+            host.clone(),
+            Some((active_session.clone(), remote_spec)),
+            stop_tx,
+            watchdog_rx,
+        );
+
         tokio::spawn(async move {
-            stop_rx.recv().await;
-            session.remote_forwards.lock().unwrap().remove(&port);
-            let h = session.handle.lock().await;
+            loop {
+                match stop_rx.changed().await {
+                    Ok(()) if *stop_rx.borrow() => break,
+                    Err(_) => break,
+                    _ => {}
+                }
+            }
+            let sess = active_session.lock().await.clone();
+            sess.remote_forwards.lock().unwrap().remove(&port);
+            let h = sess.handle.lock().await;
             let _ = h.cancel_tcpip_forward(bind_host, port).await;
         });
         Ok(())
     }
 
+    fn spawn_tunnel_watchdog(
+        &self,
+        rule: PortForwardingRule,
+        host: HostEntry,
+        remote: Option<(
+            Arc<tokio::sync::Mutex<Arc<MultiplexedSession>>>,
+            (String, u32, String, u16),
+        )>,
+        stop_tx: tokio::sync::watch::Sender<bool>,
+        mut stop_rx: tokio::sync::watch::Receiver<bool>,
+    ) {
+        let pool = self.clone();
+        let rule_id = rule.id.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(15));
+            interval.tick().await; // skip immediate first tick (just probed on start)
+            let mut attempt: u32 = 0;
+
+            loop {
+                tokio::select! {
+                    changed = stop_rx.changed() => {
+                        if changed.is_err() || *stop_rx.borrow() {
+                            break;
+                        }
+                    }
+                    _ = interval.tick() => {
+                        match pool.probe_session_rtt(&host.id).await {
+                            Ok(ms) => {
+                                attempt = 0;
+                                pool.update_forward_state(&rule_id, TunnelRuntimeState {
+                                    status: "running".to_string(),
+                                    health: "healthy".to_string(),
+                                    latency_ms: Some(ms),
+                                    reconnect_attempts: 0,
+                                    last_checked_at: Some(now_unix_secs()),
+                                    error_message: None,
+                                });
+                            }
+                            Err(err) => {
+                                if !rule.auto_reconnect {
+                                    pool.update_forward_state(&rule_id, TunnelRuntimeState {
+                                        status: "failed".to_string(),
+                                        health: "down".to_string(),
+                                        latency_ms: None,
+                                        reconnect_attempts: 0,
+                                        last_checked_at: Some(now_unix_secs()),
+                                        error_message: Some(err),
+                                    });
+                                    pool.forward_stops.lock().unwrap().remove(&rule_id);
+                                    let _ = stop_tx.send(true);
+                                    break;
+                                }
+
+                                // Auto-reconnect loop with exponential backoff (2s, 4s, 8s, 16s, 30s)
+                                let mut last_err = err;
+                                loop {
+                                    if *stop_rx.borrow() {
+                                        return;
+                                    }
+                                    attempt = attempt.saturating_add(1);
+                                    pool.update_forward_state(&rule_id, TunnelRuntimeState {
+                                        status: "reconnecting".to_string(),
+                                        health: "reconnecting".to_string(),
+                                        latency_ms: None,
+                                        reconnect_attempts: attempt,
+                                        last_checked_at: Some(now_unix_secs()),
+                                        error_message: Some(last_err.clone()),
+                                    });
+
+                                    let wait = tunnel_reconnect_backoff(attempt);
+                                    tokio::select! {
+                                        changed = stop_rx.changed() => {
+                                            if changed.is_err() || *stop_rx.borrow() {
+                                                return;
+                                            }
+                                        }
+                                        _ = tokio::time::sleep(wait) => {}
+                                    }
+
+                                    let connect_started = Instant::now();
+                                    match pool.reconnect_host_session(&host).await {
+                                        Ok(new_sess) => {
+                                            if *stop_rx.borrow() {
+                                                return;
+                                            }
+                                            if let Some((ref sess_slot, (ref bhost, bport, ref thost, tport))) = remote {
+                                                new_sess
+                                                    .remote_forwards
+                                                    .lock()
+                                                    .unwrap()
+                                                    .insert(bport, (thost.clone(), tport));
+                                                let fwd_res = new_sess
+                                                    .handle
+                                                    .lock()
+                                                    .await
+                                                    .tcpip_forward(bhost.clone(), bport)
+                                                    .await;
+                                                if let Err(e) = fwd_res {
+                                                    new_sess.remote_forwards.lock().unwrap().remove(&bport);
+                                                    last_err = format!("Server refused to re-bind {bhost}:{bport}: {e}");
+                                                    continue;
+                                                }
+                                                *sess_slot.lock().await = new_sess;
+                                            }
+                                            let rtt = pool
+                                                .probe_session_rtt(&host.id)
+                                                .await
+                                                .unwrap_or_else(|_| connect_started.elapsed().as_millis() as u64);
+                                            attempt = 0;
+                                            pool.update_forward_state(&rule_id, TunnelRuntimeState {
+                                                status: "running".to_string(),
+                                                health: "healthy".to_string(),
+                                                latency_ms: Some(rtt),
+                                                reconnect_attempts: 0,
+                                                last_checked_at: Some(now_unix_secs()),
+                                                error_message: None,
+                                            });
+                                            break;
+                                        }
+                                        Err(e) => {
+                                            last_err = e;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn update_forward_state(&self, rule_id: &str, state: TunnelRuntimeState) {
+        if self.forward_stops.lock().unwrap().contains_key(rule_id) {
+            self.forward_states
+                .lock()
+                .unwrap()
+                .insert(rule_id.to_string(), state);
+        }
+    }
+
     pub fn stop_port_forward(&self, rule_id: &str) -> bool {
+        self.forward_meta.lock().unwrap().remove(rule_id);
+        self.forward_states.lock().unwrap().remove(rule_id);
         if let Some(tx) = self.forward_stops.lock().unwrap().remove(rule_id) {
-            let _ = tx.try_send(());
+            let _ = tx.send(true);
             true
         } else {
             false
@@ -1271,6 +1583,50 @@ impl SshPool {
 
     pub fn is_port_forward_active(&self, rule_id: &str) -> bool {
         self.forward_stops.lock().unwrap().contains_key(rule_id)
+    }
+
+    pub fn get_port_forward_state(&self, rule_id: &str) -> Option<TunnelRuntimeState> {
+        self.forward_states.lock().unwrap().get(rule_id).cloned()
+    }
+
+    pub fn active_port_forward_ids(&self) -> Vec<String> {
+        self.forward_stops.lock().unwrap().keys().cloned().collect()
+    }
+
+    pub async fn check_port_forward_health(&self, rule_id: &str) -> Option<TunnelRuntimeState> {
+        let meta = self.forward_meta.lock().unwrap().get(rule_id).cloned()?;
+        let (_rule, host) = meta;
+        if !self.is_port_forward_active(rule_id) {
+            return None;
+        }
+        let next_state = match self.probe_session_rtt(&host.id).await {
+            Ok(ms) => TunnelRuntimeState {
+                status: "running".to_string(),
+                health: "healthy".to_string(),
+                latency_ms: Some(ms),
+                reconnect_attempts: 0,
+                last_checked_at: Some(now_unix_secs()),
+                error_message: None,
+            },
+            Err(err) => TunnelRuntimeState {
+                status: if _rule.auto_reconnect {
+                    "reconnecting".to_string()
+                } else {
+                    "failed".to_string()
+                },
+                health: if _rule.auto_reconnect {
+                    "degraded".to_string()
+                } else {
+                    "down".to_string()
+                },
+                latency_ms: None,
+                reconnect_attempts: 0,
+                last_checked_at: Some(now_unix_secs()),
+                error_message: Some(err),
+            },
+        };
+        self.update_forward_state(rule_id, next_state.clone());
+        Some(next_state)
     }
 }
 
@@ -1455,5 +1811,16 @@ mod tests {
         // No listener found (or lsof missing): caller falls back to the raw bind error
         assert_eq!(parse_port_owner(""), None);
         assert_eq!(parse_port_owner("sh: lsof: not found"), None);
+    }
+
+    #[test]
+    fn tunnel_reconnect_backoff_scales_and_caps_at_30s() {
+        assert_eq!(tunnel_reconnect_backoff(0), Duration::from_secs(2));
+        assert_eq!(tunnel_reconnect_backoff(1), Duration::from_secs(2));
+        assert_eq!(tunnel_reconnect_backoff(2), Duration::from_secs(4));
+        assert_eq!(tunnel_reconnect_backoff(3), Duration::from_secs(8));
+        assert_eq!(tunnel_reconnect_backoff(4), Duration::from_secs(16));
+        assert_eq!(tunnel_reconnect_backoff(5), Duration::from_secs(30));
+        assert_eq!(tunnel_reconnect_backoff(99), Duration::from_secs(30));
     }
 }

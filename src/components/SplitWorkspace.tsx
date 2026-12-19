@@ -1,5 +1,5 @@
 import React, { useMemo, useRef } from "react";
-import { LeafPaneNode, PaneNode, PaneStatus } from "../types";
+import { HostEntry, LeafPaneNode, PaneNode, PaneStatus } from "../types";
 import { AppLanguage, ThemeConfig } from "../themes";
 import { TerminalPane } from "./TerminalPane";
 
@@ -124,6 +124,7 @@ interface SplitWorkspaceProps {
   ) => void;
   onClosePane: (paneId: string) => void;
   onResizeSplit: (splitId: string, ratio: number) => void;
+  onSaveQuickHost?: (host: HostEntry) => Promise<void> | void;
 }
 
 export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
@@ -141,6 +142,7 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
   onSplitPane,
   onClosePane,
   onResizeSplit,
+  onSaveQuickHost,
 }) => {
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const { leaves, dividers } = useMemo(() => {
@@ -218,6 +220,7 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
               onSplitPane(leaf.paneId, "horizontal", leaf)
             }
             onClosePane={() => onClosePane(leaf.paneId)}
+            onSaveQuickHost={onSaveQuickHost}
           />
         </div>
       ))}

@@ -393,6 +393,261 @@ pub fn remove_tag_from_hosts_at(custom_json_path: &Path, tag_name: &str) -> Resu
     Ok(())
 }
 
+pub const SSH_CONFIG_GROUP: &str = "~/.ssh/config";
+
+pub fn normalize_folder_path(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed == SSH_CONFIG_GROUP {
+        return SSH_CONFIG_GROUP.to_string();
+    }
+    trimmed
+        .split('/')
+        .map(str::trim)
+        .filter(|seg| !seg.is_empty())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+pub fn folder_matches_prefix(group: &str, prefix: &str) -> bool {
+    let g = normalize_folder_path(group);
+    let p = normalize_folder_path(prefix);
+    if p.is_empty() {
+        return true;
+    }
+    if g == p {
+        return true;
+    }
+    if p == SSH_CONFIG_GROUP || g == SSH_CONFIG_GROUP {
+        return false;
+    }
+    g.starts_with(&format!("{p}/"))
+}
+
+pub fn rename_folder_prefix(group: &str, old_prefix: &str, new_prefix: &str) -> Option<String> {
+    let g = normalize_folder_path(group);
+    let old_p = normalize_folder_path(old_prefix);
+    let new_p = normalize_folder_path(new_prefix);
+    if old_p.is_empty() || new_p.is_empty() {
+        return None;
+    }
+    if g == old_p {
+        return Some(new_p);
+    }
+    if old_p == SSH_CONFIG_GROUP || g == SSH_CONFIG_GROUP {
+        return None;
+    }
+    g.strip_prefix(&format!("{old_p}/"))
+        .map(|rest| format!("{new_p}/{rest}"))
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkHostPatch {
+    pub group: Option<String>,
+    pub add_tags: Option<Vec<String>>,
+    pub remove_tags: Option<Vec<String>>,
+    pub user: Option<String>,
+    pub port: Option<u16>,
+    pub auth_method: Option<String>,
+    pub identity_id: Option<Option<String>>,
+    pub ssh_key_id: Option<Option<String>>,
+    pub proxy_profile_id: Option<Option<String>>,
+    pub show_status: Option<bool>,
+    pub agent_forwarding: Option<bool>,
+}
+
+pub fn bulk_update_hosts_at(
+    ssh_cfg_path: &Path,
+    custom_json_path: &Path,
+    host_ids: &[String],
+    patch: &BulkHostPatch,
+) -> Result<Vec<HostEntry>, String> {
+    if host_ids.is_empty() {
+        return Ok(load_merged_hosts(ssh_cfg_path, custom_json_path));
+    }
+    let merged = load_merged_hosts(ssh_cfg_path, custom_json_path);
+    let mut list = read_custom_hosts(custom_json_path);
+    let mut changed = false;
+
+    let normalized_group = patch
+        .group
+        .as_deref()
+        .map(normalize_folder_path)
+        .filter(|g| !g.is_empty());
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    for host_id in host_ids {
+        let Some(pos) = list.iter().position(|h| &h.id == host_id) else {
+            let Some(mut cloned) = merged.iter().find(|h| &h.id == host_id).cloned() else {
+                continue;
+            };
+            if cloned.created_date == 0 {
+                cloned.created_date = now;
+            }
+            apply_bulk_patch_to_host(&mut cloned, patch, normalized_group.as_deref());
+            list.push(cloned);
+            changed = true;
+            continue;
+        };
+        apply_bulk_patch_to_host(&mut list[pos], patch, normalized_group.as_deref());
+        changed = true;
+    }
+
+    if changed {
+        write_custom_hosts(custom_json_path, &list)?;
+    }
+    Ok(load_merged_hosts(ssh_cfg_path, custom_json_path))
+}
+
+fn apply_bulk_patch_to_host(
+    host: &mut HostEntry,
+    patch: &BulkHostPatch,
+    normalized_group: Option<&str>,
+) {
+    if let Some(group) = normalized_group {
+        host.group = group.to_string();
+    }
+    if let Some(ref remove_tags) = patch.remove_tags {
+        if !remove_tags.is_empty() {
+            host.tags.retain(|t| !remove_tags.contains(t));
+        }
+    }
+    if let Some(ref add_tags) = patch.add_tags {
+        for tag in add_tags {
+            let clean = tag.trim();
+            if !clean.is_empty() && !host.tags.iter().any(|t| t == clean) {
+                host.tags.push(clean.to_string());
+            }
+        }
+    }
+    if let Some(ref user) = patch.user {
+        let clean = user.trim();
+        if !clean.is_empty() {
+            host.user = clean.to_string();
+        }
+    }
+    if let Some(port) = patch.port {
+        if port > 0 {
+            host.port = port;
+        }
+    }
+    if let Some(ref auth_method) = patch.auth_method {
+        let clean = auth_method.trim();
+        if !clean.is_empty() {
+            host.auth_method = clean.to_string();
+        }
+    }
+    if let Some(ref identity_id) = patch.identity_id {
+        host.identity_id = identity_id.clone().filter(|s| !s.trim().is_empty());
+    }
+    if let Some(ref ssh_key_id) = patch.ssh_key_id {
+        host.ssh_key_id = ssh_key_id.clone().filter(|s| !s.trim().is_empty());
+    }
+    if let Some(ref proxy_profile_id) = patch.proxy_profile_id {
+        host.proxy_profile_id = proxy_profile_id.clone().filter(|s| !s.trim().is_empty());
+    }
+    if let Some(show_status) = patch.show_status {
+        host.show_status = show_status;
+    }
+    if let Some(agent_forwarding) = patch.agent_forwarding {
+        host.agent_forwarding = agent_forwarding;
+    }
+}
+
+pub fn bulk_delete_hosts_at(
+    ssh_cfg_path: &Path,
+    custom_json_path: &Path,
+    host_ids: &[String],
+) -> Result<Vec<HostEntry>, String> {
+    let delete_ids: Vec<&str> = host_ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !id.starts_with("sshcfg:"))
+        .collect();
+    if delete_ids.is_empty() {
+        return Ok(load_merged_hosts(ssh_cfg_path, custom_json_path));
+    }
+    let mut list = read_custom_hosts(custom_json_path);
+    let before = list.len();
+    list.retain(|h| !delete_ids.contains(&h.id.as_str()));
+    if list.len() != before {
+        write_custom_hosts(custom_json_path, &list)?;
+    }
+    Ok(load_merged_hosts(ssh_cfg_path, custom_json_path))
+}
+
+pub fn rename_group_in_hosts_at(
+    ssh_cfg_path: &Path,
+    custom_json_path: &Path,
+    old_prefix: &str,
+    new_prefix: &str,
+) -> Result<(), String> {
+    let old_norm = normalize_folder_path(old_prefix);
+    let new_norm = normalize_folder_path(new_prefix);
+    if old_norm.is_empty() || new_norm.is_empty() || old_norm == new_norm {
+        return Ok(());
+    }
+    let merged = load_merged_hosts(ssh_cfg_path, custom_json_path);
+    let mut list = read_custom_hosts(custom_json_path);
+    let mut changed = false;
+
+    for host in &mut list {
+        if let Some(next_group) = rename_folder_prefix(&host.group, &old_norm, &new_norm) {
+            host.group = next_group;
+            changed = true;
+        }
+    }
+    for host in merged {
+        if list.iter().any(|existing| existing.id == host.id) {
+            continue;
+        }
+        if let Some(next_group) = rename_folder_prefix(&host.group, &old_norm, &new_norm) {
+            let mut overridden = host;
+            overridden.group = next_group;
+            list.push(overridden);
+            changed = true;
+        }
+    }
+
+    if changed {
+        write_custom_hosts(custom_json_path, &list)?;
+    }
+    Ok(())
+}
+
+pub fn reassign_deleted_group_in_hosts_at(
+    custom_json_path: &Path,
+    deleted_prefix: &str,
+    fallback_group: &str,
+) -> Result<(), String> {
+    let deleted_norm = normalize_folder_path(deleted_prefix);
+    if deleted_norm.is_empty() {
+        return Ok(());
+    }
+    let fallback_norm = normalize_folder_path(fallback_group);
+    let target = if fallback_norm.is_empty() {
+        "Custom Hosts".to_string()
+    } else {
+        fallback_norm
+    };
+    let mut list = read_custom_hosts(custom_json_path);
+    let mut changed = false;
+    for host in &mut list {
+        if folder_matches_prefix(&host.group, &deleted_norm) {
+            host.group = target.clone();
+            changed = true;
+        }
+    }
+    if changed {
+        write_custom_hosts(custom_json_path, &list)?;
+    }
+    Ok(())
+}
+
 pub fn default_paths() -> (PathBuf, PathBuf) {
     let home = app_home_dir();
     let ssh_cfg = home.join(".ssh").join("config");
@@ -420,6 +675,32 @@ pub fn delete_custom_host(host_id: &str) -> Result<Vec<HostEntry>, String> {
     let (ssh_cfg, custom_cfg) = default_paths();
     delete_custom_host_at(&custom_cfg, host_id)?;
     Ok(load_merged_hosts(&ssh_cfg, &custom_cfg))
+}
+
+pub fn bulk_update_hosts(
+    host_ids: &[String],
+    patch: &BulkHostPatch,
+) -> Result<Vec<HostEntry>, String> {
+    let (ssh_cfg, custom_cfg) = default_paths();
+    bulk_update_hosts_at(&ssh_cfg, &custom_cfg, host_ids, patch)
+}
+
+pub fn bulk_delete_hosts(host_ids: &[String]) -> Result<Vec<HostEntry>, String> {
+    let (ssh_cfg, custom_cfg) = default_paths();
+    bulk_delete_hosts_at(&ssh_cfg, &custom_cfg, host_ids)
+}
+
+pub fn rename_group_in_hosts(old_prefix: &str, new_prefix: &str) -> Result<(), String> {
+    let (ssh_cfg, custom_cfg) = default_paths();
+    rename_group_in_hosts_at(&ssh_cfg, &custom_cfg, old_prefix, new_prefix)
+}
+
+pub fn reassign_deleted_group_in_hosts(
+    deleted_prefix: &str,
+    fallback_group: &str,
+) -> Result<(), String> {
+    let (_, custom_cfg) = default_paths();
+    reassign_deleted_group_in_hosts_at(&custom_cfg, deleted_prefix, fallback_group)
 }
 
 pub fn default_settings_path() -> PathBuf {
@@ -651,5 +932,102 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn normalizes_nested_folders_and_keeps_ssh_config_atomic() {
+        assert_eq!(normalize_folder_path("  Production / EU // "), "Production/EU");
+        assert_eq!(normalize_folder_path("~/.ssh/config"), "~/.ssh/config");
+        assert!(folder_matches_prefix("Production/EU/Web", "Production"));
+        assert!(folder_matches_prefix("Production", "Production"));
+        assert!(!folder_matches_prefix("Production2", "Production"));
+        assert!(folder_matches_prefix("~/.ssh/config", "~/.ssh/config"));
+        assert!(!folder_matches_prefix("~/.ssh/config", "~/.ssh"));
+        assert_eq!(
+            rename_folder_prefix("Production/EU/Web", "Production", "Prod"),
+            Some("Prod/EU/Web".into())
+        );
+        assert_eq!(
+            rename_folder_prefix("~/.ssh/config", "~/.ssh", "other"),
+            None
+        );
+    }
+
+    #[test]
+    fn bulk_updates_and_deletes_hosts_safely() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("ssh-box-bulk-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let ssh_cfg = tmp_dir.join("config");
+        let custom_json = tmp_dir.join("hosts.json");
+        std::fs::write(&ssh_cfg, "Host cfg-node\n  HostName 10.0.0.2\n  User ec2-user\n").unwrap();
+
+        upsert_custom_host_at(
+            &custom_json,
+            HostEntry {
+                id: "custom:a".into(),
+                alias: "a".into(),
+                hostname: "10.0.0.10".into(),
+                user: "root".into(),
+                port: 22,
+                group: "Production/EU".into(),
+                tags: vec!["legacy".into(), "web".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let updated = bulk_update_hosts_at(
+            &ssh_cfg,
+            &custom_json,
+            &["custom:a".into(), "sshcfg:cfg-node".into()],
+            &BulkHostPatch {
+                group: Some(" Production / APAC ".into()),
+                add_tags: Some(vec!["web".into(), "k8s".into()]),
+                remove_tags: Some(vec!["legacy".into()]),
+                port: Some(2222),
+                show_status: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let a = updated.iter().find(|h| h.id == "custom:a").unwrap();
+        assert_eq!(a.group, "Production/APAC");
+        assert_eq!(a.port, 2222);
+        assert_eq!(a.tags, vec!["web".to_string(), "k8s".to_string()]);
+        assert!(!a.show_status);
+        assert_eq!(a.user, "root");
+
+        let cfg = updated.iter().find(|h| h.id == "sshcfg:cfg-node").unwrap();
+        assert_eq!(cfg.source, HostSource::SshConfig);
+        assert_eq!(cfg.group, "Production/APAC");
+        assert_eq!(cfg.tags, vec!["web".to_string(), "k8s".to_string()]);
+
+        rename_group_in_hosts_at(&ssh_cfg, &custom_json, "Production", "Cloud").unwrap();
+        let renamed = load_merged_hosts(&ssh_cfg, &custom_json);
+        assert_eq!(
+            renamed.iter().find(|h| h.id == "custom:a").unwrap().group,
+            "Cloud/APAC"
+        );
+
+        reassign_deleted_group_in_hosts_at(&custom_json, "Cloud/APAC", "Cloud").unwrap();
+        let reassigned = load_merged_hosts(&ssh_cfg, &custom_json);
+        assert_eq!(
+            reassigned.iter().find(|h| h.id == "custom:a").unwrap().group,
+            "Cloud"
+        );
+
+        // Bulk delete must remove custom hosts and never drop ~/.ssh/config base hosts
+        let after_del = bulk_delete_hosts_at(
+            &ssh_cfg,
+            &custom_json,
+            &["custom:a".into(), "sshcfg:cfg-node".into()],
+        )
+        .unwrap();
+        assert!(after_del.iter().all(|h| h.id != "custom:a"));
+        assert!(after_del.iter().any(|h| h.id == "sshcfg:cfg-node"));
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

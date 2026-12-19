@@ -87,6 +87,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
       - name: Create the GitHub Release
         run: |
@@ -98,8 +99,12 @@ jobs:
           mv macOS/dmg/*.dmg ssh-box.dmg
           mv Linux/appimage/*.AppImage ssh-box.AppImage
           mv Linux/deb/*.deb ssh-box.deb
+          NOTES="$(node -e 'const fs=require("fs");const ver=process.argv[1];const raw=fs.existsSync("CHANGELOG.md")?fs.readFileSync("CHANGELOG.md","utf8"):"";const lines=raw.replace(/\r\n/g,"\n").split("\n");const esc=ver.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");const re=new RegExp("^##\\s+(?:\\[v?"+esc+"\\]|v?"+esc+"\\b)");let cap=false,out=[];for(const l of lines){if(re.test(l)){cap=true;continue;}if(cap&&/^##\s+/.test(l))break;if(cap)out.push(l);}console.log(out.join("\n").trim());' "$VERSION")"
+          if [ -z "$NOTES" ]; then
+            NOTES="$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" --jq '.body' 2>/dev/null || true)"
+          fi
           # The universal .app serves both Mac platform keys.
-          node -e 'const fs=require("fs");const [version,url,winSig,macSig,linuxSig]=process.argv.slice(1);const mac={signature:fs.readFileSync(macSig,"utf8"),url:url+"/ssh-box.app.tar.gz"};fs.writeFileSync("latest.json",JSON.stringify({version,pub_date:new Date().toISOString(),platforms:{"windows-x86_64":{signature:fs.readFileSync(winSig,"utf8"),url:url+"/ssh-box-setup.exe"},"darwin-aarch64":mac,"darwin-x86_64":mac,"linux-x86_64":{signature:fs.readFileSync(linuxSig,"utf8"),url:url+"/ssh-box.AppImage"}}},null,2))' "$VERSION" "$URL" Windows/*-setup.exe.sig macOS/macos/*.app.tar.gz.sig Linux/appimage/*.AppImage.sig
+          RELEASE_NOTES="$NOTES" node -e 'const fs=require("fs");const [version,url,winSig,macSig,linuxSig]=process.argv.slice(1);const mac={signature:fs.readFileSync(macSig,"utf8"),url:url+"/ssh-box.app.tar.gz"};const manifest={version,pub_date:new Date().toISOString(),platforms:{"windows-x86_64":{signature:fs.readFileSync(winSig,"utf8"),url:url+"/ssh-box-setup.exe"},"darwin-aarch64":mac,"darwin-x86_64":mac,"linux-x86_64":{signature:fs.readFileSync(linuxSig,"utf8"),url:url+"/ssh-box.AppImage"}}};const notes=(process.env.RELEASE_NOTES||"").trim();if(notes)manifest.notes=notes;fs.writeFileSync("latest.json",JSON.stringify(manifest,null,2))' "$VERSION" "$URL" Windows/*-setup.exe.sig macOS/macos/*.app.tar.gz.sig Linux/appimage/*.AppImage.sig
           # gh uploads the assets to a draft and publishes it only once all of them are there.
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$VERSION" --latest --generate-notes ssh-box-setup.exe ssh-box.app.tar.gz ssh-box.dmg ssh-box.AppImage ssh-box.deb latest.json
           cat latest.json

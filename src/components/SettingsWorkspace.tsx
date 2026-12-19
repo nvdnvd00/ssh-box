@@ -15,6 +15,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Sun,
   Tag,
   Terminal as TerminalIcon,
@@ -72,6 +73,7 @@ interface SettingsWorkspaceProps {
     updater: (prev: AppSettingsConfig) => AppSettingsConfig,
   ) => void;
   onUpdateResources: (next: ResourcesStoreData) => void;
+  onOpenChangelog?: () => void;
 }
 
 const TAG_COLORS = [
@@ -162,6 +164,7 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
   onChangeTheme,
   onChangeAppSettings,
   onUpdateResources,
+  onOpenChangelog,
 }) => {
   const lang: AppLanguage = appSettings.language ?? "vi";
   const i18n = getI18n(lang);
@@ -1926,6 +1929,16 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                         <span className="px-2.5 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30 text-[11px] font-mono font-semibold">
                           v{appVersion}
                         </span>
+                      )}
+                      {onOpenChangelog && (
+                        <button
+                          type="button"
+                          onClick={onOpenChangelog}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary hover:bg-accent text-foreground border border-border/80 text-[11px] font-medium transition-colors cursor-pointer"
+                        >
+                          <Sparkles className="w-3 h-3 text-primary" />
+                          <span>{i18n.changelogViewBtn}</span>
+                        </button>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1 leading-relaxed">

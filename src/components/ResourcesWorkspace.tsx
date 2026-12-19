@@ -1310,7 +1310,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
 
   const gridClass =
     displayStyle === "grid"
-      ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"
+      ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5"
       : "flex flex-col gap-2.5";
 
   const toggleFolderExpanded = (fullPath: string) => {
@@ -1868,6 +1868,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
 
         {/* Sub-tab Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className={activeSubTab === "sftp" ? "h-full" : "max-w-[1600px] mx-auto w-full space-y-4"}>
           {/* 1. MACHINES TAB */}
           {activeSubTab === "machines" && (
             <div className="flex flex-col md:flex-row gap-4 min-h-0">
@@ -2844,7 +2845,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                   {t.knownHostsEmpty}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                   {knownHosts
                     .filter((kh) => {
                       const q = searchQuery.trim().toLowerCase();
@@ -3663,7 +3664,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                         ))}
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                         {dockerSnap.containers
                           .filter((c) => {
                             if (dockerStateFilter === "all") return true;
@@ -4139,6 +4140,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
               />
             </div>
           )}
+          </div>
         </div>
       </div>
 

@@ -1,4 +1,6 @@
+pub mod agent_acp;
 pub mod agent_bridge;
+pub mod agent_llm;
 pub mod agent_mcp;
 pub mod agent_runtime;
 pub mod frame_batcher;
@@ -48,6 +50,8 @@ pub struct AppState {
     pub agent_bridge: Arc<agent_bridge::AgentBridge>,
     pub agent_mcp: Arc<tokio::sync::Mutex<Option<agent_mcp::McpServerHandle>>>,
     pub agent_session_dirs: Mutex<HashMap<String, std::path::PathBuf>>,
+    pub acp_sessions: Arc<agent_acp::AcpSessionManager>,
+    pub ai_sidebar_cancels: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
 }
 
 impl Default for AppState {
@@ -61,6 +65,8 @@ impl Default for AppState {
             agent_bridge: agent_bridge::shared_bridge(),
             agent_mcp: Arc::new(tokio::sync::Mutex::new(None)),
             agent_session_dirs: Mutex::new(HashMap::new()),
+            acp_sessions: Arc::new(agent_acp::AcpSessionManager::default()),
+            ai_sidebar_cancels: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -1516,6 +1522,31 @@ async fn detect_agent_runtimes(
     Ok(agent_runtime::detect_runtimes(&overrides).await)
 }
 
+async fn maybe_shutdown_mcp_locked(
+    state: &AppState,
+    mcp_guard: &mut Option<agent_mcp::McpServerHandle>,
+) {
+    let tui_empty = state.agent_session_dirs.lock().unwrap().is_empty();
+    let sidebar_idle = state.ai_sidebar_cancels.lock().unwrap().is_empty();
+    if tui_empty && sidebar_idle && !state.acp_sessions.has_active_sessions().await {
+        if let Some(mut h) = mcp_guard.take() {
+            h.shutdown();
+        }
+    }
+}
+
+async fn release_tui_session_and_maybe_stop_mcp(state: &AppState, session_id: &str) {
+    let removed_dir = {
+        let mut mcp_guard = state.agent_mcp.lock().await;
+        let removed_dir = state.agent_session_dirs.lock().unwrap().remove(session_id);
+        maybe_shutdown_mcp_locked(state, &mut mcp_guard).await;
+        removed_dir
+    };
+    if let Some(dir) = removed_dir {
+        agent_runtime::cleanup_session_dir(&dir);
+    }
+}
+
 #[tauri::command]
 async fn start_agent_session(
     state: State<'_, AppState>,
@@ -1536,19 +1567,31 @@ async fn start_agent_session(
         }));
     }
 
+    let resolved_path = agent_runtime::resolve_full_user_path().await;
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let pane_id = format!("agent:{session_id}");
+    let sessions_root = agent_runtime::default_agent_sessions_dir();
+    let session_dir = sessions_root.join(&session_id);
+
     let (mcp_url, mcp_token, mcp_port) = {
-        let mut guard = state.agent_mcp.lock().await;
-        if guard.is_none() {
+        let mut mcp_guard = state.agent_mcp.lock().await;
+        if mcp_guard.is_none() {
             let handle = agent_mcp::start_mcp_server(
                 state.agent_bridge.clone(),
                 state.ssh_pool.clone(),
                 state.local_pty.clone(),
             )
             .await?;
-            *guard = Some(handle);
+            *mcp_guard = Some(handle);
         }
-        let h = guard.as_ref().unwrap();
-        (h.url(), h.token.clone(), h.port)
+        let h = mcp_guard.as_ref().unwrap();
+        let info = (h.url(), h.token.clone(), h.port);
+        state
+            .agent_session_dirs
+            .lock()
+            .unwrap()
+            .insert(session_id.clone(), session_dir);
+        info
     };
 
     let ctx = state.agent_bridge.get_context();
@@ -1558,11 +1601,8 @@ async fn start_agent_session(
         _ => "No active host selected".to_string(),
     };
 
-    let session_id = uuid::Uuid::new_v4().to_string();
-    let pane_id = format!("agent:{session_id}");
-    let resolved_path = agent_runtime::resolve_full_user_path().await;
-    let launch = agent_runtime::prepare_agent_launch_at(
-        &agent_runtime::default_agent_sessions_dir(),
+    let launch = match agent_runtime::prepare_agent_launch_at(
+        &sessions_root,
         &session_id,
         runtime_kind,
         &runtime,
@@ -1571,7 +1611,13 @@ async fn start_agent_session(
         &mcp_token,
         &active_summary,
         &resolved_path,
-    )?;
+    ) {
+        Ok(launch) => launch,
+        Err(err) => {
+            release_tui_session_and_maybe_stop_mcp(&state, &session_id).await;
+            return Err(err);
+        }
+    };
 
     if let Err(err) = state.local_pty.spawn_command(
         pane_id.clone(),
@@ -1583,22 +1629,9 @@ async fn start_agent_session(
         rows,
         move |chunk| on_data.send(chunk).is_ok(),
     ) {
-        agent_runtime::cleanup_session_dir(&launch.session_dir);
-        let should_stop_mcp = state.agent_session_dirs.lock().unwrap().is_empty();
-        if should_stop_mcp {
-            let mut guard = state.agent_mcp.lock().await;
-            if let Some(mut h) = guard.take() {
-                h.shutdown();
-            }
-        }
+        release_tui_session_and_maybe_stop_mcp(&state, &session_id).await;
         return Err(err);
     }
-
-    state
-        .agent_session_dirs
-        .lock()
-        .unwrap()
-        .insert(session_id.clone(), launch.session_dir);
 
     Ok(StartAgentSessionResponse {
         session_id,
@@ -1613,21 +1646,175 @@ async fn start_agent_session(
 async fn stop_agent_session(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
     let pane_id = format!("agent:{session_id}");
     state.local_pty.close(&pane_id);
-    let (removed_dir, now_empty) = {
-        let mut dirs = state.agent_session_dirs.lock().unwrap();
-        let d = dirs.remove(&session_id);
-        (d, dirs.is_empty())
-    };
-    if let Some(dir) = removed_dir {
-        agent_runtime::cleanup_session_dir(&dir);
+    release_tui_session_and_maybe_stop_mcp(&state, &session_id).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn detect_acp_runtimes() -> Result<Vec<agent_acp::DetectedAcpRuntime>, String> {
+    Ok(agent_acp::detect_acp_runtimes().await)
+}
+
+#[tauri::command]
+fn set_ai_provider_api_key(provider_id: String, api_key: String) -> Result<(), String> {
+    let id = provider_id.trim();
+    let key = api_key.trim();
+    if id.is_empty() {
+        return Err("Provider ID cannot be empty".to_string());
     }
-    if now_empty {
-        let mut guard = state.agent_mcp.lock().await;
-        if let Some(mut h) = guard.take() {
-            h.shutdown();
-        }
+    if key.is_empty() {
+        return Err("API key cannot be empty".to_string());
+    }
+    vault::set_secret(&format!("ai:apikey:{id}"), key)
+}
+
+#[tauri::command]
+fn has_ai_provider_api_key(provider_id: String) -> Result<bool, String> {
+    let id = provider_id.trim();
+    if id.is_empty() {
+        return Ok(false);
+    }
+    Ok(vault::get_secret(&format!("ai:apikey:{id}"))?
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false))
+}
+
+#[tauri::command]
+fn delete_ai_provider_api_key(provider_id: String) -> Result<(), String> {
+    let id = provider_id.trim();
+    if id.is_empty() {
+        return Ok(());
+    }
+    vault::delete_secret(&format!("ai:apikey:{id}"))
+}
+
+#[tauri::command]
+async fn ai_sidebar_send_message(
+    state: State<'_, AppState>,
+    session_id: String,
+    backend: String,
+    llm_config: Option<agent_llm::LlmRequestConfig>,
+    acp_runtime: Option<agent_acp::AcpRuntimeKind>,
+    history: Vec<agent_llm::ChatHistoryMessage>,
+    prompt: String,
+    on_event: Channel<agent_bridge::AiSidebarEvent>,
+) -> Result<(), String> {
+    let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+    if let Some(prev) = state
+        .ai_sidebar_cancels
+        .lock()
+        .unwrap()
+        .insert(session_id.clone(), cancel_tx)
+    {
+        let _ = prev.send(true);
+    }
+
+    let emit = move |ev: agent_bridge::AiSidebarEvent| {
+        let _ = on_event.send(ev);
+    };
+
+    if backend == "acp" {
+        let (mcp_url, mcp_token) = {
+            let mut guard = state.agent_mcp.lock().await;
+            if guard.is_none() {
+                let handle = agent_mcp::start_mcp_server(
+                    state.agent_bridge.clone(),
+                    state.ssh_pool.clone(),
+                    state.local_pty.clone(),
+                )
+                .await?;
+                *guard = Some(handle);
+            }
+            let h = guard.as_ref().unwrap();
+            (h.url(), h.token.clone())
+        };
+        let rt_kind = acp_runtime.unwrap_or(agent_acp::AcpRuntimeKind::Opencode);
+        state
+            .acp_sessions
+            .send_prompt(
+                &session_id,
+                rt_kind,
+                &mcp_url,
+                &mcp_token,
+                &prompt,
+                cancel_rx,
+                emit,
+            )
+            .await;
+    } else {
+        let cfg = llm_config.ok_or_else(|| "Missing LLM configuration".to_string())?;
+        agent_llm::run_llm_turn(
+            cfg,
+            history,
+            state.agent_bridge.clone(),
+            state.ssh_pool.clone(),
+            state.local_pty.clone(),
+            cancel_rx,
+            emit,
+        )
+        .await;
+    }
+
+    state.ai_sidebar_cancels.lock().unwrap().remove(&session_id);
+    Ok(())
+}
+
+#[tauri::command]
+fn ai_sidebar_cancel(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
+    if let Some(tx) = state.ai_sidebar_cancels.lock().unwrap().get(&session_id) {
+        let _ = tx.send(true);
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn ai_sidebar_reset_session(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<(), String> {
+    if let Some(tx) = state.ai_sidebar_cancels.lock().unwrap().remove(&session_id) {
+        let _ = tx.send(true);
+    }
+    state.acp_sessions.close_session(&session_id).await;
+    let mut mcp_guard = state.agent_mcp.lock().await;
+    maybe_shutdown_mcp_locked(&state, &mut mcp_guard).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn stage_command_from_ui(
+    state: State<'_, AppState>,
+    pane_id: Option<String>,
+    command: String,
+    explanation: String,
+) -> Result<String, String> {
+    state.agent_bridge.stage_command(
+        &state.ssh_pool,
+        &state.local_pty,
+        pane_id.as_deref(),
+        &command,
+        &explanation,
+    )
+}
+
+#[tauri::command]
+async fn run_command_from_ui(
+    state: State<'_, AppState>,
+    host_id: Option<String>,
+    command: String,
+    reason: String,
+) -> Result<String, String> {
+    state
+        .agent_bridge
+        .run_ssh_command(
+            &state.ssh_pool,
+            &state.local_pty,
+            host_id.as_deref(),
+            &command,
+            &reason,
+            30,
+        )
+        .await
 }
 
 #[tauri::command]
@@ -1667,6 +1854,28 @@ fn get_agent_audit_log(
     Ok(state.agent_bridge.get_audit_log())
 }
 
+#[tauri::command]
+fn resolve_agent_file_edit(
+    state: State<'_, AppState>,
+    request_id: String,
+    decision: agent_bridge::FileEditDecision,
+) -> Result<(), String> {
+    state
+        .agent_bridge
+        .resolve_file_edit_approval(&request_id, decision)
+}
+
+#[tauri::command]
+async fn rollback_agent_file_edit(
+    state: State<'_, AppState>,
+    backup_id: String,
+) -> Result<String, String> {
+    state
+        .agent_bridge
+        .rollback_file_edit(&state.ssh_pool, &backup_id)
+        .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1678,9 +1887,12 @@ pub fn run() {
             if let Ok(app_dir) = app.path().app_data_dir() {
                 host_store::set_app_data_dir(host_store::migrate_legacy_data_dir(app_dir));
             }
-            app.state::<AppState>()
-                .agent_bridge
-                .set_app_handle(app.handle().clone());
+            let app_state = app.state::<AppState>();
+            app_state.agent_bridge.set_app_handle(app.handle().clone());
+            app_state.agent_bridge.enable_persistence(
+                host_store::app_config_dir(),
+                session_logs::default_session_logs_dir(),
+            );
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             Ok(())
@@ -1777,8 +1989,19 @@ pub fn run() {
             stop_agent_session,
             sync_agent_context,
             resolve_agent_approval,
+            resolve_agent_file_edit,
+            rollback_agent_file_edit,
             update_agent_policy,
             get_agent_audit_log,
+            detect_acp_runtimes,
+            set_ai_provider_api_key,
+            has_ai_provider_api_key,
+            delete_ai_provider_api_key,
+            ai_sidebar_send_message,
+            ai_sidebar_cancel,
+            ai_sidebar_reset_session,
+            stage_command_from_ui,
+            run_command_from_ui,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1800,5 +2023,48 @@ mod tests {
 
         let clamped_high = build_docker_logs_cmd("cid", 99999, true, false);
         assert!(clamped_high.contains("--tail 10000 -f 'cid'"));
+    }
+}
+
+#[cfg(test)]
+mod agent_mcp_lifecycle_tests {
+    use super::{agent_mcp, release_tui_session_and_maybe_stop_mcp, AppState};
+    use std::path::PathBuf;
+
+    async fn reserve_session(state: &AppState, session_id: &str) -> u16 {
+        let mut mcp_guard = state.agent_mcp.lock().await;
+        if mcp_guard.is_none() {
+            let handle = agent_mcp::start_mcp_server(
+                state.agent_bridge.clone(),
+                state.ssh_pool.clone(),
+                state.local_pty.clone(),
+            )
+            .await
+            .unwrap();
+            *mcp_guard = Some(handle);
+        }
+        let port = mcp_guard.as_ref().unwrap().port;
+        state.agent_session_dirs.lock().unwrap().insert(
+            session_id.to_string(),
+            PathBuf::from(format!("/tmp/ssh-box-nonexistent-session-{session_id}")),
+        );
+        port
+    }
+
+    #[tokio::test]
+    async fn mcp_survives_overlapping_session_stop_and_shuts_down_when_last_ends() {
+        let state = AppState::default();
+        let port1 = reserve_session(&state, "s1").await;
+        let port2 = reserve_session(&state, "s2").await;
+        assert_eq!(port1, port2);
+
+        release_tui_session_and_maybe_stop_mcp(&state, "s1").await;
+        assert!(state.agent_mcp.lock().await.is_some());
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", port1))
+            .await
+            .is_ok());
+
+        release_tui_session_and_maybe_stop_mcp(&state, "s2").await;
+        assert!(state.agent_mcp.lock().await.is_none());
     }
 }

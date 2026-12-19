@@ -13,17 +13,18 @@ pub mod vps_macos;
 pub mod vps_support;
 pub mod vps_windows;
 
-use host_store::HostEntry;
+use host_store::{BulkHostPatch, HostEntry};
 use local_pty::LocalPtyManager;
 use resources::{
     ConnectionProxyProfile, IdentityItem, MachineGroup, MachineTag, MachinesExportBundle,
-    PortForwardingRule, ResourcesStoreData, SnippetExecutionRecord, SnippetItem, SnippetPackage,
+    PortForwardingRule, ResourcesStoreData, SavedWorkspace, SnippetExecutionRecord, SnippetItem,
+    SnippetPackage,
 };
 use serde::{Deserialize, Serialize};
 use sftp::{SftpListResponse, SftpTransferProgress, SftpTransferResult};
 use ssh_pool::{KnownHostEntry, SshPool};
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::Channel;
 use tauri::State;
@@ -37,6 +38,7 @@ pub struct AppState {
     pub local_pty: LocalPtyManager,
     pub ssh_pool: SshPool,
     pub telemetry_stops: Mutex<HashMap<String, mpsc::Sender<()>>>,
+    pub docker_log_stops: Arc<Mutex<HashMap<String, mpsc::Sender<()>>>>,
 }
 
 impl Default for AppState {
@@ -45,8 +47,37 @@ impl Default for AppState {
             local_pty: LocalPtyManager::default(),
             ssh_pool: SshPool::default(),
             telemetry_stops: Mutex::new(HashMap::new()),
+            docker_log_stops: Arc::new(Mutex::new(HashMap::new())),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerLogEvent {
+    pub chunk: String,
+    pub closed: bool,
+    pub error: Option<String>,
+}
+
+pub fn build_docker_logs_cmd(
+    container_id: &str,
+    tail: u32,
+    follow: bool,
+    timestamps: bool,
+) -> String {
+    let safe_id = container_id.replace('\'', "'\\''");
+    let lines = tail.clamp(1, 10000);
+    let mut flags = format!("--tail {lines}");
+    if follow {
+        flags.push_str(" -f");
+    }
+    if timestamps {
+        flags.push_str(" -t");
+    }
+    format!(
+        "export PATH=\"$HOME/.docker/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"; docker logs {flags} '{safe_id}' 2>&1"
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,10 +88,18 @@ pub struct OpenSshPaneResponse {
 
 fn enrich_resources(mut store: ResourcesStoreData, pool: &SshPool) -> ResourcesStoreData {
     for rule in &mut store.port_forwarding_rules {
-        if pool.is_port_forward_active(&rule.id) {
-            rule.status = "running".to_string();
-        } else if rule.status == "running" {
+        if let Some(rt) = pool.get_port_forward_state(&rule.id) {
+            rule.status = rt.status;
+            rule.health_status = rt.health;
+            rule.latency_ms = rt.latency_ms;
+            rule.reconnect_attempts = rt.reconnect_attempts;
+            rule.last_checked_at = rt.last_checked_at;
+            rule.error_message = rt.error_message;
+        } else if rule.status == "running" || rule.status == "reconnecting" {
             rule.status = "stopped".to_string();
+            rule.health_status = "unknown".to_string();
+            rule.latency_ms = None;
+            rule.reconnect_attempts = 0;
         }
     }
     store
@@ -102,6 +141,24 @@ fn save_host(host: HostEntry, secret: Option<String>) -> Result<Vec<HostEntry>, 
 fn delete_host(host_id: String) -> Result<Vec<HostEntry>, String> {
     let _ = vault::delete_host_secret(&host_id);
     host_store::delete_custom_host(&host_id)
+}
+
+#[tauri::command]
+fn bulk_update_hosts(
+    host_ids: Vec<String>,
+    patch: BulkHostPatch,
+) -> Result<Vec<HostEntry>, String> {
+    host_store::bulk_update_hosts(&host_ids, &patch)
+}
+
+#[tauri::command]
+fn bulk_delete_hosts(host_ids: Vec<String>) -> Result<Vec<HostEntry>, String> {
+    for host_id in &host_ids {
+        if !host_id.starts_with("sshcfg:") {
+            let _ = vault::delete_host_secret(host_id);
+        }
+    }
+    host_store::bulk_delete_hosts(&host_ids)
 }
 
 // Returns false when the user cancels the save dialog.
@@ -186,8 +243,65 @@ async fn save_machine_group(
 async fn delete_machine_group(
     state: State<'_, AppState>,
     group_id: String,
+    folder_path: Option<String>,
 ) -> Result<ResourcesStoreData, String> {
-    let store = resources::delete_group_at(&resources::default_resources_path(), &group_id)?;
+    let path = resources::default_resources_path();
+    let target_folder = folder_path
+        .map(|s| host_store::normalize_folder_path(&s))
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            resources::load_resources_at(&path)
+                .groups
+                .into_iter()
+                .find(|g| g.id == group_id)
+                .map(|g| host_store::normalize_folder_path(&g.name))
+        });
+
+    let store = if let Some(ref folder) = target_folder {
+        let fallback = if folder == host_store::SSH_CONFIG_GROUP {
+            "Custom Hosts".to_string()
+        } else {
+            folder
+                .rsplit_once('/')
+                .map(|(parent, _)| parent.to_string())
+                .unwrap_or_else(|| "Custom Hosts".to_string())
+        };
+        let _ = host_store::reassign_deleted_group_in_hosts(folder, &fallback);
+        resources::delete_group_tree_at(&path, folder)?
+    } else {
+        resources::delete_group_at(&path, &group_id)?
+    };
+    Ok(enrich_resources(store, &state.ssh_pool))
+}
+
+#[tauri::command]
+async fn rename_machine_group(
+    state: State<'_, AppState>,
+    old_path: String,
+    new_path: String,
+) -> Result<ResourcesStoreData, String> {
+    let res_path = resources::default_resources_path();
+    let store = resources::rename_group_tree_at(&res_path, &old_path, &new_path)?;
+    host_store::rename_group_in_hosts(&old_path, &new_path)?;
+    Ok(enrich_resources(store, &state.ssh_pool))
+}
+
+#[tauri::command]
+async fn save_workspace(
+    state: State<'_, AppState>,
+    workspace: SavedWorkspace,
+) -> Result<ResourcesStoreData, String> {
+    let store = resources::upsert_workspace_at(&resources::default_resources_path(), workspace)?;
+    Ok(enrich_resources(store, &state.ssh_pool))
+}
+
+#[tauri::command]
+async fn delete_workspace(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> Result<ResourcesStoreData, String> {
+    let store =
+        resources::delete_workspace_at(&resources::default_resources_path(), &workspace_id)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
 
@@ -387,6 +501,22 @@ async fn toggle_port_forwarding_rule(
 }
 
 #[tauri::command]
+async fn check_port_forwarding_health(
+    state: State<'_, AppState>,
+    rule_id: Option<String>,
+) -> Result<ResourcesStoreData, String> {
+    if let Some(id) = rule_id {
+        let _ = state.ssh_pool.check_port_forward_health(&id).await;
+    } else {
+        for id in state.ssh_pool.active_port_forward_ids() {
+            let _ = state.ssh_pool.check_port_forward_health(&id).await;
+        }
+    }
+    let store = resources::load_resources();
+    Ok(enrich_resources(store, &state.ssh_pool))
+}
+
+#[tauri::command]
 async fn save_snippet_package(
     state: State<'_, AppState>,
     pkg: SnippetPackage,
@@ -429,6 +559,7 @@ async fn execute_snippet_batch(
     snippet_id: String,
     machine_ids: Vec<String>,
     group_names: Vec<String>,
+    code_override: Option<String>,
 ) -> Result<ResourcesStoreData, String> {
     let path = resources::default_resources_path();
     let store = resources::load_resources_at(&path);
@@ -438,6 +569,9 @@ async fn execute_snippet_batch(
         .find(|s| s.id == snippet_id)
         .cloned()
         .ok_or_else(|| "Snippet not found".to_string())?;
+    let effective_code = code_override
+        .filter(|c| !c.trim().is_empty())
+        .unwrap_or_else(|| snippet.code.clone());
 
     let all_hosts = host_store::load_all_hosts();
     let mut target_ids: Vec<String> = Vec::new();
@@ -472,7 +606,7 @@ async fn execute_snippet_batch(
                 .unwrap_or_else(|| tid.clone())
         };
 
-        let exec_res = telemetry::run_host_or_local_cmd(&tid, &state.ssh_pool, &snippet.code).await;
+        let exec_res = telemetry::run_host_or_local_cmd(&tid, &state.ssh_pool, &effective_code).await;
         let (status, result) = match exec_res {
             Ok(out) => (
                 "finished".to_string(),
@@ -557,12 +691,191 @@ async fn docker_logs(
     container_id: String,
     tail: Option<u32>,
 ) -> Result<String, String> {
-    let safe_id = container_id.replace('\'', "'\\''");
-    let lines = tail.unwrap_or(200);
-    let cmd = format!(
-        "export PATH=\"$HOME/.docker/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"; docker logs --tail {lines} '{safe_id}' 2>&1"
-    );
+    let cmd = build_docker_logs_cmd(&container_id, tail.unwrap_or(200), false, false);
     telemetry::run_host_or_local_cmd(&host_id, &state.ssh_pool, &cmd).await
+}
+
+#[tauri::command]
+async fn start_docker_logs_stream(
+    state: State<'_, AppState>,
+    stream_id: String,
+    host_id: String,
+    container_id: String,
+    tail: Option<u32>,
+    follow: bool,
+    timestamps: bool,
+    on_log: Channel<DockerLogEvent>,
+) -> Result<(), String> {
+    {
+        let mut stops = state.docker_log_stops.lock().unwrap();
+        if let Some(prev) = stops.remove(&stream_id) {
+            let _ = prev.try_send(());
+        }
+    }
+
+    let (stop_tx, mut stop_rx) = mpsc::channel::<()>(1);
+    let lines = tail.unwrap_or(250).clamp(1, 10000);
+    let cmd = build_docker_logs_cmd(&container_id, lines, follow, timestamps);
+
+    if host_id == "local" || host_id.trim().is_empty() {
+        let win_cmd = {
+            let safe_id = container_id.replace('\'', "''");
+            let mut flags = format!("--tail {lines}");
+            if follow {
+                flags.push_str(" -f");
+            }
+            if timestamps {
+                flags.push_str(" -t");
+            }
+            format!("docker logs {flags} '{safe_id}' 2>&1")
+        };
+
+        #[cfg(target_os = "windows")]
+        let mut command = {
+            let mut c = tokio::process::Command::new("powershell.exe");
+            c.args(["-NoProfile", "-NonInteractive", "-Command", &win_cmd])
+                .creation_flags(0x0800_0000);
+            c
+        };
+        #[cfg(not(target_os = "windows"))]
+        let mut command = {
+            let _ = win_cmd;
+            let sh_bin = if cfg!(target_os = "android") && std::path::Path::new("/system/bin/sh").exists() {
+                "/system/bin/sh"
+            } else {
+                "sh"
+            };
+            let mut c = tokio::process::Command::new(sh_bin);
+            c.arg("-c").arg(&cmd);
+            c
+        };
+
+        let mut child = command
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| format!("Failed to spawn docker logs: {e}"))?;
+
+        let mut stdout = child.stdout.take();
+        let mut stderr = child.stderr.take();
+
+        state
+            .docker_log_stops
+            .lock()
+            .unwrap()
+            .insert(stream_id.clone(), stop_tx);
+
+        let stops_ref = state.docker_log_stops.clone();
+        let stream_id_clone = stream_id.clone();
+        tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            let mut out_buf = [0u8; 4096];
+            let mut err_buf = [0u8; 4096];
+            loop {
+                if stdout.is_none() && stderr.is_none() {
+                    break;
+                }
+                tokio::select! {
+                    _ = stop_rx.recv() => {
+                        let _ = child.kill().await;
+                        stops_ref.lock().unwrap().remove(&stream_id_clone);
+                        return;
+                    }
+                    res = async { stdout.as_mut().unwrap().read(&mut out_buf).await }, if stdout.is_some() => {
+                        match res {
+                            Ok(0) | Err(_) => stdout = None,
+                            Ok(n) => {
+                                let chunk = String::from_utf8_lossy(&out_buf[..n]).to_string();
+                                if on_log.send(DockerLogEvent { chunk, closed: false, error: None }).is_err() {
+                                    let _ = child.kill().await;
+                                    stops_ref.lock().unwrap().remove(&stream_id_clone);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    res = async { stderr.as_mut().unwrap().read(&mut err_buf).await }, if stderr.is_some() => {
+                        match res {
+                            Ok(0) | Err(_) => stderr = None,
+                            Ok(n) => {
+                                let chunk = String::from_utf8_lossy(&err_buf[..n]).to_string();
+                                if on_log.send(DockerLogEvent { chunk, closed: false, error: None }).is_err() {
+                                    let _ = child.kill().await;
+                                    stops_ref.lock().unwrap().remove(&stream_id_clone);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = child.wait().await;
+            stops_ref.lock().unwrap().remove(&stream_id_clone);
+            let _ = on_log.send(DockerLogEvent {
+                chunk: String::new(),
+                closed: true,
+                error: None,
+            });
+        });
+        return Ok(());
+    }
+
+    let hosts = host_store::load_all_hosts();
+    let host = hosts
+        .into_iter()
+        .find(|h| h.id == host_id)
+        .ok_or_else(|| format!("Host '{host_id}' not found"))?;
+    let mut channel = state.ssh_pool.open_exec_channel(&host, &cmd).await?;
+
+    state
+        .docker_log_stops
+        .lock()
+        .unwrap()
+        .insert(stream_id.clone(), stop_tx);
+
+    let stops_ref = state.docker_log_stops.clone();
+    tokio::spawn(async move {
+        use russh::ChannelMsg;
+        loop {
+            tokio::select! {
+                _ = stop_rx.recv() => {
+                    let _ = channel.close().await;
+                    break;
+                }
+                msg = channel.wait() => {
+                    match msg {
+                        Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
+                            let chunk = String::from_utf8_lossy(&data).to_string();
+                            if on_log.send(DockerLogEvent { chunk, closed: false, error: None }).is_err() {
+                                let _ = channel.close().await;
+                                break;
+                            }
+                        }
+                        Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => {
+                            let _ = on_log.send(DockerLogEvent {
+                                chunk: String::new(),
+                                closed: true,
+                                error: None,
+                            });
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        stops_ref.lock().unwrap().remove(&stream_id);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_docker_logs_stream(state: State<'_, AppState>, stream_id: String) -> Result<(), String> {
+    if let Some(tx) = state.docker_log_stops.lock().unwrap().remove(&stream_id) {
+        let _ = tx.try_send(());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1102,11 +1415,16 @@ pub fn run() {
             save_ui_settings,
             save_host,
             delete_host,
+            bulk_update_hosts,
+            bulk_delete_hosts,
             export_machines_bundle,
             import_machines_bundle,
             get_resources,
             save_machine_group,
             delete_machine_group,
+            rename_machine_group,
+            save_workspace,
+            delete_workspace,
             save_machine_tag,
             delete_machine_tag,
             save_identity,
@@ -1119,6 +1437,7 @@ pub fn run() {
             save_port_forwarding_rule,
             delete_port_forwarding_rule,
             toggle_port_forwarding_rule,
+            check_port_forwarding_health,
             save_snippet_package,
             delete_snippet_package,
             save_snippet,
@@ -1127,6 +1446,8 @@ pub fn run() {
             fetch_docker_snapshot,
             docker_action,
             docker_logs,
+            start_docker_logs_stream,
+            stop_docker_logs_stream,
             kill_process,
             spawn_local_pty,
             list_local_shells,
@@ -1172,4 +1493,23 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_docker_logs_cmd;
+
+    #[test]
+    fn builds_safe_docker_logs_command_with_flags_and_clamped_tail() {
+        let cmd = build_docker_logs_cmd("abc'def", 250, true, true);
+        assert!(cmd.contains("docker logs --tail 250 -f -t 'abc'\\''def' 2>&1"));
+
+        let clamped_low = build_docker_logs_cmd("cid", 0, false, false);
+        assert!(clamped_low.contains("--tail 1 'cid'"));
+        assert!(!clamped_low.contains(" -f"));
+        assert!(!clamped_low.contains(" -t"));
+
+        let clamped_high = build_docker_logs_cmd("cid", 99999, true, false);
+        assert!(clamped_high.contains("--tail 10000 -f 'cid'"));
+    }
 }

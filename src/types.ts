@@ -95,10 +95,73 @@ export interface PortForwardingRule {
   targetPort: number;
   connectionProxyProfileId?: string | null;
   autoStart: boolean;
+  autoReconnect?: boolean;
   createdDate: number;
   lastStartedDate?: number | null;
-  status: "idle" | "running" | "stopped" | "failed";
+  status: "idle" | "running" | "reconnecting" | "stopped" | "failed";
+  healthStatus?: "unknown" | "healthy" | "degraded" | "reconnecting" | "down";
+  latencyMs?: number | null;
+  reconnectAttempts?: number;
+  lastCheckedAt?: number | null;
   errorMessage?: string | null;
+}
+
+export interface SavedQuickHost {
+  alias: string;
+  hostname: string;
+  user: string;
+  port: number;
+}
+
+export type SavedPaneNode =
+  | {
+      type: "leaf";
+      kind: "ssh" | "local";
+      hostId?: string | null;
+      quickHost?: SavedQuickHost | null;
+      title: string;
+      startupCommand?: string | null;
+    }
+  | {
+      type: "split";
+      direction: "horizontal" | "vertical";
+      ratio: number;
+      first: SavedPaneNode;
+      second: SavedPaneNode;
+    };
+
+export interface SavedWorkspaceTab {
+  title: string;
+  root: SavedPaneNode;
+}
+
+export interface SavedWorkspace {
+  id: string;
+  name: string;
+  remark: string;
+  tabs: SavedWorkspaceTab[];
+  activeTabIndex: number;
+  createdDate: number;
+}
+
+export interface DockerLogEvent {
+  chunk: string;
+  closed: boolean;
+  error?: string | null;
+}
+
+export interface BulkHostPatch {
+  group?: string;
+  addTags?: string[];
+  removeTags?: string[];
+  user?: string;
+  port?: number;
+  authMethod?: MachineAuthMethod;
+  identityId?: string | null;
+  sshKeyId?: string | null;
+  proxyProfileId?: string | null;
+  showStatus?: boolean;
+  agentForwarding?: boolean;
 }
 
 export interface SnippetPackage {
@@ -138,6 +201,7 @@ export interface ResourcesStoreData {
   snippetPackages: SnippetPackage[];
   snippets: SnippetItem[];
   snippetHistory: SnippetExecutionRecord[];
+  savedWorkspaces: SavedWorkspace[];
 }
 
 export type TabResources =

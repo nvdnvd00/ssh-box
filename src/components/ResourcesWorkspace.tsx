@@ -5,16 +5,22 @@ import {
   ArrowUpDown,
   Box,
   Check,
+  CheckSquare,
   ChevronDown,
+  ChevronRight,
   Code2,
   Container,
   Copy,
   Download,
   Edit3,
   FileKey,
+  Folder,
   FolderGit2,
+  FolderOpen,
+  FolderPlus,
   Globe,
   HardDrive,
+  HeartPulse,
   History,
   KeyRound,
   Laptop,
@@ -23,6 +29,7 @@ import {
   List,
   Network,
   Package,
+  PanelLeft,
   Play,
   Plus,
   RefreshCw,
@@ -41,6 +48,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  BulkHostPatch,
   ConnectionProxyProfile,
   DockerFullSnapshot,
   DockerPanelTab,
@@ -59,8 +67,22 @@ import {
   SshKeyItem,
   TabResources,
 } from "../types";
+import {
+  buildFolderTree,
+  flattenFolderOptions,
+  folderMatchesFilter,
+  FolderTreeNode,
+  normalizeFolderPath,
+  splitFolderSegments,
+} from "../utils/hostFolders";
+import { DockerLogsModal } from "./DockerLogsModal";
+import { BulkEditHostsModal } from "./BulkEditHostsModal";
 import { AppSettingsConfig } from "../themes";
-import { getI18n } from "../i18n";
+import {
+  extractSnippetVariableDefs,
+  getI18n,
+  interpolateSnippetVariables,
+} from "../i18n";
 import { SelectField } from "./SelectField";
 import { SftpWorkspace } from "./SftpWorkspace";
 
@@ -242,6 +264,22 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     remark: "",
     createdDate: 0,
   });
+  const [groupParentPath, setGroupParentPath] = useState<string>("");
+  const [showFolderTree, setShowFolderTree] = useState(true);
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [bulkSelectMode, setBulkSelectMode] = useState(false);
+  const [selectedHostIds, setSelectedHostIds] = useState<string[]>([]);
+  const [showBulkEditModal, setShowBulkEditModal] = useState(false);
+  const [inlineNewFolder, setInlineNewFolder] = useState<{
+    parentPath: string;
+    name: string;
+  } | null>(null);
+  const [renamingFolder, setRenamingFolder] = useState<{
+    oldPath: string;
+    newName: string;
+  } | null>(null);
   const [showTagModal, setShowTagModal] = useState(false);
   const [tagForm, setTagForm] = useState<MachineTag>({
     id: "",
@@ -283,6 +321,9 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     null,
   );
   const [togglingPfId, setTogglingPfId] = useState<string | null>(null);
+  const [checkingPfId, setCheckingPfId] = useState<string | null>(null);
+  const [checkingAllPf, setCheckingAllPf] = useState(false);
+  const [copiedPfId, setCopiedPfId] = useState<string | null>(null);
 
   // Snippets state
   const [selectedPackageId, setSelectedPackageId] = useState<string>("ALL");
@@ -294,6 +335,9 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     null,
   );
   const [batchSnippet, setBatchSnippet] = useState<SnippetItem | null>(null);
+  const [batchVarValues, setBatchVarValues] = useState<Record<string, string>>(
+    {},
+  );
   const [batchMachineIds, setBatchMachineIds] = useState<string[]>([]);
   const [batchGroupNames, setBatchGroupNames] = useState<string[]>([]);
   const [runningBatch, setRunningBatch] = useState(false);
@@ -305,9 +349,10 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   const [dockerTab, setDockerTab] = useState<DockerPanelTab>("overview");
   const [dockerSnap, setDockerSnap] = useState<DockerFullSnapshot | null>(null);
   const [dockerLoading, setDockerLoading] = useState(false);
-  const [dockerLogsModal, setDockerLogsModal] = useState<{
+  const [dockerLogsTarget, setDockerLogsTarget] = useState<{
+    containerId: string;
     containerName: string;
-    logs: string;
+    running: boolean;
   } | null>(null);
 
   const loadDockerSnapshot = useCallback(async (targetHostId: string) => {
@@ -331,6 +376,25 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     }
   }, [activeSubTab, dockerHostId, loadDockerSnapshot]);
 
+  // Keep tunnel health, RTT latency, and auto-reconnect attempts live while viewing Port Forwarding
+  const hasActivePfRules = useMemo(
+    () =>
+      resources.portForwardingRules.some(
+        (r) => r.status === "running" || r.status === "reconnecting",
+      ),
+    [resources.portForwardingRules],
+  );
+
+  useEffect(() => {
+    if (activeSubTab !== "portForwarding" || !hasActivePfRules) return;
+    const timer = setInterval(() => {
+      invoke<ResourcesStoreData>("get_resources")
+        .then((data) => onUpdateResources(data))
+        .catch(() => undefined);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [activeSubTab, hasActivePfRules, onUpdateResources]);
+
   const sortItems = useCallback(
     <T extends { createdDate?: number }>(
       items: T[],
@@ -347,13 +411,51 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     [sortStyle],
   );
 
+  const folderTree = useMemo(
+    () => buildFolderTree(resources.groups, hosts),
+    [resources.groups, hosts],
+  );
+
+  const folderOptions = useMemo(
+    () => flattenFolderOptions(folderTree),
+    [folderTree],
+  );
+
+  // Auto-expand root folders that have subfolders once on initial load
+  const autoExpandedRef = useRef(false);
+  useEffect(() => {
+    if (autoExpandedRef.current || folderTree.length === 0) return;
+    const withChildren = folderTree
+      .filter((n) => n.children.length > 0)
+      .map((n) => n.fullPath);
+    if (withChildren.length > 0) {
+      autoExpandedRef.current = true;
+      setExpandedFolders((prev) => new Set([...prev, ...withChildren]));
+    }
+  }, [folderTree]);
+
+  // Allow Esc to close inline folder creation, rename folder, and manage groups modals
+  useEffect(() => {
+    if (!inlineNewFolder && !renamingFolder && !showGroupModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (inlineNewFolder) setInlineNewFolder(null);
+      else if (renamingFolder) setRenamingFolder(null);
+      else if (showGroupModal) setShowGroupModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inlineNewFolder, renamingFolder, showGroupModal]);
+
   const allGroupNames = useMemo(() => {
     const set = new Set<string>();
     for (const g of resources.groups) {
-      if (g.name.trim()) set.add(g.name.trim());
+      const norm = normalizeFolderPath(g.name);
+      if (norm) set.add(norm);
     }
     for (const h of hosts) {
-      if (h.group.trim()) set.add(h.group.trim());
+      const norm = normalizeFolderPath(h.group);
+      if (norm) set.add(norm);
     }
     return Array.from(set).sort();
   }, [resources.groups, hosts]);
@@ -361,7 +463,10 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   const filteredMachines = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = hosts.filter((h) => {
-      if (selectedGroupFilter !== "ALL" && h.group !== selectedGroupFilter) {
+      if (
+        selectedGroupFilter !== "ALL" &&
+        !folderMatchesFilter(h.group, selectedGroupFilter)
+      ) {
         return false;
       }
       if (
@@ -380,6 +485,16 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     });
     return sortItems(list, (h) => h.alias || h.hostname);
   }, [hosts, searchQuery, selectedGroupFilter, selectedTagFilter, sortItems]);
+
+  // Drop stale selections if hosts were deleted or refreshed
+  useEffect(() => {
+    setSelectedHostIds((prev) => {
+      if (prev.length === 0) return prev;
+      const valid = new Set(hosts.map((h) => h.id));
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [hosts]);
 
   const filteredIdentities = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -498,26 +613,157 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
 
   const handleSaveGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!groupForm.name.trim()) return;
+    const rawName = groupForm.name.trim();
+    if (!rawName) return;
+    const fullName = normalizeFolderPath(
+      groupParentPath ? `${groupParentPath}/${rawName}` : rawName,
+    );
+    if (!fullName) return;
     try {
       const next = await invoke<ResourcesStoreData>("save_machine_group", {
-        group: groupForm,
+        group: { ...groupForm, name: fullName },
       });
       onUpdateResources(next);
       setGroupForm({ id: "", name: "", remark: "", createdDate: 0 });
+      if (groupParentPath) {
+        setExpandedFolders((prev) => new Set([...prev, groupParentPath]));
+      }
+      setGroupParentPath("");
     } catch (err) {
       setErrorBanner(String(err));
     }
   };
 
-  const handleDeleteGroup = async (groupId: string) => {
+  const handleCreateInlineFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inlineNewFolder || !inlineNewFolder.name.trim()) return;
+    const fullName = normalizeFolderPath(
+      inlineNewFolder.parentPath
+        ? `${inlineNewFolder.parentPath}/${inlineNewFolder.name}`
+        : inlineNewFolder.name,
+    );
+    if (!fullName) return;
+    try {
+      const next = await invoke<ResourcesStoreData>("save_machine_group", {
+        group: { id: "", name: fullName, remark: "", createdDate: 0 },
+      });
+      onUpdateResources(next);
+      if (inlineNewFolder.parentPath) {
+        setExpandedFolders(
+          (prev) => new Set([...prev, inlineNewFolder.parentPath]),
+        );
+      }
+      setInlineNewFolder(null);
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleRenameFolderSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingFolder || !renamingFolder.newName.trim()) return;
+    const newPath = normalizeFolderPath(renamingFolder.newName);
+    if (!newPath || newPath === renamingFolder.oldPath) {
+      setRenamingFolder(null);
+      return;
+    }
+    try {
+      const next = await invoke<ResourcesStoreData>("rename_machine_group", {
+        oldPath: renamingFolder.oldPath,
+        newPath,
+      });
+      onUpdateResources(next);
+      if (selectedGroupFilter === renamingFolder.oldPath) {
+        setSelectedGroupFilter(newPath);
+      } else if (folderMatchesFilter(selectedGroupFilter, renamingFolder.oldPath)) {
+        setSelectedGroupFilter(
+          newPath + selectedGroupFilter.slice(renamingFolder.oldPath.length),
+        );
+      }
+      setRenamingFolder(null);
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleDeleteGroup = async (groupId: string, folderPath?: string) => {
+    const label = folderPath || groupId;
+    if (
+      folderPath &&
+      !(await window.confirm(
+        t.foldersDeleteConfirm.replace("{name}", label),
+      ))
+    ) {
+      return;
+    }
     try {
       const next = await invoke<ResourcesStoreData>("delete_machine_group", {
         groupId,
+        folderPath: folderPath ?? null,
       });
       onUpdateResources(next);
+      if (
+        folderPath &&
+        folderMatchesFilter(selectedGroupFilter, folderPath)
+      ) {
+        setSelectedGroupFilter("ALL");
+      }
     } catch (err) {
       setErrorBanner(String(err));
+    }
+  };
+
+  const toggleHostSelected = (hostId: string) => {
+    setSelectedHostIds((prev) =>
+      prev.includes(hostId)
+        ? prev.filter((id) => id !== hostId)
+        : [...prev, hostId],
+    );
+  };
+
+  const handleBulkApply = async (patch: BulkHostPatch) => {
+    if (selectedHostIds.length === 0) return;
+    try {
+      await invoke<HostEntry[]>("bulk_update_hosts", {
+        hostIds: selectedHostIds,
+        patch,
+      });
+      onRefreshHosts();
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    const customSelected = hosts.filter(
+      (h) => selectedHostIds.includes(h.id) && h.source === "custom",
+    );
+    if (customSelected.length === 0) {
+      setErrorBanner(t.bulkSkipSshConfigNote);
+      return;
+    }
+    if (
+      !(await window.confirm(
+        t.bulkDeleteConfirm.replace("{n}", String(customSelected.length)),
+      ))
+    ) {
+      return;
+    }
+    try {
+      await invoke<HostEntry[]>("bulk_delete_hosts", {
+        hostIds: customSelected.map((h) => h.id),
+      });
+      setSelectedHostIds([]);
+      onRefreshHosts();
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleBulkConnect = () => {
+    const targets = hosts.filter((h) => selectedHostIds.includes(h.id));
+    for (const host of targets) {
+      onConnectHost(host);
     }
   };
 
@@ -792,7 +1038,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     setTogglingPfId(rule.id);
     setErrorBanner(null);
     try {
-      const nextActive = rule.status !== "running";
+      const nextActive =
+        rule.status !== "running" && rule.status !== "reconnecting";
       const next = await invoke<ResourcesStoreData>(
         "toggle_port_forwarding_rule",
         {
@@ -812,12 +1059,32 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     }
   };
 
+  const handleCheckPfHealth = async (ruleId?: string) => {
+    if (ruleId) setCheckingPfId(ruleId);
+    else setCheckingAllPf(true);
+    setErrorBanner(null);
+    try {
+      const next = await invoke<ResourcesStoreData>(
+        "check_port_forwarding_health",
+        { ruleId: ruleId ?? null },
+      );
+      onUpdateResources(next);
+    } catch (err) {
+      setErrorBanner(String(err));
+    } finally {
+      setCheckingPfId(null);
+      setCheckingAllPf(false);
+    }
+  };
+
   // Sequential so each card shows its own spinner and errors stay per rule
   const handleToggleAllPfRules = async (active: boolean) => {
     setErrorBanner(null);
     const errors: string[] = [];
     for (const rule of resources.portForwardingRules) {
-      if ((rule.status === "running") === active) continue;
+      const isActive =
+        rule.status === "running" || rule.status === "reconnecting";
+      if (isActive === active) continue;
       setTogglingPfId(rule.id);
       try {
         await invoke("toggle_port_forwarding_rule", {
@@ -907,13 +1174,20 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     setRunningBatch(true);
     setErrorBanner(null);
     try {
+      const varDefs = extractSnippetVariableDefs(batchSnippet.code);
+      const codeOverride =
+        varDefs.length > 0
+          ? interpolateSnippetVariables(batchSnippet.code, batchVarValues)
+          : null;
       const next = await invoke<ResourcesStoreData>("execute_snippet_batch", {
         snippetId: batchSnippet.id,
         machineIds: batchMachineIds,
         groupNames: batchGroupNames,
+        codeOverride,
       });
       onUpdateResources(next);
       setBatchSnippet(null);
+      setBatchVarValues({});
       setShowSnippetHistory(true);
     } catch (err) {
       setErrorBanner(String(err));
@@ -944,20 +1218,12 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     }
   };
 
-  const handleOpenDockerLogs = async (
+  const handleOpenDockerLogs = (
     containerId: string,
     containerName: string,
+    running: boolean,
   ) => {
-    try {
-      const logs = await invoke<string>("docker_logs", {
-        hostId: dockerHostId,
-        containerId,
-        tail: 250,
-      });
-      setDockerLogsModal({ containerName, logs });
-    } catch (err) {
-      setErrorBanner(String(err));
-    }
+    setDockerLogsTarget({ containerId, containerName, running });
   };
 
   const navItems: {
@@ -1013,6 +1279,108 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     displayStyle === "grid"
       ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"
       : "flex flex-col gap-2.5";
+
+  const toggleFolderExpanded = (fullPath: string) => {
+    setExpandedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(fullPath)) next.delete(fullPath);
+      else next.add(fullPath);
+      return next;
+    });
+  };
+
+  const renderFolderTreeNodes = (nodes: FolderTreeNode[]): React.ReactNode =>
+    nodes.map((node) => {
+      const hasChildren = node.children.length > 0;
+      const isExpanded = expandedFolders.has(node.fullPath);
+      const isActive = selectedGroupFilter === node.fullPath;
+      return (
+        <div key={node.fullPath}>
+          <div
+            style={{ paddingLeft: `${8 + node.depth * 14}px` }}
+            className={`relative group flex items-center justify-between gap-1 pr-2 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+              isActive
+                ? "bg-primary/15 text-foreground font-semibold border border-primary/30"
+                : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
+            }`}
+            onClick={() => setSelectedGroupFilter(node.fullPath)}
+          >
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 pr-2">
+              {hasChildren ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFolderExpanded(node.fullPath);
+                  }}
+                  className="p-0.5 rounded hover:bg-secondary shrink-0 cursor-pointer"
+                >
+                  {isExpanded ? (
+                    <ChevronDown className="w-3 h-3" />
+                  ) : (
+                    <ChevronRight className="w-3 h-3" />
+                  )}
+                </button>
+              ) : (
+                <span className="w-4 shrink-0" />
+              )}
+              {isActive || (hasChildren && isExpanded) ? (
+                <FolderOpen className="w-3.5 h-3.5 text-primary shrink-0" />
+              ) : (
+                <Folder className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="truncate">{node.name}</span>
+            </div>
+            <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-secondary/80 text-muted-foreground shrink-0 group-hover:opacity-0 transition-opacity">
+              {node.totalCount}
+            </span>
+            {!node.isSpecial && (
+              <div className="absolute right-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto transition-opacity flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-popover/95 border border-border/80 shadow-xs">
+                <button
+                  type="button"
+                  title={t.foldersNewSubfolder}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedFolders((prev) => new Set([...prev, node.fullPath]));
+                    setInlineNewFolder({ parentPath: node.fullPath, name: "" });
+                  }}
+                  className="p-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  title={t.foldersRename}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRenamingFolder({ oldPath: node.fullPath, newName: node.fullPath });
+                  }}
+                  className="p-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <Edit3 className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  title={t.foldersDelete}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteGroup(node.groupId ?? "", node.fullPath);
+                  }}
+                  className="p-0.5 rounded hover:bg-danger/20 text-muted-foreground hover:text-danger cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+          </div>
+          {hasChildren && isExpanded && (
+            <div className="mt-0.5 space-y-0.5">
+              {renderFolderTreeNodes(node.children)}
+            </div>
+          )}
+        </div>
+      );
+    });
 
   return (
     <div className="flex h-full w-full bg-background text-foreground overflow-hidden">
@@ -1336,12 +1704,23 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                 <>
                   <button
                     type="button"
+                    disabled={checkingAllPf || !hasActivePfRules}
+                    onClick={() => handleCheckPfHealth()}
+                    className="h-[38px] inline-flex items-center gap-1.5 px-3 rounded-[10px] border bg-secondary hover:bg-accent border-border text-foreground text-xs font-medium cursor-pointer disabled:opacity-50"
+                  >
+                    <HeartPulse
+                      className={`w-3.5 h-3.5 text-success ${checkingAllPf ? "animate-pulse" : ""}`}
+                    />
+                    {t.pfCheckAll}
+                  </button>
+                  <button
+                    type="button"
                     disabled={togglingPfId !== null}
                     onClick={() => handleToggleAllPfRules(true)}
                     className="h-[38px] inline-flex items-center gap-1.5 px-3 rounded-[10px] border bg-secondary hover:bg-accent border-border text-foreground text-xs font-medium cursor-pointer disabled:opacity-50"
                   >
                     <Play className="w-3.5 h-3.5" />
-                    Start All
+                    {t.pfStartAll}
                   </button>
                   <button
                     type="button"
@@ -1350,7 +1729,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                     className="h-[38px] inline-flex items-center gap-1.5 px-3 rounded-[10px] border bg-secondary hover:bg-accent border-border text-foreground text-xs font-medium cursor-pointer disabled:opacity-50"
                   >
                     <Square className="w-3.5 h-3.5" />
-                    Stop All
+                    {t.pfStopAll}
                   </button>
                 </>
               )}
@@ -1373,6 +1752,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                     targetPort: 80,
                     connectionProxyProfileId: null,
                     autoStart: false,
+                    autoReconnect: true,
                     createdDate: 0,
                     status: "idle",
                   });
@@ -1380,7 +1760,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                 className="h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                New Forwarding Rule
+                {t.pfNewRule}
               </button>
             )}
 
@@ -1441,12 +1821,12 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
         )}
 
         {errorBanner && (
-          <div className="mx-5 mt-3 px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 text-xs flex items-center justify-between">
+          <div className="mx-5 mt-3 px-3.5 py-2.5 rounded-xl bg-danger/15 border border-danger/35 text-danger text-xs flex items-center justify-between">
             <span>{errorBanner}</span>
             <button
               type="button"
               onClick={() => setErrorBanner(null)}
-              className="p-1 hover:bg-rose-500/20 rounded-lg cursor-pointer"
+              className="p-1 hover:bg-danger/20 rounded-lg cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1457,79 +1837,394 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {/* 1. MACHINES TAB */}
           {activeSubTab === "machines" && (
-            <div className="space-y-4">
-              {/* Compact Group & Tag Filter Bar */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="w-48">
-                  <SelectField
-                    size="sm"
-                    value={selectedGroupFilter}
-                    onChange={setSelectedGroupFilter}
-                    options={[
-                      { value: "ALL", label: `All Groups (${hosts.length})` },
-                      ...allGroupNames.map((gName) => ({
-                        value: gName,
-                        label: gName,
-                      })),
-                    ]}
-                  />
-                </div>
-
-                {resources.tags.length > 0 && (
-                  <div className="w-44">
-                    <SelectField
-                      size="sm"
-                      value={selectedTagFilter}
-                      onChange={setSelectedTagFilter}
-                      options={[
-                        { value: "ALL", label: "All Tags" },
-                        ...resources.tags.map((t) => ({
-                          value: t.name,
-                          label: t.name,
-                        })),
-                      ]}
-                    />
+            <div className="flex flex-col md:flex-row gap-4 min-h-0">
+              {/* Collapsible Nested Folder Tree */}
+              {showFolderTree && (
+                <aside className="w-full md:w-56 shrink-0 rounded-2xl bg-card/70 border border-border/80 p-2.5 space-y-2 self-start md:sticky md:top-0">
+                  <div className="flex items-center justify-between px-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      {t.foldersTitle}
+                    </span>
+                    <button
+                      type="button"
+                      title={t.foldersNew}
+                      onClick={() => setInlineNewFolder({ parentPath: "", name: "" })}
+                      className="p-1 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <FolderPlus className="w-3.5 h-3.5 text-primary" />
+                    </button>
                   </div>
-                )}
 
-                {(selectedGroupFilter !== "ALL" ||
-                  selectedTagFilter !== "ALL") && (
+                  {inlineNewFolder && (
+                    <form
+                      onSubmit={handleCreateInlineFolder}
+                      className="p-2 rounded-xl bg-secondary/70 border border-border space-y-1.5"
+                    >
+                      {inlineNewFolder.parentPath && (
+                        <div className="text-[10px] font-mono text-muted-foreground truncate">
+                          {inlineNewFolder.parentPath}/
+                        </div>
+                      )}
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          autoFocus
+                          required
+                          value={inlineNewFolder.name}
+                          onChange={(e) =>
+                            setInlineNewFolder({
+                              ...inlineNewFolder,
+                              name: e.target.value,
+                            })
+                          }
+                          placeholder="Folder name..."
+                          className="flex-1 min-w-0 h-7 px-2 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
+                        />
+                        <button
+                          type="submit"
+                          className="h-7 px-2 rounded-lg bg-primary text-primary-foreground text-[10px] font-semibold cursor-pointer"
+                        >
+                          <Check className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInlineNewFolder(null)}
+                          className="h-7 px-1.5 rounded-lg bg-secondary text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <div className="space-y-0.5 max-h-[60vh] overflow-y-auto">
+                    <div
+                      onClick={() => setSelectedGroupFilter("ALL")}
+                      className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                        selectedGroupFilter === "ALL"
+                          ? "bg-primary/15 text-foreground font-semibold border border-primary/30"
+                          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Server className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <span className="truncate">{t.foldersAllMachines}</span>
+                      </span>
+                      <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-secondary/80 text-muted-foreground">
+                        {hosts.length}
+                      </span>
+                    </div>
+                    {renderFolderTreeNodes(folderTree)}
+                  </div>
+                </aside>
+              )}
+
+              {/* Right Machines Pane */}
+              <div className="flex-1 min-w-0 space-y-3">
+                {/* Filter, Breadcrumb & Bulk Mode Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowFolderTree((v) => !v)}
+                      title={t.foldersTitle}
+                      className={`h-7 px-2 rounded-lg border text-xs inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                        showFolderTree
+                          ? "bg-primary/15 text-primary border-primary/35"
+                          : "bg-secondary/80 text-muted-foreground border-border hover:text-foreground"
+                      }`}
+                    >
+                      <PanelLeft className="w-3.5 h-3.5" />
+                    </button>
+
+                    {/* Breadcrumb */}
+                    <div className="flex flex-wrap items-center gap-1 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGroupFilter("ALL")}
+                        className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                          selectedGroupFilter === "ALL"
+                            ? "bg-secondary text-foreground font-semibold"
+                            : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
+                        }`}
+                      >
+                        {t.foldersAllMachines}
+                      </button>
+                      {selectedGroupFilter !== "ALL" &&
+                        splitFolderSegments(selectedGroupFilter).map(
+                          (seg, idx, arr) => {
+                            const fullPath =
+                              arr[0] === "~/.ssh/config"
+                                ? "~/.ssh/config"
+                                : arr.slice(0, idx + 1).join("/");
+                            const isLast = idx === arr.length - 1;
+                            return (
+                              <React.Fragment key={fullPath}>
+                                <ChevronRight className="w-3 h-3 text-muted-foreground" />
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedGroupFilter(fullPath)}
+                                  className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                                    isLast
+                                      ? "bg-primary/15 text-foreground font-semibold"
+                                      : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
+                                  }`}
+                                >
+                                  {seg}
+                                </button>
+                              </React.Fragment>
+                            );
+                          },
+                        )}
+                    </div>
+
+                    {resources.tags.length > 0 && (
+                      <div className="w-40">
+                        <SelectField
+                          size="sm"
+                          value={selectedTagFilter}
+                          onChange={setSelectedTagFilter}
+                          options={[
+                            { value: "ALL", label: "All Tags" },
+                            ...resources.tags.map((tag) => ({
+                              value: tag.name,
+                              label: tag.name,
+                            })),
+                          ]}
+                        />
+                      </div>
+                    )}
+
+                    {(selectedGroupFilter !== "ALL" ||
+                      selectedTagFilter !== "ALL") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedGroupFilter("ALL");
+                          setSelectedTagFilter("ALL");
+                        }}
+                        className="h-7 px-2.5 rounded-lg bg-secondary/80 hover:bg-accent text-muted-foreground hover:text-foreground border border-border text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedGroupFilter("ALL");
-                      setSelectedTagFilter("ALL");
+                      if (bulkSelectMode) {
+                        setBulkSelectMode(false);
+                        setSelectedHostIds([]);
+                      } else {
+                        setBulkSelectMode(true);
+                      }
                     }}
-                    className="h-7 px-2.5 rounded-lg bg-secondary/80 hover:bg-accent text-muted-foreground hover:text-foreground border border-border text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                      bulkSelectMode || selectedHostIds.length > 0
+                        ? "bg-primary/15 text-primary border-primary/40"
+                        : "bg-secondary/80 text-muted-foreground hover:text-foreground border-border"
+                    }`}
                   >
-                    <X className="w-3 h-3" />
-                    <span>Reset</span>
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    <span>{bulkSelectMode ? t.bulkDone : t.bulkSelect}</span>
                   </button>
-                )}
-              </div>
+                </div>
 
-              <div className={gridClass}>
-                {filteredMachines.map((h) => {
-                  const identity = resources.identities.find(
-                    (i) => i.id === h.identityId,
-                  );
-                  const sshKey = resources.sshKeys.find(
-                    (k) => k.id === h.sshKeyId,
-                  );
-                  const proxy = resources.proxyProfiles.find(
-                    (p) => p.id === h.proxyProfileId,
-                  );
-
-                  if (displayStyle === "list") {
-                    return (
-                      <div
-                        key={h.id}
-                        className="px-4 py-2.5 rounded-2xl bg-card border border-border hover:border-primary/40 transition-all flex flex-wrap items-center justify-between gap-3 shadow-2xs"
+                {/* Sticky Bulk Action Bar */}
+                {(bulkSelectMode || selectedHostIds.length > 0) && (
+                  <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-popover/95 backdrop-blur-md border border-primary/35 shadow-md text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-foreground">
+                        {t.bulkSelectedCount.replace(
+                          "{n}",
+                          String(selectedHostIds.length),
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedHostIds(filteredMachines.map((m) => m.id))
+                        }
+                        className="px-2 py-1 rounded-lg bg-secondary hover:bg-accent text-foreground cursor-pointer"
                       >
-                        <div className="flex items-center gap-3 min-w-[200px]">
-                          <div className="p-2 rounded-xl bg-primary/12 text-primary shrink-0">
-                            <Server className="w-4 h-4" />
-                          </div>
+                        {t.bulkSelectAll.replace(
+                          "{n}",
+                          String(filteredMachines.length),
+                        )}
+                      </button>
+                      {selectedHostIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedHostIds([])}
+                          className="px-2 py-1 rounded-lg bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          {t.bulkClear}
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={selectedHostIds.length === 0}
+                        onClick={() => setShowBulkEditModal(true)}
+                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-lg bg-primary text-primary-foreground font-semibold hover:opacity-90 cursor-pointer disabled:opacity-45"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>{t.bulkEdit}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedHostIds.length === 0}
+                        onClick={handleBulkConnect}
+                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-lg bg-secondary hover:bg-accent border border-border text-foreground font-medium cursor-pointer disabled:opacity-45"
+                      >
+                        <Terminal className="w-3 h-3" />
+                        <span>{t.bulkConnect}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedHostIds.length === 0}
+                        onClick={handleBulkDelete}
+                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-lg bg-danger/15 hover:bg-danger/25 border border-danger/30 text-danger font-medium cursor-pointer disabled:opacity-45"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>{t.bulkDelete}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {filteredMachines.length === 0 ? (
+                  <div className="rounded-2xl bg-card/60 border border-dashed border-border p-10 flex flex-col items-center justify-center text-center gap-3">
+                    <div className="p-3 rounded-2xl bg-secondary text-muted-foreground">
+                      <FolderOpen className="w-6 h-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-sm font-semibold text-foreground">
+                        {t.foldersEmptyFolderTitle}
+                      </div>
+                      <p className="text-xs text-muted-foreground max-w-sm">
+                        {t.foldersEmptyFolderDesc}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingHost({
+                            id: "",
+                            alias: "",
+                            hostname: "",
+                            user: "root",
+                            port: 22,
+                            identityFile: null,
+                            group:
+                              selectedGroupFilter !== "ALL" &&
+                              selectedGroupFilter !== "~/.ssh/config"
+                                ? selectedGroupFilter
+                                : "Production",
+                            source: "custom",
+                            remark: "",
+                            tags: [],
+                            authMethod: "passwordOrKey",
+                            identityId: null,
+                            sshKeyId: null,
+                            proxyProfileId: null,
+                            jumpHostId: null,
+                            showStatus: true,
+                            defaultSftpPath: "/",
+                          });
+                          setHostSecret("");
+                        }}
+                        className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{t.foldersNewMachineInFolder}</span>
+                      </button>
+                      {(selectedGroupFilter !== "ALL" ||
+                        selectedTagFilter !== "ALL" ||
+                        searchQuery.trim().length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedGroupFilter("ALL");
+                            setSelectedTagFilter("ALL");
+                            setSearchQuery("");
+                          }}
+                          className="h-8 px-3 rounded-xl bg-secondary hover:bg-accent border border-border text-xs text-foreground cursor-pointer"
+                        >
+                          {t.foldersResetFilters}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                <div className={gridClass}>
+                  {filteredMachines.map((h) => {
+                    const identity = resources.identities.find(
+                      (i) => i.id === h.identityId,
+                    );
+                    const sshKey = resources.sshKeys.find(
+                      (k) => k.id === h.sshKeyId,
+                    );
+                    const proxy = resources.proxyProfiles.find(
+                      (p) => p.id === h.proxyProfileId,
+                    );
+                    const isSelected = selectedHostIds.includes(h.id);
+                    const showCheckboxInline =
+                      bulkSelectMode || selectedHostIds.length > 0;
+
+                    if (displayStyle === "list") {
+                      return (
+                        <div
+                          key={h.id}
+                          onClick={
+                            bulkSelectMode
+                              ? () => toggleHostSelected(h.id)
+                              : undefined
+                          }
+                          className={`group px-4 py-2.5 rounded-2xl bg-card border transition-all flex flex-wrap items-center justify-between gap-3 shadow-2xs ${
+                            bulkSelectMode ? "cursor-pointer" : ""
+                          } ${
+                            isSelected
+                              ? "border-primary bg-primary/5"
+                              : "border-border hover:border-primary/40"
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-[200px]">
+                            {showCheckboxInline && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleHostSelected(h.id);
+                                }}
+                                className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                                  isSelected
+                                    ? "bg-primary border-primary text-primary-foreground"
+                                    : "bg-background border-border hover:border-primary/60"
+                                }`}
+                              >
+                                {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                              </button>
+                            )}
+                            <div
+                              onClick={(e) => {
+                                if (!showCheckboxInline) {
+                                  e.stopPropagation();
+                                  toggleHostSelected(h.id);
+                                }
+                              }}
+                              title={t.bulkSelect}
+                              className="relative p-2 rounded-xl bg-primary/12 text-primary shrink-0 cursor-pointer"
+                            >
+                              <Server className="w-4 h-4" />
+                              {!showCheckboxInline && (
+                                <span className="absolute -top-1 -left-1 w-3.5 h-3.5 rounded-sm bg-popover border border-primary/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center" />
+                              )}
+                            </div>
                           <div className="min-w-0">
                             <div className="text-[13px] font-semibold text-foreground truncate">
                               {h.alias}
@@ -1546,20 +2241,20 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                             {h.group || "Default"}
                           </span>
                           {identity && (
-                            <span className="px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-300 text-[11px] font-medium inline-flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded-md bg-primary/12 text-primary border border-primary/25 text-[11px] font-medium inline-flex items-center gap-1">
                               <UserCheck className="w-3 h-3" />
                               {identity.name}
                             </span>
                           )}
                           {sshKey && (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-medium inline-flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded-md bg-success/12 text-success border border-success/25 text-[11px] font-medium inline-flex items-center gap-1">
                               <KeyRound className="w-3 h-3" />
                               {sshKey.name}
                             </span>
                           )}
                           {proxy && (
-                            <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[11px] font-medium inline-flex items-center gap-1">
-                              <Globe className="w-3 h-3" />
+                            <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground border border-border/80 text-[11px] font-medium inline-flex items-center gap-1">
+                              <Globe className="w-3 h-3 text-primary" />
                               {proxy.name}
                             </span>
                           )}
@@ -1653,13 +2348,52 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                   return (
                     <div
                       key={h.id}
-                      className="p-4 rounded-2xl bg-card border border-border hover:border-primary/40 transition-all flex flex-col justify-between gap-3.5 shadow-2xs"
+                      onClick={
+                        bulkSelectMode
+                          ? () => toggleHostSelected(h.id)
+                          : undefined
+                      }
+                      className={`group p-4 rounded-2xl bg-card border transition-all flex flex-col justify-between gap-3.5 shadow-2xs ${
+                        bulkSelectMode ? "cursor-pointer" : ""
+                      } ${
+                        isSelected
+                          ? "border-primary bg-primary/5"
+                          : "border-border hover:border-primary/40"
+                      }`}
                     >
                       <div className="space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="p-2.5 rounded-xl bg-primary/12 text-primary shrink-0">
+                            {showCheckboxInline && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleHostSelected(h.id);
+                                }}
+                                className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                                  isSelected
+                                    ? "bg-primary border-primary text-primary-foreground"
+                                    : "bg-background border-border hover:border-primary/60"
+                                }`}
+                              >
+                                {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                              </button>
+                            )}
+                            <div
+                              onClick={(e) => {
+                                if (!showCheckboxInline) {
+                                  e.stopPropagation();
+                                  toggleHostSelected(h.id);
+                                }
+                              }}
+                              title={t.bulkSelect}
+                              className="relative p-2.5 rounded-xl bg-primary/12 text-primary shrink-0 cursor-pointer"
+                            >
                               <Server className="w-4 h-4" />
+                              {!showCheckboxInline && (
+                                <span className="absolute -top-1 -left-1 w-3.5 h-3.5 rounded-sm bg-popover border border-primary/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center" />
+                              )}
                             </div>
                             <div className="min-w-0">
                               <div className="text-[13px] font-semibold text-foreground truncate">
@@ -1684,20 +2418,20 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
 
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
                           {identity && (
-                            <span className="px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-300 text-[11px] font-medium inline-flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded-md bg-primary/12 text-primary border border-primary/25 text-[11px] font-medium inline-flex items-center gap-1">
                               <UserCheck className="w-3 h-3" />
                               {identity.name}
                             </span>
                           )}
                           {sshKey && (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-medium inline-flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded-md bg-success/12 text-success border border-success/25 text-[11px] font-medium inline-flex items-center gap-1">
                               <KeyRound className="w-3 h-3" />
                               {sshKey.name}
                             </span>
                           )}
                           {proxy && (
-                            <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[11px] font-medium inline-flex items-center gap-1">
-                              <Globe className="w-3 h-3" />
+                            <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground border border-border/80 text-[11px] font-medium inline-flex items-center gap-1">
+                              <Globe className="w-3 h-3 text-primary" />
                               {proxy.name}
                             </span>
                           )}
@@ -1787,6 +2521,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                     </div>
                   );
                 })}
+                </div>
+                )}
               </div>
             </div>
           )}
@@ -2190,67 +2926,159 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                 filteredPfRules.map((rule) => {
                   const machine = hosts.find((h) => h.id === rule.machineId);
                   const isRunning = rule.status === "running";
+                  const isReconnecting = rule.status === "reconnecting";
+                  const isActive = isRunning || isReconnecting;
+                  const health = rule.healthStatus ?? "unknown";
                   return (
                     <div
                       key={rule.id}
                       className="p-4 rounded-2xl bg-card border border-border hover:border-primary/40 transition-all flex flex-col justify-between gap-3"
                     >
                       <div className="space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
                             <div
-                              className={`p-2.5 rounded-xl ${
+                              className={`p-2.5 rounded-xl shrink-0 ${
                                 isRunning
-                                  ? "bg-emerald-500/15 text-emerald-400"
-                                  : "bg-secondary text-muted-foreground"
+                                  ? "bg-success/15 text-success"
+                                  : isReconnecting
+                                    ? "bg-warning/15 text-warning"
+                                    : "bg-secondary text-muted-foreground"
                               }`}
                             >
                               <Waypoints className="w-4 h-4" />
                             </div>
-                            <div>
-                              <div className="text-[13px] font-semibold text-foreground">
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-semibold text-foreground truncate">
                                 {rule.name}
                               </div>
-                              <div className="text-xs text-muted-foreground">
+                              <div className="text-xs text-muted-foreground truncate">
                                 via {machine?.alias ?? rule.machineId}
                               </div>
                             </div>
                           </div>
                           <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase shrink-0 border ${
                               isRunning
-                                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                                : rule.status === "failed"
-                                  ? "bg-rose-500/15 text-rose-300"
-                                  : "bg-secondary text-muted-foreground"
+                                ? "bg-success/15 text-success border-success/30"
+                                : isReconnecting
+                                  ? "bg-warning/15 text-warning border-warning/30 animate-pulse"
+                                  : rule.status === "failed"
+                                    ? "bg-danger/15 text-danger border-danger/30"
+                                    : "bg-secondary text-muted-foreground border-transparent"
                             }`}
                           >
-                            {rule.mode} • {rule.status}
+                            {rule.mode} •{" "}
+                            {isReconnecting
+                              ? `${t.pfReconnecting}${rule.reconnectAttempts ? ` #${rule.reconnectAttempts}` : ""}`
+                              : rule.status}
                           </span>
                         </div>
 
-                        <div className="p-2.5 rounded-xl bg-secondary/60 border border-border text-xs text-foreground">
-                          {rule.mode === "dynamic" ? (
-                            <span>
-                              SOCKS5 {rule.localHost}:{rule.localPort} →{" "}
-                              {machine?.alias ?? "SSH"}
+                        <div className="p-2.5 rounded-xl bg-secondary/60 border border-border text-xs text-foreground font-mono flex items-center justify-between gap-2">
+                          <div className="min-w-0 truncate">
+                            {rule.mode === "dynamic" ? (
+                              <span>
+                                SOCKS5 {rule.localHost}:{rule.localPort} →{" "}
+                                {machine?.alias ?? "SSH"}
+                              </span>
+                            ) : rule.mode === "remote" ? (
+                              <span>
+                                {machine?.alias ?? "SSH"} {rule.remoteHost}:
+                                {rule.remotePort} → {rule.targetHost}:
+                                {rule.targetPort}
+                              </span>
+                            ) : (
+                              <span>
+                                {rule.localHost}:{rule.localPort} →{" "}
+                                {rule.targetHost}:{rule.targetPort}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            title={t.pfCopyEndpoint}
+                            onClick={() => {
+                              const endpoint =
+                                rule.mode === "remote"
+                                  ? `${rule.remoteHost}:${rule.remotePort}`
+                                  : `${rule.localHost}:${rule.localPort}`;
+                              navigator.clipboard
+                                .writeText(endpoint)
+                                .then(() => {
+                                  setCopiedPfId(rule.id);
+                                  setTimeout(() => setCopiedPfId(null), 1500);
+                                })
+                                .catch(() => undefined);
+                            }}
+                            className="p-1 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                          >
+                            {copiedPfId === rule.id ? (
+                              <Check className="w-3 h-3 text-success" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          {isRunning && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-medium ${
+                                health === "healthy"
+                                  ? "bg-success/15 text-success border-success/30"
+                                  : health === "degraded"
+                                    ? "bg-warning/15 text-warning border-warning/30"
+                                    : "bg-secondary text-muted-foreground border-border"
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  health === "healthy"
+                                    ? "bg-success"
+                                    : health === "degraded"
+                                      ? "bg-warning"
+                                      : "bg-muted-foreground"
+                                }`}
+                              />
+                              <span>
+                                {health === "healthy"
+                                  ? t.pfHealthy
+                                  : health === "degraded"
+                                    ? t.pfDegraded
+                                    : t.pfUnknown}
+                              </span>
+                              {typeof rule.latencyMs === "number" && (
+                                <span
+                                  className={`font-mono ${
+                                    rule.latencyMs < 80
+                                      ? "text-success"
+                                      : rule.latencyMs <= 250
+                                        ? "text-warning"
+                                        : "text-danger"
+                                  }`}
+                                >
+                                  · {t.pfLatencyMs.replace("{ms}", String(rule.latencyMs))}
+                                </span>
+                              )}
                             </span>
-                          ) : rule.mode === "remote" ? (
-                            <span>
-                              {machine?.alias ?? "SSH"} {rule.remoteHost}:
-                              {rule.remotePort} → {rule.targetHost}:
-                              {rule.targetPort}
+                          )}
+                          {rule.status === "failed" && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-danger/15 text-danger border border-danger/30 font-medium">
+                              <span className="w-1.5 h-1.5 rounded-full bg-danger" />
+                              {t.pfDown}
                             </span>
-                          ) : (
-                            <span>
-                              {rule.localHost}:{rule.localPort} →{" "}
-                              {rule.targetHost}:{rule.targetPort}
+                          )}
+                          {rule.autoReconnect !== false && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border/70">
+                              <RotateCw className="w-2.5 h-2.5" />
+                              {t.pfAutoReconnect}
                             </span>
                           )}
                         </div>
 
                         {rule.errorMessage && (
-                          <div className="text-xs text-rose-400">
+                          <div className="text-xs text-danger">
                             {rule.errorMessage}
                           </div>
                         )}
@@ -2262,25 +3090,38 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                           disabled={togglingPfId === rule.id}
                           onClick={() => handleTogglePfRule(rule)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                            isRunning
-                              ? "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
-                              : "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                            isActive
+                              ? "bg-danger/15 text-danger hover:bg-danger/25"
+                              : "bg-success/15 text-success hover:bg-success/25"
                           }`}
                         >
-                          {isRunning ? (
+                          {isActive ? (
                             <>
                               <Square className="w-3 h-3" />
-                              Stop Tunnel
+                              {t.pfStopTunnel}
                             </>
                           ) : (
                             <>
                               <Play className="w-3 h-3" />
-                              Start Tunnel
+                              {t.pfStartTunnel}
                             </>
                           )}
                         </button>
 
                         <div className="flex items-center gap-1">
+                          {isActive && (
+                            <button
+                              type="button"
+                              disabled={checkingPfId === rule.id}
+                              onClick={() => handleCheckPfHealth(rule.id)}
+                              title={t.pfCheckHealth}
+                              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-success cursor-pointer disabled:opacity-50"
+                            >
+                              <HeartPulse
+                                className={`w-3.5 h-3.5 ${checkingPfId === rule.id ? "animate-pulse text-success" : ""}`}
+                              />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setEditingPfRule(rule)}
@@ -2291,7 +3132,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                           <button
                             type="button"
                             onClick={() => handleDeletePfRule(rule.id)}
-                            className="p-1.5 rounded-lg hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer"
+                            className="p-1.5 rounded-lg hover:bg-danger/20 text-muted-foreground hover:text-danger cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -2458,6 +3299,14 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                             <button
                               type="button"
                               onClick={() => {
+                                const defs = extractSnippetVariableDefs(
+                                  snip.code,
+                                );
+                                const initial: Record<string, string> = {};
+                                for (const d of defs) {
+                                  initial[d.name] = d.defaultValue;
+                                }
+                                setBatchVarValues(initial);
                                 setBatchSnippet(snip);
                                 setBatchMachineIds(["local"]);
                                 setBatchGroupNames([]);
@@ -2973,7 +3822,11 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        handleOpenDockerLogs(c.id, c.name)
+                                        handleOpenDockerLogs(
+                                          c.id,
+                                          c.name,
+                                          running,
+                                        )
                                       }
                                       className="px-2.5 py-1.5 rounded-xl bg-secondary hover:bg-accent text-foreground text-xs font-medium cursor-pointer"
                                     >
@@ -3902,9 +4755,74 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
         </div>
       )}
 
+      {/* Rename Folder Modal */}
+      {renamingFolder && (
+        <div
+          onClick={() => setRenamingFolder(null)}
+          className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleRenameFolderSubmit}
+            className="ui-modal-content w-full max-w-sm rounded-2xl bg-popover border border-border shadow-2xl p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-foreground">
+                {t.foldersRename}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRenamingFolder(null)}
+                className="p-1 rounded-lg hover:bg-secondary cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="ui-label">{renamingFolder.oldPath}</label>
+              <input
+                type="text"
+                autoFocus
+                required
+                value={renamingFolder.newName}
+                onChange={(e) =>
+                  setRenamingFolder({
+                    ...renamingFolder,
+                    newName: e.target.value,
+                  })
+                }
+                placeholder="e.g. Cloud/EU"
+                className="ui-input"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRenamingFolder(null)}
+                className="h-9 px-3.5 rounded-xl bg-secondary hover:bg-accent text-foreground cursor-pointer"
+              >
+                {t.termCancelBtn}
+              </button>
+              <button
+                type="submit"
+                className="h-9 px-4 rounded-xl bg-primary text-primary-foreground font-semibold hover:opacity-90 cursor-pointer"
+              >
+                {t.foldersRename}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {showGroupModal && (
-        <div className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-          <div className="ui-modal-content w-full max-w-md rounded-2xl bg-popover border border-border shadow-2xl overflow-hidden">
+        <div
+          onClick={() => setShowGroupModal(false)}
+          className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="ui-modal-content w-full max-w-md rounded-2xl bg-popover border border-border shadow-2xl overflow-visible"
+          >
             <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
               <h3 className="text-sm font-semibold">Machine Groups</h3>
               <button
@@ -3916,38 +4834,74 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
               </button>
             </div>
             <div className="p-5 space-y-3.5 text-xs">
-              <form onSubmit={handleSaveGroup} className="flex gap-2">
-                <input
-                  type="text"
-                  required
-                  value={groupForm.name}
-                  onChange={(e) =>
-                    setGroupForm({ ...groupForm, name: e.target.value })
-                  }
-                  placeholder="New group name..."
-                  className="ui-input flex-1"
-                />
-                <button
-                  type="submit"
-                  className="h-[38px] px-4 rounded-[10px] bg-primary text-primary-foreground font-semibold cursor-pointer"
-                >
-                  Add
-                </button>
+              <form onSubmit={handleSaveGroup} className="space-y-2.5">
+                <div className="grid grid-cols-1 gap-2">
+                  <SelectField
+                    size="sm"
+                    value={groupParentPath}
+                    onChange={setGroupParentPath}
+                    options={[
+                      { value: "", label: `${t.foldersParent}: ${t.foldersRoot}` },
+                      ...folderOptions
+                        .filter((o) => !o.isSpecial)
+                        .map((o) => ({ value: o.value, label: o.label })),
+                    ]}
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={groupForm.name}
+                      onChange={(e) =>
+                        setGroupForm({ ...groupForm, name: e.target.value })
+                      }
+                      placeholder={
+                        groupParentPath
+                          ? `${groupParentPath}/...`
+                          : "e.g. Production or Production/EU"
+                      }
+                      className="ui-input flex-1"
+                    />
+                    <button
+                      type="submit"
+                      className="h-[38px] px-4 rounded-[10px] bg-primary text-primary-foreground font-semibold cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
               </form>
               <div className="space-y-1.5 max-h-56 overflow-y-auto">
                 {resources.groups.map((g) => (
                   <div
                     key={g.id}
-                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-secondary/50"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-secondary/50"
                   >
-                    <span className="font-medium">{g.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteGroup(g.id)}
-                      className="text-muted-foreground hover:text-rose-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <span className="font-medium truncate">{g.name}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowGroupModal(false);
+                          setRenamingFolder({
+                            oldPath: g.name,
+                            newName: g.name,
+                          });
+                        }}
+                        title={t.foldersRename}
+                        className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteGroup(g.id, g.name)}
+                        title={t.foldersDelete}
+                        className="p-1 text-muted-foreground hover:text-danger cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -4586,7 +5540,20 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                     })
                   }
                 />
-                <span>Start automatically when the app opens</span>
+                <span>{t.pfAutoStartLabel}</span>
+              </label>
+              <label className="flex items-center gap-2.5 cursor-pointer font-medium">
+                <input
+                  type="checkbox"
+                  checked={editingPfRule.autoReconnect !== false}
+                  onChange={(e) =>
+                    setEditingPfRule({
+                      ...editingPfRule,
+                      autoReconnect: e.target.checked,
+                    })
+                  }
+                />
+                <span>{t.pfAutoReconnectLabel}</span>
               </label>
               <div className="flex justify-end gap-2.5 pt-3 border-t border-border">
                 <button
@@ -4747,6 +5714,22 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                   }
                   className="ui-textarea font-mono"
                 />
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <span>{t.snippetVarHint}</span>
+                  {extractSnippetVariableDefs(editingSnippet.code).map((v) => (
+                    <span
+                      key={v.name}
+                      style={{
+                        backgroundColor: "var(--badge-snippet-bg)",
+                        color: "var(--badge-snippet-fg)",
+                        borderColor: "var(--badge-snippet-border)",
+                      }}
+                      className="px-1.5 py-0.5 rounded-md border font-mono text-[10px]"
+                    >
+                      {`{{${v.name}${v.defaultValue ? `:${v.defaultValue}` : ""}}}`}
+                    </span>
+                  ))}
+                </div>
               </div>
               <div>
                 <label className="ui-label">Remark</label>
@@ -4785,10 +5768,10 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
       {/* Batch Execute Snippet Modal */}
       {batchSnippet && (
         <div className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-          <div className="ui-modal-content w-full max-w-md rounded-2xl bg-popover border border-border shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
+          <div className="ui-modal-content w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl bg-popover border border-border shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-border flex items-center justify-between shrink-0">
               <h3 className="text-sm font-semibold">
-                Execute "{batchSnippet.name}"
+                {t.termRunBtn} "{batchSnippet.name}"
               </h3>
               <button
                 type="button"
@@ -4800,10 +5783,68 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
             </div>
             <form
               onSubmit={handleRunBatchSnippet}
-              className="p-5 space-y-4 text-xs"
+              className="flex flex-col flex-1 min-h-0 text-xs"
             >
+              <div className="p-5 space-y-4 overflow-y-auto min-h-0 flex-1">
+              {(() => {
+                const batchVarDefs = extractSnippetVariableDefs(
+                  batchSnippet.code,
+                );
+                if (batchVarDefs.length === 0) return null;
+                return (
+                  <div className="space-y-2.5 p-3 rounded-xl bg-secondary/40 border border-border/70">
+                    <div className="text-[11px] font-semibold text-foreground">
+                      {t.termFillVariablesTitle}
+                    </div>
+                    <div className="space-y-2">
+                      {batchVarDefs.map((v, idx) => (
+                        <div key={v.name} className="space-y-1">
+                          <label
+                            style={{ color: "var(--syn-variable)" }}
+                            className="text-[11px] font-mono font-medium"
+                          >
+                            {`{{${v.name}${v.defaultValue ? `:${v.defaultValue}` : ""}}}`}
+                          </label>
+                          <input
+                            type="text"
+                            autoFocus={idx === 0}
+                            required={!v.defaultValue}
+                            value={batchVarValues[v.name] ?? ""}
+                            onChange={(e) =>
+                              setBatchVarValues((prev) => ({
+                                ...prev,
+                                [v.name]: e.target.value,
+                              }))
+                            }
+                            placeholder={
+                              v.defaultValue
+                                ? v.defaultValue
+                                : `${t.termFillVariablesPlaceholder} ${v.name}...`
+                            }
+                            className="ui-input font-mono"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="p-2 rounded-lg bg-background/80 border border-border/60">
+                      <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">
+                        Preview
+                      </div>
+                      <pre
+                        style={{ color: "var(--syn-string)" }}
+                        className="text-[11px] font-mono whitespace-pre-wrap break-all"
+                      >
+                        {interpolateSnippetVariables(
+                          batchSnippet.code,
+                          batchVarValues,
+                        )}
+                      </pre>
+                    </div>
+                  </div>
+                );
+              })()}
               <div>
-                <div className="ui-label">Select Target Machines</div>
+                <div className="ui-label">{t.batchSelectMachines}</div>
                 <div className="space-y-1.5 max-h-44 overflow-y-auto p-3 rounded-xl bg-input border border-border">
                   <label className="flex items-center gap-2.5 cursor-pointer py-1">
                     <input
@@ -4848,7 +5889,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
 
               {allGroupNames.length > 0 && (
                 <div>
-                  <div className="ui-label">Or Entire Machine Groups</div>
+                  <div className="ui-label">{t.batchOrGroups}</div>
                   <div className="flex flex-wrap gap-1.5">
                     {allGroupNames.map((g) => {
                       const active = batchGroupNames.includes(g);
@@ -4876,14 +5917,15 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                   </div>
                 </div>
               )}
+              </div>
 
-              <div className="flex justify-end gap-2.5 pt-3 border-t border-border">
+              <div className="px-5 py-3.5 flex justify-end gap-2.5 border-t border-border shrink-0 bg-header/40">
                 <button
                   type="button"
                   onClick={() => setBatchSnippet(null)}
                   className="h-9 px-4 rounded-xl bg-secondary hover:bg-accent cursor-pointer"
                 >
-                  Cancel
+                  {t.termCancelBtn}
                 </button>
                 <button
                   type="submit"
@@ -4894,7 +5936,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                   }
                   className="h-9 px-4 rounded-xl bg-primary text-primary-foreground font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {runningBatch ? "Executing..." : "Run Now"}
+                  {runningBatch ? "Executing..." : t.batchRunNow}
                 </button>
               </div>
             </form>
@@ -4902,29 +5944,28 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Docker Container Logs Modal */}
-      {dockerLogsModal && (
-        <div className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-          <div className="ui-modal-content w-full max-w-3xl rounded-2xl bg-popover border border-border shadow-2xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
-              <h3 className="text-sm font-semibold">
-                Logs: {dockerLogsModal.containerName}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setDockerLogsModal(null)}
-                className="p-1 rounded-lg hover:bg-secondary cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5">
-              <pre className="p-3.5 rounded-xl bg-background border border-border font-mono text-xs text-foreground overflow-auto max-h-[65vh] whitespace-pre-wrap">
-                {dockerLogsModal.logs || "(No logs output)"}
-              </pre>
-            </div>
-          </div>
-        </div>
+      {/* Docker Container Live Logs Modal */}
+      {dockerLogsTarget && (
+        <DockerLogsModal
+          hostId={dockerHostId}
+          containerId={dockerLogsTarget.containerId}
+          containerName={dockerLogsTarget.containerName}
+          initialFollow={dockerLogsTarget.running}
+          language={appSettings?.language}
+          onClose={() => setDockerLogsTarget(null)}
+        />
+      )}
+
+      {/* Bulk Edit Hosts Modal */}
+      {showBulkEditModal && (
+        <BulkEditHostsModal
+          selectedHosts={hosts.filter((h) => selectedHostIds.includes(h.id))}
+          folderOptions={folderOptions.filter((o) => !o.isSpecial)}
+          resources={resources}
+          language={appSettings?.language}
+          onClose={() => setShowBulkEditModal(false)}
+          onApply={handleBulkApply}
+        />
       )}
 
       {/* 1-Click Export SSH Key to Host Modal (ssh-copy-id) */}

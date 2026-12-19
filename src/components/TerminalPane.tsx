@@ -6,6 +6,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   ArrowDown,
   ArrowUp,
+  BookmarkPlus,
   Columns,
   Download,
   Keyboard,
@@ -18,7 +19,7 @@ import {
   Terminal as TerminalIcon,
   X,
 } from "lucide-react";
-import { LeafPaneNode, PaneStatus } from "../types";
+import { HostEntry, LeafPaneNode, PaneStatus } from "../types";
 import {
   AppLanguage,
   loadAppSettings,
@@ -28,6 +29,11 @@ import {
 } from "../themes";
 import { getI18n } from "../i18n";
 import { isApplePlatform, matchShortcut, withShortcutHint } from "../shortcuts";
+import {
+  findTerminalMatches,
+  pickNextMatchIndex,
+  TerminalSearchOptions,
+} from "../utils/terminalSearch";
 
 interface TerminalPaneProps {
   leaf: LeafPaneNode;
@@ -51,6 +57,7 @@ interface TerminalPaneProps {
   onSplitVertical: () => void;
   onSplitHorizontal: () => void;
   onClosePane: () => void;
+  onSaveQuickHost?: (host: HostEntry) => Promise<void> | void;
 }
 
 const textEncoder = new TextEncoder();
@@ -102,6 +109,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   onSplitVertical,
   onSplitHorizontal,
   onClosePane,
+  onSaveQuickHost,
 }) => {
   const t = getI18n(language);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -119,18 +127,39 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const [retryPassword, setRetryPassword] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
+  const [searchWholeWord, setSearchWholeWord] = useState(false);
+  const [searchRegex, setSearchRegex] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [searchMatchInfo, setSearchMatchInfo] = useState<string>("");
   const searchCursorRef = useRef<{ row: number; col: number }>({
     row: -1,
     col: -1,
   });
+  const searchDecorationsRef = useRef<{ dispose: () => void }[]>([]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const clearSearchDecorations = () => {
+    for (const d of searchDecorationsRef.current) {
+      try {
+        d.dispose();
+      } catch {
+        // ignore disposed decoration
+      }
+    }
+    searchDecorationsRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => clearSearchDecorations();
+  }, []);
 
   const [isRecordingLog, setIsRecordingLog] = useState(false);
   const isRecordingLogRef = useRef(false);
   isRecordingLogRef.current = isRecordingLog;
   const recordingFileNameRef = useRef<string>("");
   const [savedLogNotice, setSavedLogNotice] = useState<string | null>(null);
+  const [savedHostNotice, setSavedHostNotice] = useState(false);
   const [showExtraKeys, setShowExtraKeys] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return (
@@ -180,59 +209,92 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     term?.focus();
   };
 
-  const runBufferSearch = (query: string, direction: "next" | "prev") => {
+  const runBufferSearch = (
+    query: string,
+    direction: "next" | "prev",
+    optsOverride?: Partial<TerminalSearchOptions>,
+  ) => {
     const term = termRef.current;
-    if (!term || !query.trim()) {
+    if (!term || query.length === 0) {
+      clearSearchDecorations();
+      setSearchError(null);
       setSearchMatchInfo("");
       return;
     }
-    const q = query.toLowerCase();
+
+    const opts: TerminalSearchOptions = {
+      caseSensitive: optsOverride?.caseSensitive ?? searchCaseSensitive,
+      wholeWord: optsOverride?.wholeWord ?? searchWholeWord,
+      regex: optsOverride?.regex ?? searchRegex,
+    };
+
     const buf = term.buffer.active;
     const totalLines = buf.length;
-    const matches: { row: number; col: number }[] = [];
-
+    const lines: string[] = [];
     for (let r = 0; r < totalLines; r++) {
-      const lineStr = buf.getLine(r)?.translateToString(true) ?? "";
-      const lower = lineStr.toLowerCase();
-      let idx = lower.indexOf(q);
-      while (idx !== -1) {
-        matches.push({ row: r, col: idx });
-        idx = lower.indexOf(q, idx + 1);
-      }
+      lines.push(buf.getLine(r)?.translateToString(true) ?? "");
     }
 
+    const { matches, error } = findTerminalMatches(lines, query, opts);
+    if (error) {
+      clearSearchDecorations();
+      setSearchError(error);
+      setSearchMatchInfo("!");
+      term.clearSelection();
+      return;
+    }
+    setSearchError(null);
+
     if (matches.length === 0) {
+      clearSearchDecorations();
       setSearchMatchInfo("0/0");
       term.clearSelection();
       return;
     }
 
-    const cur = searchCursorRef.current;
-    let pickIdx = 0;
-    if (direction === "next") {
-      const found = matches.findIndex(
-        (m) => m.row > cur.row || (m.row === cur.row && m.col > cur.col),
-      );
-      pickIdx = found !== -1 ? found : 0;
-    } else {
-      let found = -1;
-      for (let i = matches.length - 1; i >= 0; i--) {
-        if (
-          matches[i].row < cur.row ||
-          (matches[i].row === cur.row && matches[i].col < cur.col)
-        ) {
-          found = i;
-          break;
-        }
-      }
-      pickIdx = found !== -1 ? found : matches.length - 1;
-    }
-
+    const pickIdx = pickNextMatchIndex(
+      matches,
+      searchCursorRef.current,
+      direction,
+    );
     const chosen = matches[pickIdx];
-    searchCursorRef.current = chosen;
+    searchCursorRef.current = { row: chosen.row, col: chosen.col };
     setSearchMatchInfo(`${pickIdx + 1}/${matches.length}`);
-    term.select(chosen.col, chosen.row, query.length);
+    term.select(chosen.col, chosen.row, chosen.length);
     term.scrollToLine(Math.max(0, chosen.row - 4));
+
+    // Highlight up to 200 matches centered around the current match
+    clearSearchDecorations();
+    const maxDecorations = 200;
+    const half = Math.floor(maxDecorations / 2);
+    const startIdx = Math.max(
+      0,
+      Math.min(pickIdx - half, matches.length - maxDecorations),
+    );
+    const endIdx = Math.min(matches.length, startIdx + maxDecorations);
+    const cursorAbsLine = buf.baseY + buf.cursorY;
+
+    for (let i = startIdx; i < endIdx; i++) {
+      const m = matches[i];
+      const isCurrent = i === pickIdx;
+      try {
+        const marker = term.registerMarker(m.row - cursorAbsLine);
+        if (!marker) continue;
+        const deco = term.registerDecoration({
+          marker,
+          x: m.col,
+          width: m.length,
+          backgroundColor: isCurrent ? "#f59e0b" : "#eab30855",
+          foregroundColor: isCurrent ? "#09090b" : undefined,
+        });
+        if (deco) {
+          searchDecorationsRef.current.push(deco);
+        }
+        searchDecorationsRef.current.push(marker);
+      } catch {
+        // Skip decoration if renderer rejects out-of-range marker
+      }
+    }
   };
 
   const handleToggleLiveLog = () => {
@@ -513,7 +575,10 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             case "find":
               ev.preventDefault();
               setSearchOpen(true);
-              setTimeout(() => searchInputRef.current?.focus(), 20);
+              setTimeout(() => {
+                searchInputRef.current?.focus();
+                searchInputRef.current?.select();
+              }, 20);
               break;
             case "clear":
               ev.preventDefault();
@@ -946,6 +1011,30 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               {t.termBroadcastLabel}
             </span>
           )}
+          {leaf.kind === "ssh" &&
+            leaf.host?.id.startsWith("quick:") &&
+            onSaveQuickHost && (
+              <button
+                type="button"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  if (!leaf.host) return;
+                  await onSaveQuickHost(leaf.host);
+                  setSavedHostNotice(true);
+                  setTimeout(() => setSavedHostNotice(false), 2500);
+                }}
+                title={t.termSaveQuickHost}
+                className="px-1.5 py-0.5 mr-1 rounded-md bg-primary/15 text-primary border border-primary/30 hover:bg-primary/25 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <BookmarkPlus className="w-2.5 h-2.5 shrink-0" />
+                <span className="hidden sm:inline">{t.termSaveQuickHost}</span>
+              </button>
+            )}
+          {savedHostNotice && (
+            <span className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 mr-1 rounded-md bg-success/15 text-success border border-success/30 text-[10px] font-medium">
+              {t.termQuickHostSaved}
+            </span>
+          )}
           {savedLogNotice && (
             <span
               title={savedLogNotice}
@@ -963,6 +1052,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
                 if (next) {
                   setTimeout(() => searchInputRef.current?.focus(), 20);
                 } else {
+                  clearSearchDecorations();
                   termRef.current?.clearSelection();
                   termRef.current?.focus();
                 }
@@ -1068,63 +1158,135 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       {searchOpen && (
         <div
           onMouseDown={(e) => e.stopPropagation()}
-          className="absolute top-8 right-3 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-card/95 border border-border shadow-xl backdrop-blur-md"
+          className="absolute top-8 right-3 z-20 flex flex-col items-end gap-1 max-w-[calc(100%-1.5rem)]"
         >
-          <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              const val = e.target.value;
-              setSearchQuery(val);
-              searchCursorRef.current = { row: -1, col: -1 };
-              runBufferSearch(val, "next");
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                runBufferSearch(searchQuery, e.shiftKey ? "prev" : "next");
-              } else if (e.key === "Escape") {
-                e.preventDefault();
+          <div
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-card/95 border shadow-xl backdrop-blur-md w-full ${
+              searchError ? "border-danger/70" : "border-border"
+            }`}
+          >
+            <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSearchQuery(val);
+                searchCursorRef.current = { row: -1, col: -1 };
+                runBufferSearch(val, "next");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  runBufferSearch(searchQuery, e.shiftKey ? "prev" : "next");
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setSearchOpen(false);
+                  clearSearchDecorations();
+                  termRef.current?.clearSelection();
+                  termRef.current?.focus();
+                }
+              }}
+              placeholder={t.termSearchPlaceholder}
+              className="flex-1 min-w-[96px] w-40 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const next = !searchCaseSensitive;
+                setSearchCaseSensitive(next);
+                searchCursorRef.current = { row: -1, col: -1 };
+                runBufferSearch(searchQuery, "next", { caseSensitive: next });
+              }}
+              title={t.termSearchCaseSensitive}
+              className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold transition-colors cursor-pointer shrink-0 ${
+                searchCaseSensitive
+                  ? "bg-primary/20 text-primary border border-primary/40"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground border border-transparent"
+              }`}
+            >
+              Aa
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !searchWholeWord;
+                setSearchWholeWord(next);
+                searchCursorRef.current = { row: -1, col: -1 };
+                runBufferSearch(searchQuery, "next", { wholeWord: next });
+              }}
+              title={t.termSearchWholeWord}
+              className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold transition-colors cursor-pointer shrink-0 ${
+                searchWholeWord
+                  ? "bg-primary/20 text-primary border border-primary/40"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground border border-transparent"
+              }`}
+            >
+              \b
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !searchRegex;
+                setSearchRegex(next);
+                searchCursorRef.current = { row: -1, col: -1 };
+                runBufferSearch(searchQuery, "next", { regex: next });
+              }}
+              title={t.termSearchRegex}
+              className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold transition-colors cursor-pointer shrink-0 ${
+                searchRegex
+                  ? "bg-primary/20 text-primary border border-primary/40"
+                  : "text-muted-foreground hover:bg-accent hover:text-foreground border border-transparent"
+              }`}
+            >
+              .*
+            </button>
+            <div className="h-3.5 w-px bg-border mx-0.5 shrink-0" />
+            {searchMatchInfo && (
+              <span
+                title={searchError ? `${t.termSearchInvalidRegex}: ${searchError}` : undefined}
+                className={`text-[10px] font-mono px-1 shrink-0 ${
+                  searchError || searchMatchInfo === "0/0"
+                    ? "text-danger font-semibold"
+                    : "text-muted-foreground"
+                }`}
+              >
+                {searchMatchInfo}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => runBufferSearch(searchQuery, "prev")}
+              className="p-1 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+            >
+              <ArrowUp className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => runBufferSearch(searchQuery, "next")}
+              className="p-1 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+            >
+              <ArrowDown className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setSearchOpen(false);
+                clearSearchDecorations();
                 termRef.current?.clearSelection();
                 termRef.current?.focus();
-              }
-            }}
-            placeholder={t.termSearchPlaceholder}
-            className="w-48 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
-          />
-          {searchMatchInfo && (
-            <span className="text-[10px] font-mono text-muted-foreground px-1">
-              {searchMatchInfo}
-            </span>
+              }}
+              className="p-1 rounded-md hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer shrink-0"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+          {searchError && (
+            <div className="px-2.5 py-1 rounded-lg bg-danger/15 border border-danger/40 text-danger text-[10px] font-mono shadow-lg backdrop-blur-md max-w-full truncate">
+              {t.termSearchInvalidRegex}: {searchError}
+            </div>
           )}
-          <button
-            type="button"
-            onClick={() => runBufferSearch(searchQuery, "prev")}
-            className="p-1 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            <ArrowUp className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            onClick={() => runBufferSearch(searchQuery, "next")}
-            className="p-1 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            <ArrowDown className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSearchOpen(false);
-              termRef.current?.clearSelection();
-              termRef.current?.focus();
-            }}
-            className="p-1 rounded-md hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer"
-          >
-            <X className="w-3 h-3" />
-          </button>
         </div>
       )}
 

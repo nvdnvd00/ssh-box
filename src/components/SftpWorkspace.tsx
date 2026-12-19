@@ -1,14 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
   Edit3,
   Eye,
   EyeOff,
   File,
+  FileArchive,
+  FileCode,
+  FileImage,
   FilePlus,
   FileText,
   Folder,
@@ -18,6 +25,7 @@ import {
   Laptop,
   Link2,
   Lock,
+  Pencil,
   RefreshCw,
   Search,
   Server,
@@ -36,6 +44,7 @@ import {
 import { AppLanguage } from "../themes";
 import { getI18n } from "../i18n";
 import { SelectField } from "./SelectField";
+import { SftpCodeEditorModal } from "./SftpCodeEditorModal";
 
 interface SftpWorkspaceProps {
   hosts: HostEntry[];
@@ -45,6 +54,99 @@ interface SftpWorkspaceProps {
 }
 
 type Side = "local" | "remote";
+type SortField = "name" | "size" | "modified";
+interface PaneSort {
+  field: SortField;
+  dir: "asc" | "desc";
+}
+
+function buildPathBreadcrumbs(cwd: string): { label: string; path: string }[] {
+  const clean = (cwd || "/").replace(/\\/g, "/");
+  if (clean === "/" || clean === "~") {
+    return [{ label: clean, path: clean }];
+  }
+  const parts = clean.split("/").filter(Boolean);
+  const crumbs: { label: string; path: string }[] = [
+    { label: "/", path: "/" },
+  ];
+  let acc = "";
+  for (const part of parts) {
+    acc += `/${part}`;
+    crumbs.push({ label: part, path: acc });
+  }
+  return crumbs;
+}
+
+function sortSftpEntries(entries: SftpEntry[], sort: PaneSort): SftpEntry[] {
+  const mult = sort.dir === "asc" ? 1 : -1;
+  return [...entries].sort((a, b) => {
+    // Directories always come before files
+    const aIsDir = a.kind === "dir" ? 0 : 1;
+    const bIsDir = b.kind === "dir" ? 0 : 1;
+    if (aIsDir !== bIsDir) return aIsDir - bIsDir;
+    if (sort.field === "size") return (a.size - b.size) * mult;
+    if (sort.field === "modified") return (a.modified - b.modified) * mult;
+    return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) * mult;
+  });
+}
+
+function renderEntryIcon(entry: SftpEntry): React.ReactNode {
+  if (entry.kind === "dir") {
+    return <Folder className="w-4 h-4 text-amber-500 shrink-0" />;
+  }
+  if (entry.kind === "symlink") {
+    return <Link2 className="w-4 h-4 text-sky-500 shrink-0" />;
+  }
+  const lower = entry.name.toLowerCase();
+  if (
+    lower.endsWith(".zip") ||
+    lower.endsWith(".gz") ||
+    lower.endsWith(".tgz") ||
+    lower.endsWith(".tar") ||
+    lower.endsWith(".7z")
+  ) {
+    return <FileArchive className="w-4 h-4 text-rose-400 shrink-0" />;
+  }
+  if (
+    lower.endsWith(".png") ||
+    lower.endsWith(".jpg") ||
+    lower.endsWith(".jpeg") ||
+    lower.endsWith(".svg") ||
+    lower.endsWith(".webp")
+  ) {
+    return <FileImage className="w-4 h-4 text-pink-400 shrink-0" />;
+  }
+  if (lower.endsWith(".sh") || lower.endsWith(".bash") || lower.endsWith(".zsh")) {
+    return <FileCode className="w-4 h-4 text-emerald-500 shrink-0" />;
+  }
+  if (
+    lower.endsWith(".yml") ||
+    lower.endsWith(".yaml") ||
+    lower.endsWith(".json") ||
+    lower.endsWith(".toml")
+  ) {
+    return <FileCode className="w-4 h-4 text-amber-500 shrink-0" />;
+  }
+  if (
+    lower.endsWith(".conf") ||
+    lower.endsWith(".ini") ||
+    lower.endsWith(".env") ||
+    lower.startsWith(".env.")
+  ) {
+    return <FileCode className="w-4 h-4 text-violet-400 shrink-0" />;
+  }
+  if (
+    lower.endsWith(".ts") ||
+    lower.endsWith(".tsx") ||
+    lower.endsWith(".js") ||
+    lower.endsWith(".py") ||
+    lower.endsWith(".rs") ||
+    lower.endsWith(".go")
+  ) {
+    return <FileCode className="w-4 h-4 text-sky-500 shrink-0" />;
+  }
+  return <FileText className="w-4 h-4 text-muted-foreground shrink-0" />;
+}
 
 function formatFileSize(bytes: number, kind: SftpEntry["kind"]): string {
   if (kind === "dir") return "—";
@@ -125,9 +227,8 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
   const [localError, setLocalError] = useState<string | null>(null);
   const [localSearch, setLocalSearch] = useState<string>("");
   const [localShowHidden, setLocalShowHidden] = useState<boolean>(false);
-  const [localSelectedPath, setLocalSelectedPath] = useState<string | null>(
-    null,
-  );
+  const [localSelectedPaths, setLocalSelectedPaths] = useState<string[]>([]);
+  const localAnchorRef = useRef<string | null>(null);
 
   // Remote pane state
   const [remoteHostId, setRemoteHostId] = useState<string>(() => {
@@ -147,9 +248,24 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
   const [remoteError, setRemoteError] = useState<string | null>(null);
   const [remoteSearch, setRemoteSearch] = useState<string>("");
   const [remoteShowHidden, setRemoteShowHidden] = useState<boolean>(false);
-  const [remoteSelectedPath, setRemoteSelectedPath] = useState<string | null>(
+  const [remoteSelectedPaths, setRemoteSelectedPaths] = useState<string[]>([]);
+  const remoteAnchorRef = useRef<string | null>(null);
+  const remotePaneRef = useRef<HTMLDivElement | null>(null);
+  const dragPayloadRef = useRef<{ side: Side; entries: SftpEntry[] } | null>(
     null,
   );
+  const [dropTargetSide, setDropTargetSide] = useState<Side | null>(null);
+  const [osDragOverRemote, setOsDragOverRemote] = useState<boolean>(false);
+  const [queueLabel, setQueueLabel] = useState<string>("");
+  const [editingPathSide, setEditingPathSide] = useState<Side | null>(null);
+  const [localSort, setLocalSort] = useState<PaneSort>({
+    field: "name",
+    dir: "asc",
+  });
+  const [remoteSort, setRemoteSort] = useState<PaneSort>({
+    field: "name",
+    dir: "asc",
+  });
 
   // Status banner for transfers / actions
   const [transferBusy, setTransferBusy] = useState<boolean>(false);
@@ -180,7 +296,7 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
 
   const [deleteModal, setDeleteModal] = useState<{
     side: Side;
-    entry: SftpEntry;
+    entries: SftpEntry[];
   } | null>(null);
 
   const [editorModal, setEditorModal] = useState<{
@@ -232,7 +348,8 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
       setLocalCwd(res.cwd);
       setLocalPathInput(res.cwd);
       setLocalEntries(res.entries);
-      setLocalSelectedPath(null);
+      setLocalSelectedPaths([]);
+      localAnchorRef.current = null;
     } catch (err) {
       setLocalError(String(err));
     } finally {
@@ -255,7 +372,8 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
         setRemoteCwd(res.cwd);
         setRemotePathInput(res.cwd);
         setRemoteEntries(res.entries);
-        setRemoteSelectedPath(null);
+        setRemoteSelectedPaths([]);
+        remoteAnchorRef.current = null;
       } catch (err) {
         if (reqId !== remoteReqIdRef.current) return;
         setRemoteError(String(err));
@@ -277,7 +395,8 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
       setRemoteEntries([]);
       setRemoteCwd("");
       setRemotePathInput("");
-      setRemoteSelectedPath(null);
+      setRemoteSelectedPaths([]);
+      remoteAnchorRef.current = null;
       return;
     }
     const hostObj = hostsRef.current.find((h) => h.id === remoteHostId);
@@ -285,37 +404,45 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
     setRemoteEntries([]);
     setRemoteCwd("");
     setRemotePathInput(startPath);
-    setRemoteSelectedPath(null);
+    setRemoteSelectedPaths([]);
+    remoteAnchorRef.current = null;
     loadRemoteDir(remoteHostId, startPath);
   }, [remoteHostId, loadRemoteDir]);
 
-  const selectedLocalEntry = useMemo(
-    () => localEntries.find((e) => e.path === localSelectedPath) ?? null,
-    [localEntries, localSelectedPath],
+  const selectedLocalEntries = useMemo(
+    () => localEntries.filter((e) => localSelectedPaths.includes(e.path)),
+    [localEntries, localSelectedPaths],
   );
 
-  const selectedRemoteEntry = useMemo(
-    () => remoteEntries.find((e) => e.path === remoteSelectedPath) ?? null,
-    [remoteEntries, remoteSelectedPath],
+  const selectedRemoteEntries = useMemo(
+    () => remoteEntries.filter((e) => remoteSelectedPaths.includes(e.path)),
+    [remoteEntries, remoteSelectedPaths],
   );
+
+  const selectedLocalEntry =
+    selectedLocalEntries.length === 1 ? selectedLocalEntries[0] : null;
+  const selectedRemoteEntry =
+    selectedRemoteEntries.length === 1 ? selectedRemoteEntries[0] : null;
 
   const filteredLocalEntries = useMemo(() => {
     const q = localSearch.trim().toLowerCase();
-    return localEntries.filter((e) => {
+    const filtered = localEntries.filter((e) => {
       if (!localShowHidden && e.name.startsWith(".")) return false;
       if (!q) return true;
       return e.name.toLowerCase().includes(q);
     });
-  }, [localEntries, localSearch, localShowHidden]);
+    return sortSftpEntries(filtered, localSort);
+  }, [localEntries, localSearch, localShowHidden, localSort]);
 
   const filteredRemoteEntries = useMemo(() => {
     const q = remoteSearch.trim().toLowerCase();
-    return remoteEntries.filter((e) => {
+    const filtered = remoteEntries.filter((e) => {
       if (!remoteShowHidden && e.name.startsWith(".")) return false;
       if (!q) return true;
       return e.name.toLowerCase().includes(q);
     });
-  }, [remoteEntries, remoteSearch, remoteShowHidden]);
+    return sortSftpEntries(filtered, remoteSort);
+  }, [remoteEntries, remoteSearch, remoteShowHidden, remoteSort]);
 
   const refreshSide = useCallback(
     async (side: Side) => {
@@ -328,8 +455,11 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
     [localCwd, remoteCwd, remoteHostId, loadLocalDir, loadRemoteDir],
   );
 
-  const handleTransfer = useCallback(
-    async (direction: "upload" | "download", entryOverride?: SftpEntry) => {
+  const handleTransferPaths = useCallback(
+    async (
+      direction: "upload" | "download",
+      items: { path: string; name: string }[],
+    ) => {
       if (!remoteHostId) {
         setStatusMessage({
           type: "error",
@@ -337,13 +467,7 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
         });
         return;
       }
-
-      const entry =
-        direction === "upload"
-          ? (entryOverride ?? selectedLocalEntry)
-          : (entryOverride ?? selectedRemoteEntry);
-
-      if (!entry) return;
+      if (items.length === 0) return;
 
       const sourceHostId = direction === "upload" ? "local" : remoteHostId;
       const targetHostId = direction === "upload" ? remoteHostId : "local";
@@ -352,45 +476,62 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
       setTransferBusy(true);
       setStatusMessage(null);
       setTransferProgress(null);
+
+      let completedCount = 0;
+      const failedNames: string[] = [];
       try {
-        const progressChannel = new Channel<SftpTransferProgress>();
-        progressChannel.onmessage = (ev) => {
-          setTransferProgress(ev);
-        };
-        const res = await invoke<SftpTransferResult>("sftp_transfer", {
-          sourceHostId,
-          sourcePath: entry.path,
-          targetHostId,
-          targetDir,
-          preferFastSync: fastSyncEnabled,
-          onProgress: progressChannel,
-        });
-        setLastTransferResult(res);
-        setStatusMessage({
-          type: "success",
-          text:
-            direction === "upload"
-              ? `${t.sftpTransferCompleted}: "${entry.name}" → ${targetDir}`
-              : `${t.sftpTransferCompleted}: "${entry.name}" → ${targetDir}`,
-        });
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          setQueueLabel(
+            items.length > 1 ? `[${i + 1}/${items.length}] ` : "",
+          );
+          try {
+            const progressChannel = new Channel<SftpTransferProgress>();
+            progressChannel.onmessage = (ev) => {
+              setTransferProgress(ev);
+            };
+            const res = await invoke<SftpTransferResult>("sftp_transfer", {
+              sourceHostId,
+              sourcePath: item.path,
+              targetHostId,
+              targetDir,
+              preferFastSync: fastSyncEnabled,
+              onProgress: progressChannel,
+            });
+            setLastTransferResult(res);
+            completedCount += 1;
+          } catch (err) {
+            failedNames.push(`${item.name} (${String(err)})`);
+          }
+        }
+
+        if (failedNames.length === 0) {
+          setStatusMessage({
+            type: "success",
+            text:
+              items.length === 1
+                ? `${t.sftpTransferCompleted}: "${items[0].name}" → ${targetDir}`
+                : `${t.sftpTransferCompleted}: ${completedCount}/${items.length} → ${targetDir}`,
+          });
+        } else {
+          setStatusMessage({
+            type: "error",
+            text: `${completedCount}/${items.length} ok · Failed: ${failedNames.join("; ")}`,
+          });
+        }
+
         if (direction === "upload") {
           await loadRemoteDir(remoteHostId, remoteCwd || "~");
         } else {
           await loadLocalDir(localCwd || "~");
         }
-      } catch (err) {
-        setStatusMessage({
-          type: "error",
-          text: String(err),
-        });
       } finally {
+        setQueueLabel("");
         setTransferBusy(false);
       }
     },
     [
       remoteHostId,
-      selectedLocalEntry,
-      selectedRemoteEntry,
       remoteCwd,
       localCwd,
       fastSyncEnabled,
@@ -399,6 +540,97 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
       loadLocalDir,
     ],
   );
+
+  const handleTransfer = useCallback(
+    async (
+      direction: "upload" | "download",
+      entriesOverride?: SftpEntry | SftpEntry[],
+    ) => {
+      const list = entriesOverride
+        ? Array.isArray(entriesOverride)
+          ? entriesOverride
+          : [entriesOverride]
+        : direction === "upload"
+          ? selectedLocalEntries
+          : selectedRemoteEntries;
+      await handleTransferPaths(
+        direction,
+        list.map((e) => ({ path: e.path, name: e.name })),
+      );
+    },
+    [handleTransferPaths, selectedLocalEntries, selectedRemoteEntries],
+  );
+
+  // Native OS Drag-and-Drop (Finder / Explorer -> Remote pane)
+  const remoteHostIdRef = useRef(remoteHostId);
+  remoteHostIdRef.current = remoteHostId;
+  const remoteCwdRef = useRef(remoteCwd);
+  remoteCwdRef.current = remoteCwd;
+  const transferBusyRef = useRef(transferBusy);
+  transferBusyRef.current = transferBusy;
+  const handleTransferPathsRef = useRef(handleTransferPaths);
+  handleTransferPathsRef.current = handleTransferPaths;
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    const isInsideRemotePane = (pos: { x: number; y: number }): boolean => {
+      const el = remotePaneRef.current;
+      if (!el) return false;
+      const dpr = window.devicePixelRatio || 1;
+      const x = pos.x / dpr;
+      const y = pos.y / dpr;
+      const rect = el.getBoundingClientRect();
+      return (
+        x >= rect.left &&
+        x <= rect.right &&
+        y >= rect.top &&
+        y <= rect.bottom
+      );
+    };
+    try {
+      getCurrentWebview()
+        .onDragDropEvent((event) => {
+          const payload = event.payload;
+          if (payload.type === "enter" || payload.type === "over") {
+            const inside =
+              Boolean(remoteHostIdRef.current) &&
+              isInsideRemotePane(payload.position);
+            setOsDragOverRemote(inside);
+          } else if (payload.type === "leave") {
+            setOsDragOverRemote(false);
+          } else if (payload.type === "drop") {
+            setOsDragOverRemote(false);
+            if (
+              !remoteHostIdRef.current ||
+              !remoteCwdRef.current ||
+              transferBusyRef.current
+            ) {
+              return;
+            }
+            if (!isInsideRemotePane(payload.position)) return;
+            const paths = payload.paths ?? [];
+            if (paths.length === 0) return;
+            const items = paths.map((p) => ({
+              path: p,
+              name: p.split(/[\\/]/).pop() || p,
+            }));
+            void handleTransferPathsRef.current("upload", items);
+          }
+        })
+        .then((fn) => {
+          if (cancelled) fn();
+          else unlisten = fn;
+        })
+        .catch(() => undefined);
+    } catch {
+      // ignore outside Tauri webview
+    }
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
 
   const handleOpenTextEditor = useCallback(
     async (side: Side, entry: SftpEntry) => {
@@ -444,37 +676,63 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
     [localCwd, remoteCwd],
   );
 
-  const handleSaveEditor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editorModal) return;
+  const handleSaveEditor = async ({
+    fileName,
+    content,
+    closeAfter,
+  }: {
+    fileName: string;
+    content: string;
+    closeAfter: boolean;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    if (!editorModal) return { ok: false };
     const hostId = editorModal.side === "local" ? "local" : remoteHostId;
-    if (!hostId) return;
+    if (!hostId) return { ok: false, error: "No host selected" };
 
     const baseDir = editorModal.side === "local" ? localCwd : remoteCwd;
+    const trimmedName = fileName.trim() || "untitled.txt";
     const finalPath = editorModal.isNew
-      ? joinPath(baseDir, editorModal.fileName.trim() || "untitled.txt")
+      ? joinPath(baseDir, trimmedName)
       : editorModal.path;
 
-    setEditorModal({ ...editorModal, saving: true });
+    setEditorModal((prev) => (prev ? { ...prev, saving: true } : null));
     try {
       await invoke("sftp_write_text", {
         hostId,
         path: finalPath,
-        content: editorModal.content,
+        content,
       });
       const side = editorModal.side;
-      setEditorModal(null);
+      if (closeAfter) {
+        setEditorModal(null);
+      } else {
+        setEditorModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                path: finalPath,
+                fileName: trimmedName,
+                isNew: false,
+                content,
+                saving: false,
+              }
+            : null,
+        );
+      }
       setStatusMessage({
         type: "success",
         text: `Saved ${finalPath}`,
       });
       await refreshSide(side);
+      return { ok: true };
     } catch (err) {
-      setEditorModal({ ...editorModal, saving: false });
+      const msg = String(err);
+      setEditorModal((prev) => (prev ? { ...prev, saving: false } : null));
       setStatusMessage({
         type: "error",
-        text: String(err),
+        text: msg,
       });
+      return { ok: false, error: msg };
     }
   };
 
@@ -534,17 +792,24 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
   const handleConfirmDelete = async () => {
     if (!deleteModal) return;
     const hostId = deleteModal.side === "local" ? "local" : remoteHostId;
-    try {
-      await invoke("sftp_delete", {
-        hostId,
-        path: deleteModal.entry.path,
-      });
-      const side = deleteModal.side;
-      setDeleteModal(null);
-      await refreshSide(side);
-    } catch (err) {
-      setStatusMessage({ type: "error", text: String(err) });
+    const side = deleteModal.side;
+    const items = deleteModal.entries;
+    const failed: string[] = [];
+    for (const entry of items) {
+      try {
+        await invoke("sftp_delete", {
+          hostId,
+          path: entry.path,
+        });
+      } catch (err) {
+        failed.push(`${entry.name}: ${String(err)}`);
+      }
     }
+    setDeleteModal(null);
+    if (failed.length > 0) {
+      setStatusMessage({ type: "error", text: failed.join("; ") });
+    }
+    await refreshSide(side);
   };
 
   const renderPane = (side: Side) => {
@@ -559,11 +824,74 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
     const setSearch = isLocal ? setLocalSearch : setRemoteSearch;
     const showHidden = isLocal ? localShowHidden : remoteShowHidden;
     const setShowHidden = isLocal ? setLocalShowHidden : setRemoteShowHidden;
-    const selectedPath = isLocal ? localSelectedPath : remoteSelectedPath;
-    const setSelectedPath = isLocal
-      ? setLocalSelectedPath
-      : setRemoteSelectedPath;
+    const selectedPaths = isLocal ? localSelectedPaths : remoteSelectedPaths;
+    const setSelectedPaths = isLocal
+      ? setLocalSelectedPaths
+      : setRemoteSelectedPaths;
+    const anchorRef = isLocal ? localAnchorRef : remoteAnchorRef;
+    const selectedEntries = isLocal
+      ? selectedLocalEntries
+      : selectedRemoteEntries;
     const selectedEntry = isLocal ? selectedLocalEntry : selectedRemoteEntry;
+    const allVisibleSelected =
+      entries.length > 0 &&
+      entries.every((e) => selectedPaths.includes(e.path));
+    const someVisibleSelected =
+      entries.some((e) => selectedPaths.includes(e.path)) &&
+      !allVisibleSelected;
+    const sort = isLocal ? localSort : remoteSort;
+    const setSort = isLocal ? setLocalSort : setRemoteSort;
+    const toggleSort = (field: SortField) => {
+      setSort((prev) =>
+        prev.field === field
+          ? { field, dir: prev.dir === "asc" ? "desc" : "asc" }
+          : { field, dir: "asc" },
+      );
+    };
+    const renderSortIcon = (field: SortField) => {
+      if (sort.field !== field) return null;
+      return sort.dir === "asc" ? (
+        <ChevronUp className="w-3 h-3 inline ml-0.5 text-primary" />
+      ) : (
+        <ChevronDown className="w-3 h-3 inline ml-0.5 text-primary" />
+      );
+    };
+    const isEditingPath = editingPathSide === side;
+    const breadcrumbs = buildPathBreadcrumbs(cwd || "/");
+    const isDropHighlighted =
+      dropTargetSide === side || (!isLocal && osDragOverRemote);
+
+    const handleRowSelect = (
+      entry: SftpEntry,
+      e: React.MouseEvent,
+      forceToggle = false,
+    ) => {
+      const modToggle = forceToggle || e.metaKey || e.ctrlKey;
+      if (e.shiftKey && anchorRef.current) {
+        const anchorIdx = entries.findIndex(
+          (x) => x.path === anchorRef.current,
+        );
+        const curIdx = entries.findIndex((x) => x.path === entry.path);
+        if (anchorIdx !== -1 && curIdx !== -1) {
+          const [lo, hi] =
+            anchorIdx <= curIdx ? [anchorIdx, curIdx] : [curIdx, anchorIdx];
+          const rangePaths = entries.slice(lo, hi + 1).map((x) => x.path);
+          setSelectedPaths(rangePaths);
+          return;
+        }
+      }
+      if (modToggle) {
+        setSelectedPaths((prev) =>
+          prev.includes(entry.path)
+            ? prev.filter((p) => p !== entry.path)
+            : [...prev, entry.path],
+        );
+        anchorRef.current = entry.path;
+        return;
+      }
+      setSelectedPaths([entry.path]);
+      anchorRef.current = entry.path;
+    };
 
     const navigateTo = (target: string) => {
       if (isLocal) {
@@ -576,7 +904,58 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
     const disabledPane = !isLocal && !remoteHostId;
 
     return (
-      <div className="flex flex-col min-w-0 min-h-0 flex-1 rounded-2xl border border-border/80 bg-card/65 overflow-hidden shadow-xs">
+      <div
+        ref={!isLocal ? remotePaneRef : undefined}
+        onDragOver={(e) => {
+          const payload = dragPayloadRef.current;
+          if (!payload || payload.side === side || disabledPane || transferBusy) {
+            return;
+          }
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          if (dropTargetSide !== side) setDropTargetSide(side);
+        }}
+        onDragLeave={(e) => {
+          if (
+            dropTargetSide === side &&
+            !e.currentTarget.contains(e.relatedTarget as Node | null)
+          ) {
+            setDropTargetSide(null);
+          }
+        }}
+        onDrop={(e) => {
+          const payload = dragPayloadRef.current;
+          setDropTargetSide(null);
+          if (!payload || payload.side === side || disabledPane || transferBusy) {
+            return;
+          }
+          e.preventDefault();
+          dragPayloadRef.current = null;
+          void handleTransfer(
+            isLocal ? "download" : "upload",
+            payload.entries,
+          );
+        }}
+        className={`relative flex flex-col min-w-0 min-h-0 flex-1 rounded-2xl border bg-card/65 overflow-hidden shadow-xs transition-colors ${
+          isDropHighlighted
+            ? "border-primary ring-2 ring-primary/40"
+            : "border-border/80"
+        }`}
+      >
+        {isDropHighlighted && (
+          <div className="pointer-events-none absolute inset-0 z-30 bg-primary/10 backdrop-blur-[1px] flex items-center justify-center p-4">
+            <div className="px-5 py-3 rounded-2xl border-2 border-dashed border-primary bg-card/95 shadow-xl text-sm font-semibold text-primary flex items-center gap-2">
+              {isLocal ? (
+                <ArrowLeft className="w-4 h-4" />
+              ) : (
+                <ArrowRight className="w-4 h-4" />
+              )}
+              <span>
+                {isLocal ? t.sftpDropToDownload : t.sftpDropToUpload}
+              </span>
+            </div>
+          </div>
+        )}
         {/* Pane Header */}
         <div className="h-12 px-3.5 border-b border-border/70 bg-header/60 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -616,30 +995,44 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
             {isLocal ? (
               <button
                 type="button"
-                disabled={!selectedEntry || !remoteHostId || transferBusy}
+                disabled={
+                  selectedEntries.length === 0 || !remoteHostId || transferBusy
+                }
                 onClick={() => handleTransfer("upload")}
-                title="Upload selected item to Remote directory"
+                title="Upload selected item(s) to Remote directory"
                 className="h-8 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 hover:opacity-95 cursor-pointer transition-all"
               >
-                <span>Upload</span>
+                <span>
+                  Upload
+                  {selectedEntries.length > 1
+                    ? ` (${selectedEntries.length})`
+                    : ""}
+                </span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             ) : (
               <button
                 type="button"
-                disabled={!selectedEntry || !remoteHostId || transferBusy}
+                disabled={
+                  selectedEntries.length === 0 || !remoteHostId || transferBusy
+                }
                 onClick={() => handleTransfer("download")}
-                title="Download selected item to Local directory"
+                title="Download selected item(s) to Local directory"
                 className="h-8 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 hover:opacity-95 cursor-pointer transition-all"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Download</span>
+                <span>
+                  Download
+                  {selectedEntries.length > 1
+                    ? ` (${selectedEntries.length})`
+                    : ""}
+                </span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Navigation & Path Bar */}
+        {/* Navigation & Interactive Breadcrumb Path Bar */}
         <div className="px-3 py-2 border-b border-border/60 bg-background/40 flex items-center gap-1.5 shrink-0">
           <button
             type="button"
@@ -660,22 +1053,69 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
             <Home className="w-3.5 h-3.5" />
           </button>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              navigateTo(pathInput.trim() || "/");
-            }}
-            className="flex-1 min-w-0"
-          >
-            <input
-              type="text"
-              disabled={disabledPane}
-              value={pathInput}
-              onChange={(e) => setPathInput(e.target.value)}
-              placeholder="/path/to/directory"
-              className="w-full h-7 px-2.5 rounded-lg bg-secondary/70 border border-border/70 text-xs font-mono text-foreground focus:outline-none focus:border-primary"
-            />
-          </form>
+          {isEditingPath || disabledPane ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setEditingPathSide(null);
+                navigateTo(pathInput.trim() || "/");
+              }}
+              className="flex-1 min-w-0"
+            >
+              <input
+                type="text"
+                autoFocus={isEditingPath}
+                disabled={disabledPane}
+                value={pathInput}
+                onChange={(e) => setPathInput(e.target.value)}
+                onBlur={() => setEditingPathSide(null)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setPathInput(cwd);
+                    setEditingPathSide(null);
+                  }
+                }}
+                placeholder="/path/to/directory"
+                className="w-full h-7 px-2.5 rounded-lg bg-secondary/70 border border-primary text-xs font-mono text-foreground focus:outline-none"
+              />
+            </form>
+          ) : (
+            <div
+              onClick={() => {
+                setPathInput(cwd || "/");
+                setEditingPathSide(side);
+              }}
+              className="flex-1 min-w-0 h-7 px-1.5 rounded-lg bg-secondary/70 border border-border/70 hover:border-muted-foreground/45 flex items-center gap-0.5 overflow-x-auto cursor-text transition-colors"
+            >
+              {breadcrumbs.map((crumb, idx) => {
+                const isLast = idx === breadcrumbs.length - 1;
+                return (
+                  <React.Fragment key={crumb.path}>
+                    {idx > 0 && (
+                      <ChevronRight className="w-3 h-3 text-muted-foreground/60 shrink-0" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigateTo(crumb.path);
+                      }}
+                      className={`px-1.5 py-0.5 rounded text-xs font-mono truncate max-w-[140px] cursor-pointer transition-colors ${
+                        isLast
+                          ? "text-foreground font-semibold hover:bg-accent"
+                          : "text-muted-foreground hover:text-foreground hover:bg-accent"
+                      }`}
+                    >
+                      {crumb.label}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+              <span className="ml-auto pl-1 pr-0.5 text-muted-foreground/50 hover:text-foreground shrink-0">
+                <Pencil className="w-2.5 h-2.5" />
+              </span>
+            </div>
+          )}
 
           <button
             type="button"
@@ -802,12 +1242,12 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
 
             <button
               type="button"
-              disabled={!selectedEntry}
+              disabled={selectedEntries.length === 0}
               onClick={() =>
-                selectedEntry &&
+                selectedEntries.length > 0 &&
                 setDeleteModal({
                   side,
-                  entry: selectedEntry,
+                  entries: selectedEntries,
                 })
               }
               title="Delete"
@@ -841,7 +1281,23 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
           aria-label={
             isLocal ? "Local directory files" : "Remote directory files"
           }
-          className="flex-1 overflow-auto min-h-0 @container"
+          onKeyDown={(e) => {
+            if (disabledPane) return;
+            const target = e.target as HTMLElement;
+            if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") {
+              return;
+            }
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+              e.preventDefault();
+              setSelectedPaths(entries.map((x) => x.path));
+            } else if (e.key === "Escape") {
+              setSelectedPaths([]);
+            } else if (e.key === "Backspace" && cwd && cwd !== "/") {
+              e.preventDefault();
+              navigateTo(parentPosixPath(cwd));
+            }
+          }}
+          className="flex-1 overflow-auto min-h-0 @container focus:outline-none"
         >
           {disabledPane ? (
             <div className="h-full flex flex-col items-center justify-center p-6 text-center text-muted-foreground text-xs gap-2">
@@ -858,15 +1314,38 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
                 <tr>
                   <th
                     scope="col"
-                    className="py-2 pl-3.5 pr-2 font-semibold border-b border-border/70"
+                    className="py-2 pl-3 pr-1 border-b border-border/70 w-8"
                   >
-                    Name
+                    <input
+                      type="checkbox"
+                      ref={(el) => {
+                        if (el) el.indeterminate = someVisibleSelected;
+                      }}
+                      aria-label="Select all visible items"
+                      checked={allVisibleSelected}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedPaths(entries.map((x) => x.path));
+                        } else {
+                          setSelectedPaths([]);
+                        }
+                      }}
+                      className="rounded border-border cursor-pointer align-middle"
+                    />
                   </th>
                   <th
                     scope="col"
-                    className="py-2 px-2 font-semibold border-b border-border/70 text-right w-24"
+                    onClick={() => toggleSort("name")}
+                    className="py-2 pl-2 pr-2 font-semibold border-b border-border/70 cursor-pointer select-none hover:text-foreground transition-colors"
                   >
-                    Size
+                    Name{renderSortIcon("name")}
+                  </th>
+                  <th
+                    scope="col"
+                    onClick={() => toggleSort("size")}
+                    className="py-2 px-2 font-semibold border-b border-border/70 text-right w-24 cursor-pointer select-none hover:text-foreground transition-colors"
+                  >
+                    Size{renderSortIcon("size")}
                   </th>
                   <th
                     scope="col"
@@ -876,9 +1355,10 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
                   </th>
                   <th
                     scope="col"
-                    className="py-2 pl-2 pr-3.5 font-semibold border-b border-border/70 text-right w-32 hidden @lg:table-cell"
+                    onClick={() => toggleSort("modified")}
+                    className="py-2 pl-2 pr-3.5 font-semibold border-b border-border/70 text-right w-32 hidden @lg:table-cell cursor-pointer select-none hover:text-foreground transition-colors"
                   >
-                    Modified
+                    Modified{renderSortIcon("modified")}
                   </th>
                 </tr>
               </thead>
@@ -888,12 +1368,13 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
                     onDoubleClick={() => navigateTo(parentPosixPath(cwd))}
                     className="hover:bg-accent/50 cursor-pointer text-muted-foreground transition-colors"
                   >
+                    <td className="py-2 pl-3 pr-1" />
                     <th
                       scope="row"
-                      className="py-2 pl-3.5 pr-2 font-medium sticky left-0 bg-card/90 backdrop-blur-xs"
+                      className="py-2 pl-2 pr-2 font-medium"
                     >
                       <div className="flex items-center gap-2">
-                        <FolderOpen className="w-4 h-4 text-amber-400/80 shrink-0" />
+                        <FolderOpen className="w-4 h-4 text-amber-500/85 shrink-0" />
                         <span className="font-mono">..</span>
                       </div>
                     </th>
@@ -910,7 +1391,7 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
                 {entries.length === 0 && !loading ? (
                   <tr>
                     <td
-                      colSpan={4}
+                      colSpan={5}
                       className="py-10 text-center text-muted-foreground text-xs italic"
                     >
                       Directory is empty
@@ -918,11 +1399,31 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
                   </tr>
                 ) : (
                   entries.map((entry) => {
-                    const isSelected = selectedPath === entry.path;
+                    const isSelected = selectedPaths.includes(entry.path);
                     return (
                       <tr
                         key={entry.path}
-                        onClick={() => setSelectedPath(entry.path)}
+                        draggable={!transferBusy}
+                        onDragStart={(e) => {
+                          const dragEntries =
+                            isSelected && selectedEntries.length > 0
+                              ? selectedEntries
+                              : [entry];
+                          dragPayloadRef.current = {
+                            side,
+                            entries: dragEntries,
+                          };
+                          e.dataTransfer.effectAllowed = "copy";
+                          e.dataTransfer.setData(
+                            "text/plain",
+                            dragEntries.map((x) => x.name).join(", "),
+                          );
+                        }}
+                        onDragEnd={() => {
+                          dragPayloadRef.current = null;
+                          setDropTargetSide(null);
+                        }}
+                        onClick={(e) => handleRowSelect(entry, e)}
                         onDoubleClick={() => {
                           if (entry.kind === "dir") {
                             navigateTo(entry.path);
@@ -932,25 +1433,36 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
                         }}
                         className={`group cursor-pointer transition-colors ${
                           isSelected
-                            ? "bg-primary/15 text-foreground"
+                            ? "bg-primary/12 text-foreground shadow-[inset_2px_0_0_var(--primary)]"
                             : "hover:bg-accent/55 text-foreground/90"
                         }`}
                       >
+                        <td
+                          className="py-2 pl-3 pr-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${entry.name}`}
+                            checked={isSelected}
+                            onChange={() => {
+                              setSelectedPaths((prev) =>
+                                prev.includes(entry.path)
+                                  ? prev.filter((p) => p !== entry.path)
+                                  : [...prev, entry.path],
+                              );
+                              anchorRef.current = entry.path;
+                            }}
+                            className="rounded border-border cursor-pointer align-middle"
+                          />
+                        </td>
                         <th
                           scope="row"
-                          className={`py-2 pl-3.5 pr-2 font-medium sticky left-0 max-w-[260px] truncate ${
-                            isSelected ? "bg-card" : "bg-card/90"
-                          }`}
+                          className="py-2 pl-2 pr-2 font-medium max-w-[260px] truncate"
                         >
                           <div className="flex items-center justify-between gap-2 min-w-0">
                             <div className="flex items-center gap-2 min-w-0">
-                              {entry.kind === "dir" ? (
-                                <Folder className="w-4 h-4 text-amber-400 shrink-0" />
-                              ) : entry.kind === "symlink" ? (
-                                <Link2 className="w-4 h-4 text-sky-400 shrink-0" />
-                              ) : (
-                                <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
-                              )}
+                              {renderEntryIcon(entry)}
                               <span className="truncate" title={entry.name}>
                                 {entry.name}
                               </span>
@@ -1008,12 +1520,28 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
         </div>
 
         {/* Pane Footer Status */}
-        <div className="h-8 px-3.5 border-t border-border/60 bg-header/40 flex items-center justify-between text-[11px] text-muted-foreground shrink-0">
-          <span>
-            {entries.length} item{entries.length === 1 ? "" : "s"}
-          </span>
+        <div className="h-8 px-3.5 border-t border-border/60 bg-header/40 flex items-center justify-between gap-2 text-[11px] text-muted-foreground shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span>
+              {entries.length} item{entries.length === 1 ? "" : "s"}
+            </span>
+            {selectedEntries.length > 0 && (
+              <>
+                <span className="text-primary font-medium">
+                  · {t.sftpSelectedCount(selectedEntries.length)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPaths([])}
+                  className="px-1.5 py-0.5 rounded bg-secondary hover:bg-accent text-[10px] font-medium text-foreground cursor-pointer transition-colors"
+                >
+                  {t.sftpClearSelection}
+                </button>
+              </>
+            )}
+          </div>
           {selectedEntry && (
-            <span className="font-mono truncate max-w-[65%]">
+            <span className="font-mono truncate max-w-[55%]">
               {selectedEntry.name} ({selectedEntry.permissions})
             </span>
           )}
@@ -1099,7 +1627,7 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
               )}
               <span className="truncate font-medium">
                 {transferBusy
-                  ? `${t.sftpTransferProgress} ${transferProgress?.fileName ?? ""}`
+                  ? `${t.sftpTransferProgress} ${queueLabel}${transferProgress?.fileName ?? ""}`
                   : statusMessage?.text}
               </span>
               {transferProgress && (
@@ -1361,7 +1889,9 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
           <div className="ui-modal-content w-full max-w-md rounded-2xl bg-popover border border-border shadow-2xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
               <h3 className="text-sm font-semibold text-rose-400">
-                Delete {deleteModal.entry.kind === "dir" ? "Directory" : "File"}
+                {deleteModal.entries.length === 1
+                  ? `Delete ${deleteModal.entries[0].kind === "dir" ? "Directory" : "File"}`
+                  : `Delete ${deleteModal.entries.length} Items`}
               </h3>
               <button
                 type="button"
@@ -1372,13 +1902,32 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
               </button>
             </div>
             <div className="p-5 space-y-4 text-xs">
-              <p className="text-muted-foreground leading-relaxed">
-                Are you sure you want to permanently delete{" "}
-                <strong className="text-foreground font-mono">
-                  {deleteModal.entry.path}
-                </strong>
-                ?
-              </p>
+              {deleteModal.entries.length === 1 ? (
+                <p className="text-muted-foreground leading-relaxed">
+                  Are you sure you want to permanently delete{" "}
+                  <strong className="text-foreground font-mono">
+                    {deleteModal.entries[0].path}
+                  </strong>
+                  ?
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-muted-foreground">
+                    Are you sure you want to permanently delete{" "}
+                    <strong className="text-foreground">
+                      {deleteModal.entries.length} items
+                    </strong>
+                    ?
+                  </p>
+                  <div className="max-h-36 overflow-y-auto p-2.5 rounded-xl bg-secondary/50 border border-border/60 font-mono text-[11px] space-y-0.5">
+                    {deleteModal.entries.map((entry) => (
+                      <div key={entry.path} className="truncate">
+                        {entry.path}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -1400,76 +1949,19 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
         </div>
       )}
 
-      {/* 5. Text Editor Modal */}
+      {/* 5. Syntax-Highlighted Code Editor Modal */}
       {editorModal && (
-        <div className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-          <div className="ui-modal-content w-full max-w-3xl rounded-2xl bg-popover border border-border shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="px-5 py-3.5 border-b border-border flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <FileText className="w-4 h-4 text-primary shrink-0" />
-                <h3 className="text-sm font-semibold truncate">
-                  {editorModal.isNew
-                    ? `New File (${editorModal.side === "local" ? "Local" : "Remote"})`
-                    : editorModal.path}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditorModal(null)}
-                className="p-1 rounded-lg hover:bg-secondary cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form
-              onSubmit={handleSaveEditor}
-              className="p-5 flex-1 flex flex-col gap-3.5 min-h-0 text-xs"
-            >
-              {editorModal.isNew && (
-                <div>
-                  <label className="ui-label">File Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={editorModal.fileName}
-                    onChange={(e) =>
-                      setEditorModal({
-                        ...editorModal,
-                        fileName: e.target.value,
-                      })
-                    }
-                    className="ui-input font-mono"
-                  />
-                </div>
-              )}
-              <textarea
-                value={editorModal.content}
-                onChange={(e) =>
-                  setEditorModal({ ...editorModal, content: e.target.value })
-                }
-                rows={18}
-                spellCheck={false}
-                className="ui-textarea font-mono text-xs leading-relaxed flex-1 min-h-[320px] resize-none"
-              />
-              <div className="flex justify-end gap-2 pt-2 border-t border-border shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setEditorModal(null)}
-                  className="h-9 px-4 rounded-xl bg-secondary hover:bg-accent cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={editorModal.saving}
-                  className="h-9 px-5 rounded-xl bg-primary text-primary-foreground font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  {editorModal.saving ? "Saving..." : "Save File"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <SftpCodeEditorModal
+          side={editorModal.side}
+          path={editorModal.path}
+          fileName={editorModal.fileName}
+          isNew={editorModal.isNew}
+          initialContent={editorModal.content}
+          saving={editorModal.saving}
+          language={language}
+          onSave={handleSaveEditor}
+          onClose={() => setEditorModal(null)}
+        />
       )}
     </div>
   );

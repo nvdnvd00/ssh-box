@@ -19,6 +19,7 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  ScrollText,
   Search,
   Server,
   Settings,
@@ -87,6 +88,7 @@ import { TelemetryDrawer } from "./components/TelemetryDrawer";
 import { ResourcesWorkspace } from "./components/ResourcesWorkspace";
 import { VpsConfigWorkspace } from "./components/VpsConfigWorkspace";
 import { DashboardWorkspace } from "./components/DashboardWorkspace";
+import { SessionLogsWorkspace } from "./components/SessionLogsWorkspace";
 import {
   getSettingsNavGroups,
   SettingsTabId,
@@ -155,6 +157,7 @@ export default function App() {
   );
   const [telemetryDrawerOpen, setTelemetryDrawerOpen] = useState(false);
   const [snippetsDrawerOpen, setSnippetsDrawerOpen] = useState(false);
+  const [sessionLogsModalOpen, setSessionLogsModalOpen] = useState(false);
   const [snippetDrawerSearch, setSnippetDrawerSearch] = useState("");
   const [broadcastMode, setBroadcastMode] = useState<"off" | "tab" | "all">(
     "off",
@@ -1349,6 +1352,11 @@ export default function App() {
       label: t.navVpsConfig,
       icon: <Shield className="w-4 h-4 text-emerald-400" />,
     },
+    {
+      id: "sessionLogs",
+      label: t.navSessionLogs,
+      icon: <ScrollText className="w-4 h-4 text-sky-400" />,
+    },
   ];
 
   const keychainItems: { id: TabResources; label: string }[] = [
@@ -1894,6 +1902,18 @@ export default function App() {
                   }
                   language={appSettings.language}
                   copyOnSelect={appSettings.copyOnSelect}
+                  allHosts={hosts}
+                  proxyProfiles={resources.proxyProfiles}
+                  autoReconnectEnabled={appSettings.autoReconnectEnabled}
+                  highlightRulesEnabled={appSettings.highlightRulesEnabled}
+                  highlightRules={appSettings.highlightRules}
+                  onToggleHighlights={() =>
+                    handleUpdateAppSettings((prev) => ({
+                      ...prev,
+                      highlightRulesEnabled: !prev.highlightRulesEnabled,
+                    }))
+                  }
+                  onOpenSessionLogs={() => setSessionLogsModalOpen(true)}
                   broadcastTargetPaneIds={broadcastTargetPaneIds}
                   onFocusPane={handleFocusPane}
                   onUpdateLeafStatus={handleUpdateLeafStatus}
@@ -2003,6 +2023,12 @@ export default function App() {
                       onOpenLocalTerminal={openLocalTab}
                       onOpenCommandTab={handleOpenCommandTab}
                       onRunSnippetInActivePane={handleRunSnippetInActivePane}
+                      onToggleHighlights={() =>
+                        handleUpdateAppSettings((prev) => ({
+                          ...prev,
+                          highlightRulesEnabled: !prev.highlightRulesEnabled,
+                        }))
+                      }
                     />
                   </div>
                 </>
@@ -2023,6 +2049,22 @@ export default function App() {
             />
           )}
         </main>
+
+        {/* Session Logs Quick Modal (accessible from Terminal pane header) */}
+        {sessionLogsModalOpen && (
+          <SessionLogsWorkspace
+            language={appSettings.language}
+            highlightRulesEnabled={appSettings.highlightRulesEnabled}
+            highlightRules={appSettings.highlightRules}
+            onToggleHighlights={() =>
+              handleUpdateAppSettings((prev) => ({
+                ...prev,
+                highlightRulesEnabled: !prev.highlightRulesEnabled,
+              }))
+            }
+            onClose={() => setSessionLogsModalOpen(false)}
+          />
+        )}
 
         {/* Quick Snippets Side Drawer inside Terminal View */}
         {workspaceView === "terminal" && snippetsDrawerOpen && (

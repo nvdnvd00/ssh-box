@@ -3,6 +3,7 @@ pub mod host_store;
 pub mod installer;
 pub mod local_pty;
 pub mod resources;
+pub mod session_logs;
 pub mod sftp;
 pub mod ssh_pool;
 pub mod telemetry;
@@ -24,10 +25,11 @@ use serde::{Deserialize, Serialize};
 use sftp::{SftpListResponse, SftpTransferProgress, SftpTransferResult};
 use ssh_pool::{KnownHostEntry, SshPool};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{Emitter, State};
 use telemetry::{DockerFullSnapshot, ServerMetrics};
 use tokio::sync::mpsc;
 use vps_config::{
@@ -39,6 +41,7 @@ pub struct AppState {
     pub ssh_pool: SshPool,
     pub telemetry_stops: Mutex<HashMap<String, mpsc::Sender<()>>>,
     pub docker_log_stops: Arc<Mutex<HashMap<String, mpsc::Sender<()>>>>,
+    pub sftp_cancellations: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
 }
 
 impl Default for AppState {
@@ -48,6 +51,7 @@ impl Default for AppState {
             ssh_pool: SshPool::default(),
             telemetry_stops: Mutex::new(HashMap::new()),
             docker_log_stops: Arc::new(Mutex::new(HashMap::new())),
+            sftp_cancellations: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -917,6 +921,7 @@ async fn list_local_shells() -> Vec<local_pty::LocalShellOption> {
 
 #[tauri::command]
 async fn connect_ssh_pane(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     pane_id: String,
     host: HostEntry,
@@ -936,6 +941,9 @@ async fn connect_ssh_pane(
             password,
             use_tmux.unwrap_or(false),
             move |chunk| on_data.send(chunk).is_ok(),
+            move |ev| {
+                let _ = app.emit("ssh-pane-disconnected", ev);
+            },
         )
         .await?;
     Ok(OpenSshPaneResponse { fingerprint })
@@ -1081,6 +1089,17 @@ async fn sftp_write_text(
     sftp::write_text_file(&state.ssh_pool, &host_id, &path, &content).await
 }
 
+struct CancelGuard {
+    registry: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    key: String,
+}
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        self.registry.lock().unwrap().remove(&self.key);
+    }
+}
+
 #[tauri::command]
 async fn sftp_transfer(
     state: State<'_, AppState>,
@@ -1089,21 +1108,47 @@ async fn sftp_transfer(
     target_host_id: String,
     target_dir: String,
     prefer_fast_sync: Option<bool>,
+    transfer_id: Option<String>,
     on_progress: Channel<SftpTransferProgress>,
 ) -> Result<SftpTransferResult, String> {
     let fast_sync = prefer_fast_sync.unwrap_or(true);
-    sftp::transfer_entry_with_progress(
+    let effective_id = transfer_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("tx:{}", uuid::Uuid::new_v4()));
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    state
+        .sftp_cancellations
+        .lock()
+        .unwrap()
+        .insert(effective_id.clone(), cancel_flag.clone());
+    let _guard = CancelGuard {
+        registry: state.sftp_cancellations.clone(),
+        key: effective_id.clone(),
+    };
+    sftp::transfer_entry_with_progress_cancelable(
         &state.ssh_pool,
         &source_host_id,
         &source_path,
         &target_host_id,
         &target_dir,
         fast_sync,
+        Some(effective_id),
+        Some(cancel_flag),
         move |ev| {
             let _ = on_progress.send(ev);
         },
     )
     .await
+}
+
+#[tauri::command]
+fn sftp_cancel_transfer(state: State<'_, AppState>, transfer_id: String) -> Result<bool, String> {
+    if let Some(flag) = state.sftp_cancellations.lock().unwrap().get(&transfer_id) {
+        flag.store(true, Ordering::Relaxed);
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 #[tauri::command]
@@ -1181,13 +1226,16 @@ fn save_session_log(
             }
         })
         .collect();
-    let fname = file_name.unwrap_or_else(|| {
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        format!("{safe_label}-{ts}.log")
-    });
+    let fname = match file_name {
+        Some(raw) => session_logs::validate_log_file_name(&raw)?,
+        None => {
+            let ts = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            format!("{safe_label}-{ts}.log")
+        }
+    };
     let full_path = logs_dir.join(fname);
     if append.unwrap_or(false) {
         let mut f = std::fs::OpenOptions::new()
@@ -1200,6 +1248,40 @@ fn save_session_log(
         std::fs::write(&full_path, content.as_bytes()).map_err(|e| e.to_string())?;
     }
     Ok(full_path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn list_session_logs(query: Option<String>) -> Result<Vec<session_logs::SessionLogMeta>, String> {
+    session_logs::list_session_logs_at(
+        &session_logs::default_session_logs_dir(),
+        query.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn read_session_log(
+    file_name: String,
+    offset: Option<u64>,
+    max_bytes: Option<u64>,
+) -> Result<session_logs::SessionLogPage, String> {
+    session_logs::read_session_log_at(
+        &session_logs::default_session_logs_dir(),
+        &file_name,
+        offset,
+        max_bytes,
+    )
+}
+
+#[tauri::command]
+fn delete_session_log(file_name: String) -> Result<Vec<session_logs::SessionLogMeta>, String> {
+    session_logs::delete_session_log_at(&session_logs::default_session_logs_dir(), &file_name)
+}
+
+#[tauri::command]
+fn clear_session_logs(
+    older_than_days: Option<u64>,
+) -> Result<Vec<session_logs::SessionLogMeta>, String> {
+    session_logs::clear_session_logs_at(&session_logs::default_session_logs_dir(), older_than_days)
 }
 
 #[tauri::command]
@@ -1466,11 +1548,16 @@ pub fn run() {
             sftp_read_text,
             sftp_write_text,
             sftp_transfer,
+            sftp_cancel_transfer,
             list_known_hosts,
             delete_known_host,
             clear_known_hosts,
             export_ssh_key_to_host,
             save_session_log,
+            list_session_logs,
+            read_session_log,
+            delete_session_log,
+            clear_session_logs,
             installer_local_os,
             installer_scan,
             installer_search,

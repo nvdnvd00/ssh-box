@@ -878,13 +878,18 @@ pub struct ResolvedHostCredentials {
     pub key_paths: Vec<(PathBuf, Option<String>)>,
 }
 
+pub fn base_host_id(host_id: &str) -> &str {
+    host_id.split("::proxy:").next().unwrap_or(host_id)
+}
+
 pub fn resolve_host_credentials_from(
     store: &ResourcesStoreData,
     host: &HostEntry,
     password_override: Option<String>,
 ) -> ResolvedHostCredentials {
     let mut user = host.user.clone();
-    let mut secret = password_override.or_else(|| vault::get_host_secret(&host.id).ok().flatten());
+    let lookup_id = base_host_id(&host.id);
+    let mut secret = password_override.or_else(|| vault::get_host_secret(lookup_id).ok().flatten());
     let mut key_paths = Vec::new();
 
     if host.auth_method == "identity" {

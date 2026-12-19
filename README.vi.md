@@ -63,7 +63,7 @@ Tải bản cài đặt mới nhất tại [**GitHub Releases**](https://github.
 >   ```bash
 >   chmod +x ssh-box.AppImage && ./ssh-box.AppImage
 >   ```
-> - **Tự động cập nhật:** Kiểm tra và nâng cấp phiên bản mới trực tiếp ngay trong **Cài đặt → Cập nhật**.
+> - **Tự động cập nhật & Changelog:** SSH Box tự động tải và cài đặt bản mới mà không làm gián đoạn các phiên SSH đang mở, đồng thời mở popup **Có gì mới** sau khi nâng cấp (có thể xem lại bất cứ lúc nào trong **Cài đặt → Giới thiệu**).
 
 ---
 

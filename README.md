@@ -63,7 +63,7 @@ Get the latest version from [**GitHub Releases**](https://github.com/nvdnvd00/ss
 >   ```bash
 >   chmod +x ssh-box.AppImage && ./ssh-box.AppImage
 >   ```
-> - **Auto-Updates:** SSH Box checks for new releases and updates directly from **Settings → Updates**.
+> - **Auto-Updates & Changelog:** SSH Box automatically downloads and installs new releases without interrupting open SSH sessions, and opens a **What's New** changelog popup after updating (also viewable anytime in **Settings → About**).
 
 ---
 

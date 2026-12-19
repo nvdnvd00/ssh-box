@@ -1,6 +1,13 @@
 import React, { useMemo, useRef } from "react";
-import { HostEntry, LeafPaneNode, PaneNode, PaneStatus } from "../types";
+import {
+  ConnectionProxyProfile,
+  HostEntry,
+  LeafPaneNode,
+  PaneNode,
+  PaneStatus,
+} from "../types";
 import { AppLanguage, ThemeConfig } from "../themes";
+import type { KeywordHighlightRule } from "../utils/highlightRules";
 import { TerminalPane } from "./TerminalPane";
 
 interface PaneRect {
@@ -105,6 +112,13 @@ interface SplitWorkspaceProps {
   isVisible?: boolean;
   language?: AppLanguage;
   copyOnSelect?: boolean;
+  allHosts?: HostEntry[];
+  proxyProfiles?: ConnectionProxyProfile[];
+  autoReconnectEnabled?: boolean;
+  highlightRulesEnabled?: boolean;
+  highlightRules?: KeywordHighlightRule[];
+  onToggleHighlights?: () => void;
+  onOpenSessionLogs?: () => void;
   broadcastTargetPaneIds?: string[];
   onFocusPane: (paneId: string) => void;
   onUpdateLeafStatus: (
@@ -135,6 +149,13 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
   isVisible = true,
   language,
   copyOnSelect,
+  allHosts,
+  proxyProfiles,
+  autoReconnectEnabled,
+  highlightRulesEnabled,
+  highlightRules,
+  onToggleHighlights,
+  onOpenSessionLogs,
   broadcastTargetPaneIds,
   onFocusPane,
   onUpdateLeafStatus,
@@ -209,6 +230,13 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
             isVisible={isVisible}
             language={language}
             copyOnSelect={copyOnSelect}
+            allHosts={allHosts}
+            proxyProfiles={proxyProfiles}
+            autoReconnectEnabled={autoReconnectEnabled}
+            highlightRulesEnabled={highlightRulesEnabled}
+            highlightRules={highlightRules}
+            onToggleHighlights={onToggleHighlights}
+            onOpenSessionLogs={onOpenSessionLogs}
             broadcastTargetPaneIds={broadcastTargetPaneIds}
             onFocus={() => onFocusPane(leaf.paneId)}
             onUpdateStatus={(status, extra) =>

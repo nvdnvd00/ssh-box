@@ -200,10 +200,12 @@ pub fn parse_ssh_config_str(input: &str) -> Vec<HostEntry> {
     let mut current_aliases: Vec<String> = Vec::new();
     let mut fields: BTreeMap<String, String> = BTreeMap::new();
     let mut wildcard_defaults: BTreeMap<String, String> = BTreeMap::new();
+    let mut raw_proxy_jumps: Vec<(usize, String)> = Vec::new();
 
     let flush = |aliases: &mut Vec<String>,
                  map: &mut BTreeMap<String, String>,
                  defaults: &mut BTreeMap<String, String>,
+                 raw_jumps: &mut Vec<(usize, String)>,
                  out: &mut Vec<HostEntry>| {
         for alias in aliases.drain(..) {
             if alias == "*" {
@@ -237,6 +239,9 @@ pub fn parse_ssh_config_str(input: &str) -> Vec<HostEntry> {
                 .get("forwardagent")
                 .map(|v| v.eq_ignore_ascii_case("yes") || v.eq_ignore_ascii_case("true"))
                 .unwrap_or(false);
+            if let Some(pj) = map.get("proxyjump") {
+                raw_jumps.push((out.len(), pj.clone()));
+            }
             out.push(HostEntry {
                 id: format!("sshcfg:{alias}"),
                 alias,
@@ -273,6 +278,7 @@ pub fn parse_ssh_config_str(input: &str) -> Vec<HostEntry> {
                 &mut current_aliases,
                 &mut fields,
                 &mut wildcard_defaults,
+                &mut raw_proxy_jumps,
                 &mut hosts,
             );
             current_aliases = val.split_whitespace().map(|s| s.to_string()).collect();
@@ -284,15 +290,48 @@ pub fn parse_ssh_config_str(input: &str) -> Vec<HostEntry> {
         &mut current_aliases,
         &mut fields,
         &mut wildcard_defaults,
+        &mut raw_proxy_jumps,
         &mut hosts,
     );
 
-    for host in &mut hosts {
+    let known_aliases: std::collections::HashSet<String> =
+        hosts.iter().map(|h| h.alias.clone()).collect();
+    let default_proxy_jump = wildcard_defaults.get("proxyjump").cloned();
+    let explicit_jump_indices: std::collections::HashMap<usize, String> =
+        raw_proxy_jumps.into_iter().collect();
+
+    for (idx, host) in hosts.iter_mut().enumerate() {
         if host.identity_file.is_none() {
             host.identity_file = wildcard_defaults.get("identityfile").cloned();
         }
         if host.identity_agent.is_none() {
             host.identity_agent = wildcard_defaults.get("identityagent").cloned();
+        }
+        let raw_pj = explicit_jump_indices
+            .get(&idx)
+            .or(default_proxy_jump.as_ref());
+        if let Some(pj) = raw_pj {
+            let trimmed = pj.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("none") {
+                let mapped: Vec<String> = trimmed
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+                    .map(|seg| {
+                        if !seg.contains('@')
+                            && !seg.contains(':')
+                            && known_aliases.contains(seg)
+                        {
+                            format!("sshcfg:{seg}")
+                        } else {
+                            seg.to_string()
+                        }
+                    })
+                    .collect();
+                if !mapped.is_empty() {
+                    host.jump_host_id = Some(mapped.join(","));
+                }
+            }
         }
     }
 
@@ -1029,5 +1068,55 @@ mod tests {
         assert!(after_del.iter().any(|h| h.id == "sshcfg:cfg-node"));
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn parses_proxy_jump_single_and_multi_hop_and_ignores_none() {
+        let sample = r#"
+            Host bastion
+                HostName 203.0.113.1
+                User jumpuser
+
+            Host jump2
+                HostName 10.0.0.2
+                User ops
+
+            Host app-single
+                HostName 10.0.1.10
+                ProxyJump bastion
+
+            Host app-multi
+                HostName 10.0.2.20
+                ProxyJump bastion,jump2
+
+            Host app-inline
+                HostName 10.0.3.30
+                ProxyJump ubuntu@10.1.2.3:2222
+
+            Host app-direct
+                HostName 198.51.100.5
+                ProxyJump none
+
+            Host app-inherited
+                HostName 10.0.4.40
+
+            Host *
+                ProxyJump bastion
+        "#;
+
+        let parsed = parse_ssh_config_str(sample);
+        let find = |alias: &str| parsed.iter().find(|h| h.alias == alias).unwrap();
+
+        assert_eq!(find("app-single").jump_host_id.as_deref(), Some("sshcfg:bastion"));
+        assert_eq!(
+            find("app-multi").jump_host_id.as_deref(),
+            Some("sshcfg:bastion,sshcfg:jump2")
+        );
+        assert_eq!(
+            find("app-inline").jump_host_id.as_deref(),
+            Some("ubuntu@10.1.2.3:2222")
+        );
+        assert_eq!(find("app-direct").jump_host_id, None);
+        assert_eq!(find("app-inherited").jump_host_id.as_deref(), Some("sshcfg:bastion"));
     }
 }

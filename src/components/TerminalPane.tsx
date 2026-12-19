@@ -3,28 +3,40 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   BookmarkPlus,
   Columns,
   Download,
+  Highlighter,
   Keyboard,
   KeyRound,
   Radio,
   RefreshCw,
   Rows,
+  ScrollText,
   Search,
   ShieldCheck,
   Terminal as TerminalIcon,
+  Waypoints,
   X,
 } from "lucide-react";
-import { HostEntry, LeafPaneNode, PaneStatus } from "../types";
+import {
+  ConnectionProxyProfile,
+  HostEntry,
+  LeafPaneNode,
+  PaneDisconnectedEvent,
+  PaneStatus,
+} from "../types";
 import {
   AppLanguage,
   loadAppSettings,
   resolveTerminalFontCss,
   resolveXtermTheme,
+  TERMINAL_PRESETS,
   ThemeConfig,
 } from "../themes";
 import { getI18n } from "../i18n";
@@ -34,6 +46,22 @@ import {
   pickNextMatchIndex,
   TerminalSearchOptions,
 } from "../utils/terminalSearch";
+import {
+  formatRouteBadge,
+  formatRouteTooltip,
+  resolveConnectionRoute,
+} from "../utils/connectionRoute";
+import {
+  compileHighlightRules,
+  findHighlightSpans,
+  getXtermHighlightColors,
+  KeywordHighlightRule,
+} from "../utils/highlightRules";
+import {
+  computeReconnectDelaySecs,
+  MAX_AUTO_RECONNECT_ATTEMPTS,
+  shouldAutoReconnect,
+} from "../utils/terminalReconnect";
 
 interface TerminalPaneProps {
   leaf: LeafPaneNode;
@@ -43,6 +71,13 @@ interface TerminalPaneProps {
   isVisible?: boolean;
   language?: AppLanguage;
   copyOnSelect?: boolean;
+  allHosts?: HostEntry[];
+  proxyProfiles?: ConnectionProxyProfile[];
+  autoReconnectEnabled?: boolean;
+  highlightRulesEnabled?: boolean;
+  highlightRules?: KeywordHighlightRule[];
+  onToggleHighlights?: () => void;
+  onOpenSessionLogs?: () => void;
   broadcastTargetPaneIds?: string[];
   onFocus: () => void;
   onUpdateStatus: (
@@ -102,6 +137,13 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   isVisible = true,
   language = "vi",
   copyOnSelect = false,
+  allHosts = [],
+  proxyProfiles = [],
+  autoReconnectEnabled = true,
+  highlightRulesEnabled = false,
+  highlightRules = [],
+  onToggleHighlights,
+  onOpenSessionLogs,
   broadcastTargetPaneIds,
   onFocus,
   onUpdateStatus,
@@ -173,6 +215,174 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const ctrlArmedRef = useRef(false);
   const altArmedRef = useRef(false);
   const resolvedXtermTheme = resolveXtermTheme(themeConfig);
+
+  // Route info for Jump Host / Proxy badge
+  const connectionRoute =
+    leaf.kind === "ssh" && leaf.host
+      ? resolveConnectionRoute(leaf.host, allHosts, proxyProfiles)
+      : null;
+  const routeBadgeLabel = connectionRoute
+    ? formatRouteBadge(connectionRoute, language)
+    : "";
+  const routeTooltip = connectionRoute
+    ? formatRouteTooltip(connectionRoute, language)
+    : "";
+
+  // Auto-reconnect state (exponential backoff, preserves xterm scrollback)
+  const [autoReconnectAttempt, setAutoReconnectAttempt] = useState(0);
+  const [autoReconnectCountdown, setAutoReconnectCountdown] = useState<number | null>(null);
+  const [autoReconnectCancelled, setAutoReconnectCancelled] = useState(false);
+  const autoReconnectAttemptRef = useRef(0);
+  const autoReconnectCancelledRef = useRef(false);
+  const autoReconnectEnabledRef = useRef(autoReconnectEnabled);
+  autoReconnectEnabledRef.current = autoReconnectEnabled;
+  const isUnmountedRef = useRef(false);
+
+  // Custom keyword highlight decorations (throttled on recent buffer lines)
+  const highlightDecorationsRef = useRef<{ dispose: () => void }[]>([]);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightRulesEnabledRef = useRef(highlightRulesEnabled);
+  highlightRulesEnabledRef.current = highlightRulesEnabled;
+  const highlightRulesRef = useRef(highlightRules);
+  highlightRulesRef.current = highlightRules;
+  const activePresetModeRef = useRef<"dark" | "light">("dark");
+  activePresetModeRef.current =
+    TERMINAL_PRESETS.find((p) => p.id === themeConfig.terminalPreset)?.mode ?? "dark";
+
+  const clearHighlightDecorations = () => {
+    for (const d of highlightDecorationsRef.current) {
+      try {
+        d.dispose();
+      } catch {
+        // ignore disposed decoration
+      }
+    }
+    highlightDecorationsRef.current = [];
+  };
+
+  const applyKeywordHighlights = () => {
+    clearHighlightDecorations();
+    const term = termRef.current;
+    if (!term || !highlightRulesEnabledRef.current) return;
+    const compiled = compileHighlightRules(highlightRulesRef.current);
+    if (!compiled.some((c) => c.rule.enabled && c.regex)) return;
+
+    const buf = term.buffer.active;
+    const totalLines = buf.length;
+    const scanStart = Math.max(0, totalLines - 200);
+    const cursorAbsLine = buf.baseY + buf.cursorY;
+    const mode = activePresetModeRef.current;
+    let added = 0;
+    const MAX_DECOS = 150;
+
+    for (let r = totalLines - 1; r >= scanStart && added < MAX_DECOS; r--) {
+      const lineText = buf.getLine(r)?.translateToString(true) ?? "";
+      if (!lineText) continue;
+      const spans = findHighlightSpans(lineText, compiled);
+      for (const s of spans) {
+        if (added >= MAX_DECOS) break;
+        const colors = getXtermHighlightColors(s.color, mode);
+        try {
+          const marker = term.registerMarker(r - cursorAbsLine);
+          if (!marker) continue;
+          const deco = term.registerDecoration({
+            marker,
+            x: s.start,
+            width: s.end - s.start,
+            backgroundColor: colors.bg,
+            foregroundColor: colors.fg,
+          });
+          if (deco) {
+            highlightDecorationsRef.current.push(deco);
+          }
+          highlightDecorationsRef.current.push(marker);
+          added += 1;
+        } catch {
+          // ignore out-of-range marker
+        }
+      }
+    }
+  };
+
+  const scheduleKeywordHighlights = () => {
+    if (highlightTimerRef.current) return;
+    highlightTimerRef.current = setTimeout(() => {
+      highlightTimerRef.current = null;
+      applyKeywordHighlights();
+    }, 180);
+  };
+
+  useEffect(() => {
+    applyKeywordHighlights();
+    return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+      clearHighlightDecorations();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [highlightRulesEnabled, highlightRules, themeConfig.terminalPreset]);
+
+  const scheduleAutoReconnect = (reason?: string | null, exitStatus?: number | null) => {
+    if (leaf.kind !== "ssh" || isUnmountedRef.current) return;
+    if (!autoReconnectEnabledRef.current || autoReconnectCancelledRef.current) return;
+    if (!shouldAutoReconnect(reason, exitStatus)) return;
+    const nextAttempt = autoReconnectAttemptRef.current + 1;
+    if (nextAttempt > MAX_AUTO_RECONNECT_ATTEMPTS) return;
+    autoReconnectAttemptRef.current = nextAttempt;
+    setAutoReconnectAttempt(nextAttempt);
+    setAutoReconnectCountdown(computeReconnectDelaySecs(nextAttempt));
+  };
+
+  // Drive countdown tick
+  useEffect(() => {
+    if (autoReconnectCountdown === null) return;
+    if (autoReconnectCountdown <= 0) {
+      setAutoReconnectCountdown(null);
+      onTriggerReconnect();
+      return;
+    }
+    const timer = setTimeout(() => {
+      setAutoReconnectCountdown((c) => (c === null ? null : c - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [autoReconnectCountdown, onTriggerReconnect]);
+
+  // Listen for unexpected SSH disconnects from backend
+  useEffect(() => {
+    if (leaf.kind !== "ssh") return;
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    listen<PaneDisconnectedEvent>("ssh-pane-disconnected", (event) => {
+      if (cancelled || event.payload.paneId !== leaf.paneId) return;
+      const { reason, exitStatus } = event.payload;
+      onUpdateStatus("disconnected", { errorMessage: reason });
+      if (autoReconnectEnabledRef.current && !autoReconnectCancelledRef.current && shouldAutoReconnect(reason, exitStatus)) {
+        termRef.current?.writeln(`\r\n\x1b[33m[${reason}]\x1b[0m`);
+        scheduleAutoReconnect(reason, exitStatus);
+      } else {
+        termRef.current?.writeln(`\r\n\x1b[33m[${reason}]\x1b[0m`);
+      }
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaf.paneId, leaf.kind]);
+
+  useEffect(() => {
+    isUnmountedRef.current = false;
+    return () => {
+      isUnmountedRef.current = true;
+    };
+  }, []);
 
   ctrlArmedRef.current = ctrlArmed;
   altArmedRef.current = altArmed;
@@ -788,6 +998,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       const bytes =
         payload instanceof Uint8Array ? payload : new Uint8Array(payload);
       termRef.current.write(bytes);
+      if (highlightRulesEnabledRef.current) {
+        scheduleKeywordHighlights();
+      }
       if (isRecordingLogRef.current && recordingFileNameRef.current) {
         const cleanText = stripAnsiCodes(
           textDecoder.decode(bytes, { stream: true }),
@@ -841,13 +1054,14 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
           }
         });
     } else if (leaf.host) {
+      const routeSuffix = routeBadgeLabel ? ` (${routeBadgeLabel})` : "";
       if (leaf.reconnectNonce > 0) {
         term.writeln(
-          `\r\n\x1b[36m[Reconnecting to ${leaf.host.user}@${leaf.host.hostname}:${leaf.host.port}...]\x1b[0m`,
+          `\r\n\x1b[36m[Reconnecting to ${leaf.host.user}@${leaf.host.hostname}:${leaf.host.port}${routeSuffix}...]\x1b[0m`,
         );
       } else {
         term.writeln(
-          `\x1b[90mConnecting to ${leaf.host.user}@${leaf.host.hostname}:${leaf.host.port}...\x1b[0m`,
+          `\x1b[90mConnecting to ${leaf.host.user}@${leaf.host.hostname}:${leaf.host.port}${routeSuffix}...\x1b[0m`,
         );
       }
       invoke<{ fingerprint: string }>("connect_ssh_pane", {
@@ -861,6 +1075,11 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       })
         .then((res) => {
           if (!cancelled) {
+            autoReconnectAttemptRef.current = 0;
+            autoReconnectCancelledRef.current = false;
+            setAutoReconnectAttempt(0);
+            setAutoReconnectCountdown(null);
+            setAutoReconnectCancelled(false);
             onUpdateStatus("connected", {
               fingerprint: res.fingerprint,
               errorMessage: undefined,
@@ -874,6 +1093,10 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             const msg = String(err);
             term.writeln(`\r\n\x1b[31m[SSH Error] ${msg}\x1b[0m`);
             onUpdateStatus("error", { errorMessage: msg });
+            // Continue exponential backoff if this pane was already auto-reconnecting
+            if (autoReconnectAttemptRef.current > 0) {
+              scheduleAutoReconnect(msg, null);
+            }
           }
         });
     }
@@ -956,6 +1179,11 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
 
   const handlePasswordReconnect = (e: React.FormEvent) => {
     e.preventDefault();
+    autoReconnectAttemptRef.current = 0;
+    autoReconnectCancelledRef.current = false;
+    setAutoReconnectAttempt(0);
+    setAutoReconnectCountdown(null);
+    setAutoReconnectCancelled(false);
     onTriggerReconnect(retryPassword || undefined);
     setRetryPassword("");
   };
@@ -993,10 +1221,27 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
           <span className="font-medium text-foreground truncate">
             {leaf.title}
           </span>
+          {connectionRoute && !connectionRoute.isDirect && routeBadgeLabel && (
+            <span
+              title={routeTooltip}
+              className={`hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-medium text-[10px] truncate max-w-[180px] shrink-0 ${
+                connectionRoute.hasCycle
+                  ? "bg-danger/15 text-danger border-danger/35"
+                  : "bg-primary/12 text-primary border-primary/25"
+              }`}
+            >
+              {connectionRoute.hasCycle ? (
+                <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+              ) : (
+                <Waypoints className="w-2.5 h-2.5 shrink-0" />
+              )}
+              <span className="truncate">{routeBadgeLabel}</span>
+            </span>
+          )}
           {leaf.fingerprint && (
             <span
               title={`Host Key: ${leaf.fingerprint}`}
-              className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono text-[10px] truncate max-w-[180px]"
+              className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-success/12 text-success border border-success/25 font-mono text-[10px] truncate max-w-[160px]"
             >
               <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
               {leaf.fingerprint}
@@ -1103,6 +1348,36 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
           >
             <Download className="w-3 h-3" />
           </button>
+          {onOpenSessionLogs && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenSessionLogs();
+              }}
+              title={t.termSessionLogsBtn}
+              className="p-1 hover:bg-accent hover:text-foreground rounded-md transition-colors cursor-pointer"
+            >
+              <ScrollText className="w-3 h-3" />
+            </button>
+          )}
+          {onToggleHighlights && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleHighlights();
+              }}
+              title={t.termHighlightToggle}
+              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                highlightRulesEnabled
+                  ? "bg-primary/20 text-primary"
+                  : "hover:bg-accent hover:text-foreground"
+              }`}
+            >
+              <Highlighter className="w-3 h-3" />
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
@@ -1290,43 +1565,85 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
         </div>
       )}
 
-      {/* Reconnect / Auth Banner Overlay when Disconnected or Error */}
-      {(leaf.status === "disconnected" || leaf.status === "error") && (
-        <div className="ui-banner-slide z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-rose-950/90 border-b border-rose-500/40 text-xs text-rose-100 backdrop-blur-md">
-          <div className="flex-1 min-w-[200px] truncate">
-            <span className="font-semibold text-rose-300 mr-1.5">
-              Connection Interrupted:
-            </span>
-            <span className="text-rose-200/90">
-              {leaf.errorMessage || "Session closed by remote host"}
-            </span>
+      {/* Auto-Reconnect Countdown Banner (preserves scrollback) */}
+      {(leaf.status === "disconnected" || leaf.status === "error") &&
+        autoReconnectCountdown !== null && (
+          <div className="ui-banner-slide z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-warning/15 border-b border-warning/40 text-xs text-foreground backdrop-blur-md">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <RefreshCw className="w-3.5 h-3.5 text-warning animate-spin shrink-0" />
+              <span className="font-medium truncate">
+                {t.termAutoReconnectBanner
+                  .replace("{s}", String(autoReconnectCountdown))
+                  .replace("{attempt}", String(autoReconnectAttempt))
+                  .replace("{max}", String(MAX_AUTO_RECONNECT_ATTEMPTS))}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoReconnectCountdown(null);
+                  onTriggerReconnect();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary hover:opacity-90 text-primary-foreground font-semibold text-[11px] transition-opacity cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                {t.termReconnectNow}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  autoReconnectCancelledRef.current = true;
+                  setAutoReconnectCancelled(true);
+                  setAutoReconnectCountdown(null);
+                }}
+                className="px-2.5 py-1 rounded-md bg-secondary hover:bg-accent text-foreground border border-border text-[11px] font-medium cursor-pointer transition-colors"
+              >
+                {t.termCancelAutoReconnect}
+              </button>
+            </div>
           </div>
-          <form
-            onSubmit={handlePasswordReconnect}
-            className="flex items-center gap-1.5"
-          >
-            {leaf.kind === "ssh" && (
-              <div className="relative flex items-center">
-                <KeyRound className="w-3 h-3 text-rose-300/70 absolute left-2 pointer-events-none" />
-                <input
-                  type="password"
-                  value={retryPassword}
-                  onChange={(e) => setRetryPassword(e.target.value)}
-                  placeholder="Password / Passphrase (optional)"
-                  className="pl-6 pr-2 py-1 rounded-md bg-background/90 border border-rose-400/30 text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary w-48"
-                />
-              </div>
-            )}
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary hover:opacity-90 text-primary-foreground font-semibold text-[11px] transition-opacity cursor-pointer"
+        )}
+
+      {/* Manual Reconnect / Auth Banner Overlay when Disconnected or Error */}
+      {(leaf.status === "disconnected" || leaf.status === "error") &&
+        autoReconnectCountdown === null && (
+          <div className="ui-banner-slide z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-danger/12 border-b border-danger/35 text-xs text-foreground backdrop-blur-md">
+            <div className="flex-1 min-w-[200px] truncate">
+              <span className="font-semibold text-danger mr-1.5">
+                {t.termConnectionInterrupted}
+              </span>
+              <span className="text-foreground/90">
+                {leaf.errorMessage ||
+                  (autoReconnectCancelled ? t.termAutoReconnectStopped : "")}
+              </span>
+            </div>
+            <form
+              onSubmit={handlePasswordReconnect}
+              className="flex items-center gap-1.5"
             >
-              <RefreshCw className="w-3 h-3" />
-              Reconnect (Enter)
-            </button>
-          </form>
-        </div>
-      )}
+              {leaf.kind === "ssh" && (
+                <div className="relative flex items-center">
+                  <KeyRound className="w-3 h-3 text-muted-foreground absolute left-2 pointer-events-none" />
+                  <input
+                    type="password"
+                    value={retryPassword}
+                    onChange={(e) => setRetryPassword(e.target.value)}
+                    placeholder={t.termPasswordPlaceholder}
+                    className="pl-6 pr-2 py-1 rounded-md bg-input border border-border text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary w-52"
+                  />
+                </div>
+              )}
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary hover:opacity-90 text-primary-foreground font-semibold text-[11px] transition-opacity cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                {t.termReconnectManual}
+              </button>
+            </form>
+          </div>
+        )}
 
       {/* Xterm.js WebGL2 Surface */}
       <div

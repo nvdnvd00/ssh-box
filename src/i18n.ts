@@ -385,6 +385,109 @@ export interface AppI18nStrings {
   bulkChangesCount: string;
   bulkNoChanges: string;
   bulkQuickFolders: string;
+  // Wave 3: Route, Session Logs, SFTP Queue, Auto-Reconnect, Keyword Highlights
+  navSessionLogs: string;
+  hostRoutePreviewLabel: string;
+  hostRouteDirectLabel: string;
+  hostRouteCycleWarning: string;
+  termSessionLogsBtn: string;
+  termHighlightToggle: string;
+  termAutoReconnectBanner: string;
+  termReconnectNow: string;
+  termCancelAutoReconnect: string;
+  termConnectionInterrupted: string;
+  termPasswordPlaceholder: string;
+  termReconnectManual: string;
+  termAutoReconnectStopped: string;
+  logsTitle: string;
+  logsSubtitle: string;
+  logsSearchPlaceholder: string;
+  logsFilterPlaceholder: string;
+  logsEmpty: string;
+  logsSelectPrompt: string;
+  logsLoadMore: string;
+  logsCopy: string;
+  logsCopied: string;
+  logsDownload: string;
+  logsDelete: string;
+  logsDeleteConfirm: string;
+  logsCleanupBtn: string;
+  logsClearOlder7: string;
+  logsClearOlder30: string;
+  logsClearAll: string;
+  logsClearAllConfirm: string;
+  logsLevelAll: string;
+  logsLevelError: string;
+  logsLevelWarn: string;
+  logsLevelInfo: string;
+  logsWrap: string;
+  logsLinesCount: string;
+  logsShortcutHint: string;
+  logsRefresh: string;
+  sftpQueueTitle: string;
+  sftpQueueRunning: string;
+  sftpQueueQueued: string;
+  sftpQueueCompleted: string;
+  sftpQueueFailed: string;
+  sftpQueueCancelled: string;
+  sftpQueueRetry: string;
+  sftpQueueRetryFailed: string;
+  sftpQueueCancel: string;
+  sftpQueueClearDone: string;
+  sftpQueueRemove: string;
+  sftpQueueCollapse: string;
+  sftpQueueExpand: string;
+  sftpDropIntoFolder: string;
+  sftpBulkChmodTitle: string;
+  sftpLocalTitle: string;
+  sftpFilterPlaceholder: string;
+  sftpNewFolderTitle: string;
+  sftpFolderNameLabel: string;
+  sftpParentDirLabel: string;
+  sftpRenameTitle: string;
+  sftpNewNameLabel: string;
+  sftpDeleteTitleSingle: string;
+  sftpDeleteTitleMulti: string;
+  sftpDeleteConfirmSingle: string;
+  sftpDeleteConfirmMulti: string;
+  sftpChmodOwner: string;
+  sftpChmodGroup: string;
+  sftpChmodOthers: string;
+  sftpChmodRead: string;
+  sftpChmodWrite: string;
+  sftpChmodExec: string;
+  sftpChmodOctal: string;
+  sftpCancel: string;
+  sftpCreate: string;
+  sftpRename: string;
+  sftpApply: string;
+  sftpDelete: string;
+  sftpDirEmpty: string;
+  sftpNoHostSelected: string;
+  sftpNoHostSelectedDesc: string;
+  sftpColName: string;
+  sftpColSize: string;
+  sftpColPerms: string;
+  sftpColModified: string;
+  sftpParentLabel: string;
+  settingsAutoReconnectLabel: string;
+  settingsAutoReconnectDesc: string;
+  settingsHighlightsTitle: string;
+  settingsHighlightsDesc: string;
+  settingsHighlightsMasterLabel: string;
+  settingsHighlightsAddRule: string;
+  settingsHighlightsReset: string;
+  settingsHighlightsPatternPlaceholder: string;
+  settingsHighlightsRegex: string;
+  settingsHighlightsCaseSensitive: string;
+  settingsHighlightsEmpty: string;
+  settingsHighlightsColorDanger: string;
+  settingsHighlightsColorWarning: string;
+  settingsHighlightsColorSuccess: string;
+  settingsHighlightsColorInfo: string;
+  settingsHighlightsColorAccent: string;
+  settingsHighlightsColorPurple: string;
+  settingsHighlightsPreviewLabel: string;
 }
 
 const VI_STRINGS: AppI18nStrings = {
@@ -817,6 +920,108 @@ const VI_STRINGS: AppI18nStrings = {
   bulkChangesCount: "Áp dụng ({n} thay đổi)",
   bulkNoChanges: "Chưa có thay đổi nào",
   bulkQuickFolders: "Chọn nhanh:",
+  navSessionLogs: "Nhật ký phiên",
+  hostRoutePreviewLabel: "Lộ trình kết nối",
+  hostRouteDirectLabel: "Trực tiếp",
+  hostRouteCycleWarning: "Cảnh báo: cấu hình Jump Host đang tạo vòng lặp!",
+  termSessionLogsBtn: "Xem nhật ký phiên",
+  termHighlightToggle: "Bật/tắt tô sáng từ khóa",
+  termAutoReconnectBanner: "Mất kết nối — tự động kết nối lại sau {s}s (lần {attempt}/{max})",
+  termReconnectNow: "Kết nối ngay",
+  termCancelAutoReconnect: "Huỷ",
+  termConnectionInterrupted: "Kết nối bị gián đoạn:",
+  termPasswordPlaceholder: "Mật khẩu / cụm mật khẩu (tuỳ chọn)",
+  termReconnectManual: "Kết nối lại (Enter)",
+  termAutoReconnectStopped: "Đã dừng tự động kết nối lại.",
+  logsTitle: "Nhật ký phiên SSH",
+  logsSubtitle: "Xem lại, tìm kiếm toàn văn và quản lý tệp .log đã ghi",
+  logsSearchPlaceholder: "Tìm theo tên máy hoặc nội dung log...",
+  logsFilterPlaceholder: "Lọc trong tệp hiện tại...",
+  logsEmpty: "Chưa có nhật ký phiên nào.",
+  logsSelectPrompt: "Chọn một tệp nhật ký ở bên trái để xem chi tiết.",
+  logsLoadMore: "Tải thêm",
+  logsCopy: "Sao chép",
+  logsCopied: "Đã chép",
+  logsDownload: "Tải .log",
+  logsDelete: "Xoá",
+  logsDeleteConfirm: "Xoá tệp nhật ký '{name}'?",
+  logsCleanupBtn: "Dọn dẹp",
+  logsClearOlder7: "Xoá cũ hơn 7 ngày",
+  logsClearOlder30: "Xoá cũ hơn 30 ngày",
+  logsClearAll: "Xoá tất cả",
+  logsClearAllConfirm: "Xoá toàn bộ tệp nhật ký phiên?",
+  logsLevelAll: "Tất cả",
+  logsLevelError: "Lỗi",
+  logsLevelWarn: "Cảnh báo",
+  logsLevelInfo: "Thông tin",
+  logsWrap: "Xuống dòng",
+  logsLinesCount: "{shown} / {total} dòng",
+  logsShortcutHint: "⌘F tìm · Esc đóng",
+  logsRefresh: "Làm mới",
+  sftpQueueTitle: "Hàng đợi truyền tệp",
+  sftpQueueRunning: "Đang chạy",
+  sftpQueueQueued: "Đang chờ",
+  sftpQueueCompleted: "Hoàn tất",
+  sftpQueueFailed: "Lỗi",
+  sftpQueueCancelled: "Đã huỷ",
+  sftpQueueRetry: "Thử lại",
+  sftpQueueRetryFailed: "Thử lại lỗi",
+  sftpQueueCancel: "Huỷ",
+  sftpQueueClearDone: "Dọn xong",
+  sftpQueueRemove: "Gỡ",
+  sftpQueueCollapse: "Thu gọn",
+  sftpQueueExpand: "Mở rộng",
+  sftpDropIntoFolder: "Thả vào {folder}",
+  sftpBulkChmodTitle: "Phân quyền ({n} mục)",
+  sftpLocalTitle: "Máy cục bộ",
+  sftpFilterPlaceholder: "Lọc tệp...",
+  sftpNewFolderTitle: "Tạo thư mục mới",
+  sftpFolderNameLabel: "Tên thư mục *",
+  sftpParentDirLabel: "Thư mục cha",
+  sftpRenameTitle: "Đổi tên mục",
+  sftpNewNameLabel: "Tên mới *",
+  sftpDeleteTitleSingle: "Xoá mục",
+  sftpDeleteTitleMulti: "Xoá {n} mục",
+  sftpDeleteConfirmSingle: "Bạn có chắc chắn muốn xoá vĩnh viễn",
+  sftpDeleteConfirmMulti: "Bạn có chắc chắn muốn xoá vĩnh viễn {n} mục đã chọn?",
+  sftpChmodOwner: "Chủ sở hữu",
+  sftpChmodGroup: "Nhóm",
+  sftpChmodOthers: "Người khác",
+  sftpChmodRead: "Đọc",
+  sftpChmodWrite: "Ghi",
+  sftpChmodExec: "Thực thi",
+  sftpChmodOctal: "Mã bát phân (Octal)",
+  sftpCancel: "Huỷ",
+  sftpCreate: "Tạo",
+  sftpRename: "Đổi tên",
+  sftpApply: "Áp dụng",
+  sftpDelete: "Xoá",
+  sftpDirEmpty: "Thư mục trống",
+  sftpNoHostSelected: "Chưa chọn máy chủ SSH.",
+  sftpNoHostSelectedDesc: "Thêm máy chủ ở mục Máy chủ hoặc chọn từ danh sách phía trên.",
+  sftpColName: "Tên",
+  sftpColSize: "Kích thước",
+  sftpColPerms: "Quyền",
+  sftpColModified: "Sửa đổi",
+  sftpParentLabel: "Thư mục cha",
+  settingsAutoReconnectLabel: "Tự động kết nối lại khi mất mạng",
+  settingsAutoReconnectDesc: "Hiển thị thanh đếm ngược (exponential backoff) và giữ nguyên scrollback cũ khi phiên SSH bị ngắt bất ngờ",
+  settingsHighlightsTitle: "Quy tắc tô sáng từ khoá",
+  settingsHighlightsDesc: "Định nghĩa các mẫu từ khoá hoặc Regex để tô nổi bật log trong Terminal và trình xem Nhật ký phiên",
+  settingsHighlightsMasterLabel: "Bật tô sáng từ khoá tuỳ chỉnh",
+  settingsHighlightsAddRule: "Thêm quy tắc",
+  settingsHighlightsReset: "Khôi phục mặc định",
+  settingsHighlightsPatternPlaceholder: "Từ khoá hoặc Regex...",
+  settingsHighlightsRegex: "Regex",
+  settingsHighlightsCaseSensitive: "Phân biệt hoa/thường",
+  settingsHighlightsEmpty: "Chưa có quy tắc tô sáng nào.",
+  settingsHighlightsColorDanger: "Đỏ (Nguy hiểm)",
+  settingsHighlightsColorWarning: "Vàng (Cảnh báo)",
+  settingsHighlightsColorSuccess: "Xanh lá (Thành công)",
+  settingsHighlightsColorInfo: "Xanh dương (Thông tin)",
+  settingsHighlightsColorAccent: "Xanh ngọc (Nhấn)",
+  settingsHighlightsColorPurple: "Tím (Môi trường)",
+  settingsHighlightsPreviewLabel: "Xem trước",
 };
 
 const EN_STRINGS: AppI18nStrings = {
@@ -1249,6 +1454,108 @@ const EN_STRINGS: AppI18nStrings = {
   bulkChangesCount: "Apply ({n} changes)",
   bulkNoChanges: "No changes selected",
   bulkQuickFolders: "Quick pick:",
+  navSessionLogs: "Session Logs",
+  hostRoutePreviewLabel: "Connection Route",
+  hostRouteDirectLabel: "Direct",
+  hostRouteCycleWarning: "Warning: Jump Host configuration creates a cycle!",
+  termSessionLogsBtn: "View session logs",
+  termHighlightToggle: "Toggle keyword highlights",
+  termAutoReconnectBanner: "Disconnected — reconnecting in {s}s (attempt {attempt}/{max})",
+  termReconnectNow: "Reconnect now",
+  termCancelAutoReconnect: "Cancel",
+  termConnectionInterrupted: "Connection Interrupted:",
+  termPasswordPlaceholder: "Password / Passphrase (optional)",
+  termReconnectManual: "Reconnect (Enter)",
+  termAutoReconnectStopped: "Auto-reconnect stopped.",
+  logsTitle: "SSH Session Logs",
+  logsSubtitle: "Browse, full-text search, and manage recorded .log files",
+  logsSearchPlaceholder: "Search by host or log content...",
+  logsFilterPlaceholder: "Filter inside current log...",
+  logsEmpty: "No session logs found.",
+  logsSelectPrompt: "Select a log file on the left to inspect its content.",
+  logsLoadMore: "Load more",
+  logsCopy: "Copy",
+  logsCopied: "Copied",
+  logsDownload: "Download .log",
+  logsDelete: "Delete",
+  logsDeleteConfirm: "Delete log file '{name}'?",
+  logsCleanupBtn: "Cleanup",
+  logsClearOlder7: "Delete older than 7 days",
+  logsClearOlder30: "Delete older than 30 days",
+  logsClearAll: "Clear all",
+  logsClearAllConfirm: "Delete all session log files?",
+  logsLevelAll: "All",
+  logsLevelError: "Error",
+  logsLevelWarn: "Warn",
+  logsLevelInfo: "Info",
+  logsWrap: "Wrap",
+  logsLinesCount: "{shown} / {total} lines",
+  logsShortcutHint: "⌘F find · Esc close",
+  logsRefresh: "Refresh",
+  sftpQueueTitle: "Transfer Queue",
+  sftpQueueRunning: "Running",
+  sftpQueueQueued: "Queued",
+  sftpQueueCompleted: "Completed",
+  sftpQueueFailed: "Failed",
+  sftpQueueCancelled: "Cancelled",
+  sftpQueueRetry: "Retry",
+  sftpQueueRetryFailed: "Retry failed",
+  sftpQueueCancel: "Cancel",
+  sftpQueueClearDone: "Clear done",
+  sftpQueueRemove: "Remove",
+  sftpQueueCollapse: "Collapse",
+  sftpQueueExpand: "Expand",
+  sftpDropIntoFolder: "Drop into {folder}",
+  sftpBulkChmodTitle: "Permissions ({n} items)",
+  sftpLocalTitle: "Local System",
+  sftpFilterPlaceholder: "Filter files...",
+  sftpNewFolderTitle: "Create New Folder",
+  sftpFolderNameLabel: "Folder Name *",
+  sftpParentDirLabel: "Parent Directory",
+  sftpRenameTitle: "Rename Item",
+  sftpNewNameLabel: "New Name *",
+  sftpDeleteTitleSingle: "Delete Item",
+  sftpDeleteTitleMulti: "Delete {n} Items",
+  sftpDeleteConfirmSingle: "Are you sure you want to permanently delete",
+  sftpDeleteConfirmMulti: "Are you sure you want to permanently delete {n} selected items?",
+  sftpChmodOwner: "Owner",
+  sftpChmodGroup: "Group",
+  sftpChmodOthers: "Others",
+  sftpChmodRead: "Read",
+  sftpChmodWrite: "Write",
+  sftpChmodExec: "Execute",
+  sftpChmodOctal: "Octal Mode",
+  sftpCancel: "Cancel",
+  sftpCreate: "Create",
+  sftpRename: "Rename",
+  sftpApply: "Apply",
+  sftpDelete: "Delete",
+  sftpDirEmpty: "Directory is empty",
+  sftpNoHostSelected: "No SSH machine selected.",
+  sftpNoHostSelectedDesc: "Add a machine in the Machines tab or choose one from the selector above.",
+  sftpColName: "Name",
+  sftpColSize: "Size",
+  sftpColPerms: "Perms",
+  sftpColModified: "Modified",
+  sftpParentLabel: "Parent",
+  settingsAutoReconnectLabel: "Auto-reconnect dropped SSH sessions",
+  settingsAutoReconnectDesc: "Show an exponential-backoff countdown banner and preserve scrollback when an SSH session drops unexpectedly",
+  settingsHighlightsTitle: "Keyword Highlight Rules",
+  settingsHighlightsDesc: "Define literal or regex patterns with semantic colors to highlight output in Terminals and Session Logs",
+  settingsHighlightsMasterLabel: "Enable custom keyword highlighting",
+  settingsHighlightsAddRule: "Add rule",
+  settingsHighlightsReset: "Reset defaults",
+  settingsHighlightsPatternPlaceholder: "Keyword or regex...",
+  settingsHighlightsRegex: "Regex",
+  settingsHighlightsCaseSensitive: "Case sensitive",
+  settingsHighlightsEmpty: "No highlight rules configured.",
+  settingsHighlightsColorDanger: "Red (Danger)",
+  settingsHighlightsColorWarning: "Amber (Warning)",
+  settingsHighlightsColorSuccess: "Green (Success)",
+  settingsHighlightsColorInfo: "Sky (Info)",
+  settingsHighlightsColorAccent: "Teal (Accent)",
+  settingsHighlightsColorPurple: "Violet (Env)",
+  settingsHighlightsPreviewLabel: "Preview",
 };
 
 export function getI18n(lang?: AppLanguage): AppI18nStrings {

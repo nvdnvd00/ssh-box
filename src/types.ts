@@ -214,7 +214,31 @@ export type TabResources =
   | "snippets"
   | "docker"
   | "sftp"
+  | "sessionLogs"
   | "vpsConfig";
+
+export interface SessionLogMeta {
+  fileName: string;
+  hostLabel: string;
+  sizeBytes: number;
+  modifiedAt: number;
+  path: string;
+}
+
+export interface SessionLogPage {
+  fileName: string;
+  content: string;
+  offset: number;
+  nextOffset: number;
+  totalBytes: number;
+  hasMore: boolean;
+}
+
+export interface PaneDisconnectedEvent {
+  paneId: string;
+  reason: string;
+  exitStatus?: number | null;
+}
 
 export type VpsStudioTab = "ssh" | "firewall" | "access" | "installer";
 
@@ -392,7 +416,7 @@ export interface SftpTransferProgress {
   totalBytes: number;
   speedBytesPerSec: number;
   percent: number;
-  status: "running" | "completed" | "failed";
+  status: "running" | "completed" | "failed" | "cancelled";
   errorMessage?: string | null;
 }
 

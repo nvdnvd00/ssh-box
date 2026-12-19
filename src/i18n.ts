@@ -1,4 +1,4 @@
-import { AppLanguage } from "./themes";
+import type { AppLanguage } from "./themes";
 
 export interface AppI18nStrings {
   // Navigation & Sidebar
@@ -24,6 +24,7 @@ export interface AppI18nStrings {
   // Command Palette (Cmd+K)
   cmdPalettePlaceholder: string;
   cmdPaletteNoResults: string;
+  cmdPaletteSectionQuickConnect: string;
   cmdPaletteSectionHosts: string;
   cmdPaletteSectionSnippets: string;
   cmdPaletteSectionPortForward: string;
@@ -32,14 +33,29 @@ export interface AppI18nStrings {
   cmdActionOpenSftp: string;
   cmdActionRunSnippet: string;
   cmdActionToggleTunnel: string;
+  cmdActionQuickConnect: string;
+  cmdActionSaveAndConnect: string;
+  cmdPaletteNavHint: string;
+  cmdPaletteRecent: string;
+  cmdTunnelStart: string;
+  cmdTunnelStop: string;
 
   // Terminal & Productivity
   termSearchPlaceholder: string;
+  termSearchCaseSensitive: string;
+  termSearchWholeWord: string;
+  termSearchRegex: string;
+  termSearchInvalidRegex: string;
+  termSaveQuickHost: string;
+  termQuickHostSaved: string;
   termBroadcastLabel: string;
   termBroadcastActive: string;
   termSnippetsDrawer: string;
   termRunSnippetHere: string;
   termFillVariablesTitle: string;
+  termFillVariablesDesc: string;
+  termFillVariablesPlaceholder: string;
+  snippetVarHint: string;
   termRunBtn: string;
   termCancelBtn: string;
   termSessionLogStart: string;
@@ -83,6 +99,26 @@ export interface AppI18nStrings {
   sftpNewFile: string;
   sftpRefresh: string;
   sftpToggleHidden: string;
+  sftpSelectedCount: (n: number) => string;
+  sftpDropToUpload: string;
+  sftpDropToDownload: string;
+  sftpEditorFind: string;
+  sftpEditorReplace: string;
+  sftpEditorReplaceAll: string;
+  sftpEditorUnsavedTitle: string;
+  sftpEditorDiscard: string;
+  sftpEditorKeepEditing: string;
+  sftpEditorSaveAndClose: string;
+  sftpEditorSave: string;
+  sftpClearSelection: string;
+  sftpEditorLines: string;
+  sftpEditorChars: string;
+  sftpEditorSaving: string;
+  sftpEditorNewFileTitle: string;
+  sftpEditorFileNameLabel: string;
+  batchSelectMachines: string;
+  batchOrGroups: string;
+  batchRunNow: string;
 
   // Settings & Language
   settingsLanguageLabel: string;
@@ -256,6 +292,202 @@ export interface AppI18nStrings {
   vpsSudoLocalLabel: string;
   vpsSudoOpen: string;
   vpsSudoUnlock: string;
+  // Wave 2 — Saved Workspaces
+  workspacesBtn: string;
+  workspacesTitle: string;
+  workspaceSaveCurrent: string;
+  workspaceNamePlaceholder: string;
+  workspaceSaveBtn: string;
+  workspaceEmpty: string;
+  workspaceLaunch: string;
+  workspaceTabsPanes: string;
+  workspaceSkippedNotice: string;
+  cmdPaletteSectionWorkspaces: string;
+  // Wave 2 — Tunnel Health & Auto-Reconnect
+  pfAutoReconnect: string;
+  pfAutoReconnectLabel: string;
+  pfCheckHealth: string;
+  pfCheckAll: string;
+  pfHealthy: string;
+  pfReconnecting: string;
+  pfDown: string;
+  pfDegraded: string;
+  pfUnknown: string;
+  pfLatencyMs: string;
+  // Wave 2 — Docker Live Logs
+  dockerLogsLive: string;
+  dockerLogsPaused: string;
+  dockerLogsStopped: string;
+  dockerLogsFollow: string;
+  dockerLogsTimestamps: string;
+  dockerLogsPause: string;
+  dockerLogsResume: string;
+  dockerLogsAutoScroll: string;
+  dockerLogsJumpBottom: string;
+  dockerLogsWrap: string;
+  dockerLogsSearchPlaceholder: string;
+  dockerLogsClear: string;
+  dockerLogsCopy: string;
+  dockerLogsCopied: string;
+  dockerLogsDownload: string;
+  dockerLogsNewLines: string;
+  // Wave 2 — Nested Host Folders & Bulk Edit
+  foldersAllMachines: string;
+  foldersTitle: string;
+  foldersNew: string;
+  foldersNewSubfolder: string;
+  foldersRename: string;
+  foldersDelete: string;
+  foldersDeleteConfirm: string;
+  foldersParent: string;
+  foldersRoot: string;
+  bulkSelect: string;
+  bulkDone: string;
+  bulkSelectedCount: string;
+  bulkSelectAll: string;
+  bulkClear: string;
+  bulkMoveFolder: string;
+  bulkEdit: string;
+  bulkConnect: string;
+  bulkDelete: string;
+  bulkDeleteConfirm: string;
+  bulkKeepUnchanged: string;
+  bulkAddTags: string;
+  bulkRemoveTags: string;
+  bulkApply: string;
+  bulkSkipSshConfigNote: string;
+  bulkEnable: string;
+  bulkDisable: string;
+  bulkNoneClear: string;
+  bulkTagsHint: string;
+  bulkTitle: string;
+  // UI/UX Polish strings
+  workspaceEmptyHint: string;
+  workspaceUpdateCurrent: string;
+  workspaceSavedToast: string;
+  pfStartAll: string;
+  pfStopAll: string;
+  pfNewRule: string;
+  pfStartTunnel: string;
+  pfStopTunnel: string;
+  pfAutoStartLabel: string;
+  pfCopyEndpoint: string;
+  pfCopied: string;
+  dockerLogsWaiting: string;
+  dockerLogsEmpty: string;
+  dockerLogsLinesCount: string;
+  dockerLogsShortcutHint: string;
+  dockerLogsReconnect: string;
+  foldersEmptyFolderTitle: string;
+  foldersEmptyFolderDesc: string;
+  foldersNewMachineInFolder: string;
+  foldersResetFilters: string;
+  bulkChangesCount: string;
+  bulkNoChanges: string;
+  bulkQuickFolders: string;
+  // Wave 3: Route, Session Logs, SFTP Queue, Auto-Reconnect, Keyword Highlights
+  navSessionLogs: string;
+  hostRoutePreviewLabel: string;
+  hostRouteDirectLabel: string;
+  hostRouteCycleWarning: string;
+  termSessionLogsBtn: string;
+  termHighlightToggle: string;
+  termAutoReconnectBanner: string;
+  termReconnectNow: string;
+  termCancelAutoReconnect: string;
+  termConnectionInterrupted: string;
+  termPasswordPlaceholder: string;
+  termReconnectManual: string;
+  termAutoReconnectStopped: string;
+  logsTitle: string;
+  logsSubtitle: string;
+  logsSearchPlaceholder: string;
+  logsFilterPlaceholder: string;
+  logsEmpty: string;
+  logsSelectPrompt: string;
+  logsLoadMore: string;
+  logsCopy: string;
+  logsCopied: string;
+  logsDownload: string;
+  logsDelete: string;
+  logsDeleteConfirm: string;
+  logsCleanupBtn: string;
+  logsClearOlder7: string;
+  logsClearOlder30: string;
+  logsClearAll: string;
+  logsClearAllConfirm: string;
+  logsLevelAll: string;
+  logsLevelError: string;
+  logsLevelWarn: string;
+  logsLevelInfo: string;
+  logsWrap: string;
+  logsLinesCount: string;
+  logsShortcutHint: string;
+  logsRefresh: string;
+  sftpQueueTitle: string;
+  sftpQueueRunning: string;
+  sftpQueueQueued: string;
+  sftpQueueCompleted: string;
+  sftpQueueFailed: string;
+  sftpQueueCancelled: string;
+  sftpQueueRetry: string;
+  sftpQueueRetryFailed: string;
+  sftpQueueCancel: string;
+  sftpQueueClearDone: string;
+  sftpQueueRemove: string;
+  sftpQueueCollapse: string;
+  sftpQueueExpand: string;
+  sftpDropIntoFolder: string;
+  sftpBulkChmodTitle: string;
+  sftpLocalTitle: string;
+  sftpFilterPlaceholder: string;
+  sftpNewFolderTitle: string;
+  sftpFolderNameLabel: string;
+  sftpParentDirLabel: string;
+  sftpRenameTitle: string;
+  sftpNewNameLabel: string;
+  sftpDeleteTitleSingle: string;
+  sftpDeleteTitleMulti: string;
+  sftpDeleteConfirmSingle: string;
+  sftpDeleteConfirmMulti: string;
+  sftpChmodOwner: string;
+  sftpChmodGroup: string;
+  sftpChmodOthers: string;
+  sftpChmodRead: string;
+  sftpChmodWrite: string;
+  sftpChmodExec: string;
+  sftpChmodOctal: string;
+  sftpCancel: string;
+  sftpCreate: string;
+  sftpRename: string;
+  sftpApply: string;
+  sftpDelete: string;
+  sftpDirEmpty: string;
+  sftpNoHostSelected: string;
+  sftpNoHostSelectedDesc: string;
+  sftpColName: string;
+  sftpColSize: string;
+  sftpColPerms: string;
+  sftpColModified: string;
+  sftpParentLabel: string;
+  settingsAutoReconnectLabel: string;
+  settingsAutoReconnectDesc: string;
+  settingsHighlightsTitle: string;
+  settingsHighlightsDesc: string;
+  settingsHighlightsMasterLabel: string;
+  settingsHighlightsAddRule: string;
+  settingsHighlightsReset: string;
+  settingsHighlightsPatternPlaceholder: string;
+  settingsHighlightsRegex: string;
+  settingsHighlightsCaseSensitive: string;
+  settingsHighlightsEmpty: string;
+  settingsHighlightsColorDanger: string;
+  settingsHighlightsColorWarning: string;
+  settingsHighlightsColorSuccess: string;
+  settingsHighlightsColorInfo: string;
+  settingsHighlightsColorAccent: string;
+  settingsHighlightsColorPurple: string;
+  settingsHighlightsPreviewLabel: string;
 }
 
 const VI_STRINGS: AppI18nStrings = {
@@ -279,8 +511,9 @@ const VI_STRINGS: AppI18nStrings = {
   newLocalShell: "Mở Terminal nội bộ",
 
   cmdPalettePlaceholder:
-    "Tìm máy chủ SSH, mở SFTP, chạy Snippet hoặc bật Port Forwarding...",
+    "Tìm host, gõ user@host:port để nối nhanh, chạy Snippet hoặc bật Tunnel...",
   cmdPaletteNoResults: "Không tìm thấy kết quả phù hợp.",
+  cmdPaletteSectionQuickConnect: "Kết nối nhanh (Quick Connect)",
   cmdPaletteSectionHosts: "Máy chủ SSH & SFTP",
   cmdPaletteSectionSnippets: "Đoạn lệnh nhanh (Snippets)",
   cmdPaletteSectionPortForward: "Chuyển tiếp cổng (Port Forwarding)",
@@ -289,13 +522,28 @@ const VI_STRINGS: AppI18nStrings = {
   cmdActionOpenSftp: "Mở SFTP",
   cmdActionRunSnippet: "Chèn vào Terminal",
   cmdActionToggleTunnel: "Bật/Tắt Tunnel",
+  cmdActionQuickConnect: "Nối nhanh",
+  cmdActionSaveAndConnect: "Lưu & Nối",
+  cmdPaletteNavHint: "↑/↓ Di chuyển · Enter Thực thi · ⇧Enter Mở SFTP · Esc Đóng",
+  cmdPaletteRecent: "Gần đây",
+  cmdTunnelStart: "Bật Tunnel",
+  cmdTunnelStop: "Đang chạy (Dừng)",
 
   termSearchPlaceholder: "Tìm trong Terminal (Enter / Shift+Enter)...",
+  termSearchCaseSensitive: "Phân biệt hoa/thường (Aa)",
+  termSearchWholeWord: "Khớp nguyên từ (\\b)",
+  termSearchRegex: "Biểu thức chính quy (Regex .*)",
+  termSearchInvalidRegex: "Regex không hợp lệ",
+  termSaveQuickHost: "Lưu Host",
+  termQuickHostSaved: "Đã lưu vào danh sách Hosts",
   termBroadcastLabel: "Multi-Exec",
   termBroadcastActive: "Đang gõ đồng thời tất cả Pane",
   termSnippetsDrawer: "Snippets nhanh",
   termRunSnippetHere: "Chạy trong Pane này",
   termFillVariablesTitle: "Điền tham số cho Snippet",
+  termFillVariablesDesc: "Điền giá trị cho các biến động trước khi thực thi",
+  termFillVariablesPlaceholder: "Nhập giá trị cho",
+  snippetVarHint: "Hỗ trợ biến động: {{name}} hoặc giá trị mặc định {{port:8080}}",
   termRunBtn: "Thực thi",
   termCancelBtn: "Hủy",
   termSessionLogStart: "Ghi Log phiên",
@@ -340,6 +588,26 @@ const VI_STRINGS: AppI18nStrings = {
   sftpNewFile: "Tạo tệp mới",
   sftpRefresh: "Làm mới",
   sftpToggleHidden: "Ẩn/Hiện tệp ẩn",
+  sftpSelectedCount: (n) => `Đã chọn ${n}`,
+  sftpDropToUpload: "Thả tệp vào đây để tải lên Remote",
+  sftpDropToDownload: "Thả tệp vào đây để tải về Local",
+  sftpEditorFind: "Tìm...",
+  sftpEditorReplace: "Thay thế...",
+  sftpEditorReplaceAll: "Tất cả",
+  sftpEditorUnsavedTitle: "Bạn có thay đổi chưa lưu. Đóng trình chỉnh sửa?",
+  sftpEditorDiscard: "Bỏ thay đổi",
+  sftpEditorKeepEditing: "Tiếp tục sửa",
+  sftpEditorSaveAndClose: "Lưu & Đóng",
+  sftpEditorSave: "Lưu",
+  sftpClearSelection: "Bỏ chọn",
+  sftpEditorLines: "dòng",
+  sftpEditorChars: "ký tự",
+  sftpEditorSaving: "Đang lưu...",
+  sftpEditorNewFileTitle: "Tệp mới",
+  sftpEditorFileNameLabel: "Tên tệp *",
+  batchSelectMachines: "Chọn máy chủ đích",
+  batchOrGroups: "Hoặc chọn cả nhóm máy",
+  batchRunNow: "Chạy ngay",
 
   settingsLanguageLabel: "Ngôn ngữ giao diện (Language)",
   settingsLanguageDesc: "Chuyển đổi ngôn ngữ hiển thị giữa Tiếng Việt và Tiếng Anh",
@@ -564,6 +832,196 @@ const VI_STRINGS: AppI18nStrings = {
   vpsUsersNoLocalKeys: "Kho key của ssh-box đang trống.",
   vpsUsersRootReadOnly: "Tài khoản root chỉ xem được ở đây.",
   vpsUsersSudoModes: { none: "Không có sudo", noPassword: "Sudo không cần mật khẩu", withPassword: "Sudo có mật khẩu" },
+  workspacesBtn: "Không gian làm việc",
+  workspacesTitle: "Saved Workspaces",
+  workspaceSaveCurrent: "Lưu các tab đang mở",
+  workspaceNamePlaceholder: "VD: Prod Ops, Debug API...",
+  workspaceSaveBtn: "Lưu",
+  workspaceEmpty: "Chưa có workspace nào được lưu.",
+  workspaceLaunch: "Mở",
+  workspaceTabsPanes: "{tabs} tab · {panes} pane",
+  workspaceSkippedNotice: "Đã bỏ qua {n} pane do host không còn tồn tại hoặc không hỗ trợ.",
+  cmdPaletteSectionWorkspaces: "Workspaces đã lưu",
+  pfAutoReconnect: "Tự kết nối lại",
+  pfAutoReconnectLabel: "Tự động kết nối lại khi SSH bị ngắt",
+  pfCheckHealth: "Kiểm tra sức khỏe",
+  pfCheckAll: "Kiểm tra tất cả",
+  pfHealthy: "Ổn định",
+  pfReconnecting: "Đang kết nối lại",
+  pfDown: "Mất kết nối",
+  pfDegraded: "Chập chờn",
+  pfUnknown: "Chưa kiểm tra",
+  pfLatencyMs: "{ms}ms",
+  dockerLogsLive: "LIVE",
+  dockerLogsPaused: "TẠM DỪNG",
+  dockerLogsStopped: "ĐÃ DỪNG",
+  dockerLogsFollow: "Follow (-f)",
+  dockerLogsTimestamps: "Thời gian (-t)",
+  dockerLogsPause: "Tạm dừng",
+  dockerLogsResume: "Tiếp tục",
+  dockerLogsAutoScroll: "Tự cuộn",
+  dockerLogsJumpBottom: "Xuống cuối",
+  dockerLogsWrap: "Xuống dòng",
+  dockerLogsSearchPlaceholder: "Lọc log...",
+  dockerLogsClear: "Xoá",
+  dockerLogsCopy: "Sao chép",
+  dockerLogsCopied: "Đã chép",
+  dockerLogsDownload: "Tải .log",
+  dockerLogsNewLines: "+{n} dòng mới",
+  foldersAllMachines: "Tất cả máy",
+  foldersTitle: "Thư mục",
+  foldersNew: "Thư mục mới",
+  foldersNewSubfolder: "Thêm thư mục con",
+  foldersRename: "Đổi tên",
+  foldersDelete: "Xoá",
+  foldersDeleteConfirm: "Xoá thư mục '{name}'? Các máy bên trong sẽ được chuyển về thư mục cha.",
+  foldersParent: "Thư mục cha",
+  foldersRoot: "Gốc (Root)",
+  bulkSelect: "Chọn nhiều",
+  bulkDone: "Xong",
+  bulkSelectedCount: "Đã chọn {n}",
+  bulkSelectAll: "Chọn hết ({n})",
+  bulkClear: "Bỏ chọn",
+  bulkMoveFolder: "Chuyển thư mục",
+  bulkEdit: "Sửa hàng loạt",
+  bulkConnect: "Kết nối",
+  bulkDelete: "Xoá",
+  bulkDeleteConfirm: "Xoá {n} máy custom đã chọn?",
+  bulkKeepUnchanged: "— Giữ nguyên —",
+  bulkAddTags: "Thêm nhãn",
+  bulkRemoveTags: "Gỡ nhãn",
+  bulkApply: "Áp dụng thay đổi",
+  bulkSkipSshConfigNote: "Các máy từ ~/.ssh/config sẽ không bị xoá.",
+  bulkEnable: "Bật",
+  bulkDisable: "Tắt",
+  bulkNoneClear: "(Bỏ gắn)",
+  bulkTagsHint: "Chọn tag để thêm hoặc gỡ khỏi các máy đã chọn.",
+  bulkTitle: "Chỉnh sửa hàng loạt ({n} máy)",
+  workspaceEmptyHint: "Mở các tab SSH hoặc chia pane, sau đó quay lại đây để lưu bố cục.",
+  workspaceUpdateCurrent: "Cập nhật bằng bố cục hiện tại",
+  workspaceSavedToast: "Đã lưu workspace \"{name}\"",
+  pfStartAll: "Bật tất cả",
+  pfStopAll: "Dừng tất cả",
+  pfNewRule: "Thêm Tunnel",
+  pfStartTunnel: "Bật Tunnel",
+  pfStopTunnel: "Dừng Tunnel",
+  pfAutoStartLabel: "Tự động bật khi mở ứng dụng",
+  pfCopyEndpoint: "Sao chép địa chỉ",
+  pfCopied: "Đã chép",
+  dockerLogsWaiting: "Đang chờ log từ container...",
+  dockerLogsEmpty: "Không có dữ liệu log.",
+  dockerLogsLinesCount: "{shown} / {total} dòng",
+  dockerLogsShortcutHint: "⌘F tìm · Esc đóng",
+  dockerLogsReconnect: "Kết nối lại stream",
+  foldersEmptyFolderTitle: "Chưa có máy chủ nào phù hợp",
+  foldersEmptyFolderDesc: "Thêm máy mới vào thư mục này hoặc đặt lại bộ lọc tìm kiếm.",
+  foldersNewMachineInFolder: "Thêm máy mới",
+  foldersResetFilters: "Đặt lại bộ lọc",
+  bulkChangesCount: "Áp dụng ({n} thay đổi)",
+  bulkNoChanges: "Chưa có thay đổi nào",
+  bulkQuickFolders: "Chọn nhanh:",
+  navSessionLogs: "Nhật ký phiên",
+  hostRoutePreviewLabel: "Lộ trình kết nối",
+  hostRouteDirectLabel: "Trực tiếp",
+  hostRouteCycleWarning: "Cảnh báo: cấu hình Jump Host đang tạo vòng lặp!",
+  termSessionLogsBtn: "Xem nhật ký phiên",
+  termHighlightToggle: "Bật/tắt tô sáng từ khóa",
+  termAutoReconnectBanner: "Mất kết nối — tự động kết nối lại sau {s}s (lần {attempt}/{max})",
+  termReconnectNow: "Kết nối ngay",
+  termCancelAutoReconnect: "Huỷ",
+  termConnectionInterrupted: "Kết nối bị gián đoạn:",
+  termPasswordPlaceholder: "Mật khẩu / cụm mật khẩu (tuỳ chọn)",
+  termReconnectManual: "Kết nối lại (Enter)",
+  termAutoReconnectStopped: "Đã dừng tự động kết nối lại.",
+  logsTitle: "Nhật ký phiên SSH",
+  logsSubtitle: "Xem lại, tìm kiếm toàn văn và quản lý tệp .log đã ghi",
+  logsSearchPlaceholder: "Tìm theo tên máy hoặc nội dung log...",
+  logsFilterPlaceholder: "Lọc trong tệp hiện tại...",
+  logsEmpty: "Chưa có nhật ký phiên nào.",
+  logsSelectPrompt: "Chọn một tệp nhật ký ở bên trái để xem chi tiết.",
+  logsLoadMore: "Tải thêm",
+  logsCopy: "Sao chép",
+  logsCopied: "Đã chép",
+  logsDownload: "Tải .log",
+  logsDelete: "Xoá",
+  logsDeleteConfirm: "Xoá tệp nhật ký '{name}'?",
+  logsCleanupBtn: "Dọn dẹp",
+  logsClearOlder7: "Xoá cũ hơn 7 ngày",
+  logsClearOlder30: "Xoá cũ hơn 30 ngày",
+  logsClearAll: "Xoá tất cả",
+  logsClearAllConfirm: "Xoá toàn bộ tệp nhật ký phiên?",
+  logsLevelAll: "Tất cả",
+  logsLevelError: "Lỗi",
+  logsLevelWarn: "Cảnh báo",
+  logsLevelInfo: "Thông tin",
+  logsWrap: "Xuống dòng",
+  logsLinesCount: "{shown} / {total} dòng",
+  logsShortcutHint: "⌘F tìm · Esc đóng",
+  logsRefresh: "Làm mới",
+  sftpQueueTitle: "Hàng đợi truyền tệp",
+  sftpQueueRunning: "Đang chạy",
+  sftpQueueQueued: "Đang chờ",
+  sftpQueueCompleted: "Hoàn tất",
+  sftpQueueFailed: "Lỗi",
+  sftpQueueCancelled: "Đã huỷ",
+  sftpQueueRetry: "Thử lại",
+  sftpQueueRetryFailed: "Thử lại lỗi",
+  sftpQueueCancel: "Huỷ",
+  sftpQueueClearDone: "Dọn xong",
+  sftpQueueRemove: "Gỡ",
+  sftpQueueCollapse: "Thu gọn",
+  sftpQueueExpand: "Mở rộng",
+  sftpDropIntoFolder: "Thả vào {folder}",
+  sftpBulkChmodTitle: "Phân quyền ({n} mục)",
+  sftpLocalTitle: "Máy cục bộ",
+  sftpFilterPlaceholder: "Lọc tệp...",
+  sftpNewFolderTitle: "Tạo thư mục mới",
+  sftpFolderNameLabel: "Tên thư mục *",
+  sftpParentDirLabel: "Thư mục cha",
+  sftpRenameTitle: "Đổi tên mục",
+  sftpNewNameLabel: "Tên mới *",
+  sftpDeleteTitleSingle: "Xoá mục",
+  sftpDeleteTitleMulti: "Xoá {n} mục",
+  sftpDeleteConfirmSingle: "Bạn có chắc chắn muốn xoá vĩnh viễn",
+  sftpDeleteConfirmMulti: "Bạn có chắc chắn muốn xoá vĩnh viễn {n} mục đã chọn?",
+  sftpChmodOwner: "Chủ sở hữu",
+  sftpChmodGroup: "Nhóm",
+  sftpChmodOthers: "Người khác",
+  sftpChmodRead: "Đọc",
+  sftpChmodWrite: "Ghi",
+  sftpChmodExec: "Thực thi",
+  sftpChmodOctal: "Mã bát phân (Octal)",
+  sftpCancel: "Huỷ",
+  sftpCreate: "Tạo",
+  sftpRename: "Đổi tên",
+  sftpApply: "Áp dụng",
+  sftpDelete: "Xoá",
+  sftpDirEmpty: "Thư mục trống",
+  sftpNoHostSelected: "Chưa chọn máy chủ SSH.",
+  sftpNoHostSelectedDesc: "Thêm máy chủ ở mục Máy chủ hoặc chọn từ danh sách phía trên.",
+  sftpColName: "Tên",
+  sftpColSize: "Kích thước",
+  sftpColPerms: "Quyền",
+  sftpColModified: "Sửa đổi",
+  sftpParentLabel: "Thư mục cha",
+  settingsAutoReconnectLabel: "Tự động kết nối lại khi mất mạng",
+  settingsAutoReconnectDesc: "Hiển thị thanh đếm ngược (exponential backoff) và giữ nguyên scrollback cũ khi phiên SSH bị ngắt bất ngờ",
+  settingsHighlightsTitle: "Quy tắc tô sáng từ khoá",
+  settingsHighlightsDesc: "Định nghĩa các mẫu từ khoá hoặc Regex để tô nổi bật log trong Terminal và trình xem Nhật ký phiên",
+  settingsHighlightsMasterLabel: "Bật tô sáng từ khoá tuỳ chỉnh",
+  settingsHighlightsAddRule: "Thêm quy tắc",
+  settingsHighlightsReset: "Khôi phục mặc định",
+  settingsHighlightsPatternPlaceholder: "Từ khoá hoặc Regex...",
+  settingsHighlightsRegex: "Regex",
+  settingsHighlightsCaseSensitive: "Phân biệt hoa/thường",
+  settingsHighlightsEmpty: "Chưa có quy tắc tô sáng nào.",
+  settingsHighlightsColorDanger: "Đỏ (Nguy hiểm)",
+  settingsHighlightsColorWarning: "Vàng (Cảnh báo)",
+  settingsHighlightsColorSuccess: "Xanh lá (Thành công)",
+  settingsHighlightsColorInfo: "Xanh dương (Thông tin)",
+  settingsHighlightsColorAccent: "Xanh ngọc (Nhấn)",
+  settingsHighlightsColorPurple: "Tím (Môi trường)",
+  settingsHighlightsPreviewLabel: "Xem trước",
 };
 
 const EN_STRINGS: AppI18nStrings = {
@@ -587,8 +1045,9 @@ const EN_STRINGS: AppI18nStrings = {
   newLocalShell: "New Local Shell",
 
   cmdPalettePlaceholder:
-    "Search SSH hosts, open SFTP, run snippets, or toggle port forwarding...",
+    "Search hosts, type user@host:port to quick connect, run snippets, or toggle tunnels...",
   cmdPaletteNoResults: "No matching results found.",
+  cmdPaletteSectionQuickConnect: "Quick Connect",
   cmdPaletteSectionHosts: "SSH Machines & SFTP",
   cmdPaletteSectionSnippets: "Quick Snippets",
   cmdPaletteSectionPortForward: "Port Forwarding Rules",
@@ -597,13 +1056,28 @@ const EN_STRINGS: AppI18nStrings = {
   cmdActionOpenSftp: "Open SFTP",
   cmdActionRunSnippet: "Insert into Terminal",
   cmdActionToggleTunnel: "Toggle Tunnel",
+  cmdActionQuickConnect: "Quick Connect",
+  cmdActionSaveAndConnect: "Save & Connect",
+  cmdPaletteNavHint: "↑/↓ Navigate · Enter Run · ⇧Enter Open SFTP · Esc Close",
+  cmdPaletteRecent: "Recent",
+  cmdTunnelStart: "Start Tunnel",
+  cmdTunnelStop: "Running (Stop)",
 
   termSearchPlaceholder: "Find in terminal (Enter / Shift+Enter)...",
+  termSearchCaseSensitive: "Case Sensitive (Aa)",
+  termSearchWholeWord: "Whole Word (\\b)",
+  termSearchRegex: "Regular Expression (.*)",
+  termSearchInvalidRegex: "Invalid regex",
+  termSaveQuickHost: "Save Host",
+  termQuickHostSaved: "Saved to Hosts",
   termBroadcastLabel: "Multi-Exec",
   termBroadcastActive: "Broadcasting input to all panes",
   termSnippetsDrawer: "Quick Snippets",
   termRunSnippetHere: "Run in Active Pane",
   termFillVariablesTitle: "Fill Snippet Variables",
+  termFillVariablesDesc: "Enter values for dynamic variables before running",
+  termFillVariablesPlaceholder: "Enter value for",
+  snippetVarHint: "Supports variables: {{name}} or default values {{port:8080}}",
   termRunBtn: "Execute",
   termCancelBtn: "Cancel",
   termSessionLogStart: "Record Session",
@@ -648,6 +1122,26 @@ const EN_STRINGS: AppI18nStrings = {
   sftpNewFile: "New File",
   sftpRefresh: "Refresh",
   sftpToggleHidden: "Toggle Hidden Files",
+  sftpSelectedCount: (n) => `${n} selected`,
+  sftpDropToUpload: "Drop files here to upload to Remote",
+  sftpDropToDownload: "Drop files here to download to Local",
+  sftpEditorFind: "Find...",
+  sftpEditorReplace: "Replace...",
+  sftpEditorReplaceAll: "All",
+  sftpEditorUnsavedTitle: "You have unsaved changes. Close editor?",
+  sftpEditorDiscard: "Discard",
+  sftpEditorKeepEditing: "Keep Editing",
+  sftpEditorSaveAndClose: "Save & Close",
+  sftpEditorSave: "Save",
+  sftpClearSelection: "Clear",
+  sftpEditorLines: "lines",
+  sftpEditorChars: "chars",
+  sftpEditorSaving: "Saving...",
+  sftpEditorNewFileTitle: "New File",
+  sftpEditorFileNameLabel: "File Name *",
+  batchSelectMachines: "Select Target Machines",
+  batchOrGroups: "Or Entire Machine Groups",
+  batchRunNow: "Run Now",
 
   settingsLanguageLabel: "Interface Language (Ngôn ngữ)",
   settingsLanguageDesc: "Switch UI display language between Tiếng Việt and English",
@@ -872,31 +1366,247 @@ const EN_STRINGS: AppI18nStrings = {
   vpsUsersNoLocalKeys: "ssh-box has no saved keys.",
   vpsUsersRootReadOnly: "The root account is read only here.",
   vpsUsersSudoModes: { none: "No sudo", noPassword: "Sudo without password", withPassword: "Sudo with password" },
+  workspacesBtn: "Workspaces",
+  workspacesTitle: "Saved Workspaces",
+  workspaceSaveCurrent: "Save current tabs & splits",
+  workspaceNamePlaceholder: "e.g. Prod Ops, Debug API...",
+  workspaceSaveBtn: "Save",
+  workspaceEmpty: "No saved workspaces yet.",
+  workspaceLaunch: "Open",
+  workspaceTabsPanes: "{tabs} tabs · {panes} panes",
+  workspaceSkippedNotice: "Skipped {n} pane(s) because their host no longer exists or is unsupported.",
+  cmdPaletteSectionWorkspaces: "Saved Workspaces",
+  pfAutoReconnect: "Auto-reconnect",
+  pfAutoReconnectLabel: "Auto-reconnect if SSH connection drops",
+  pfCheckHealth: "Check health",
+  pfCheckAll: "Check Health",
+  pfHealthy: "Healthy",
+  pfReconnecting: "Reconnecting",
+  pfDown: "Down",
+  pfDegraded: "Degraded",
+  pfUnknown: "Unknown",
+  pfLatencyMs: "{ms}ms",
+  dockerLogsLive: "LIVE",
+  dockerLogsPaused: "PAUSED",
+  dockerLogsStopped: "STOPPED",
+  dockerLogsFollow: "Follow (-f)",
+  dockerLogsTimestamps: "Timestamps (-t)",
+  dockerLogsPause: "Pause",
+  dockerLogsResume: "Resume",
+  dockerLogsAutoScroll: "Auto-scroll",
+  dockerLogsJumpBottom: "Jump to bottom",
+  dockerLogsWrap: "Wrap",
+  dockerLogsSearchPlaceholder: "Filter logs...",
+  dockerLogsClear: "Clear",
+  dockerLogsCopy: "Copy",
+  dockerLogsCopied: "Copied",
+  dockerLogsDownload: "Download .log",
+  dockerLogsNewLines: "+{n} new lines",
+  foldersAllMachines: "All Machines",
+  foldersTitle: "Folders",
+  foldersNew: "New Folder",
+  foldersNewSubfolder: "New Subfolder",
+  foldersRename: "Rename",
+  foldersDelete: "Delete",
+  foldersDeleteConfirm: "Delete folder '{name}'? Machines inside will move to the parent folder.",
+  foldersParent: "Parent Folder",
+  foldersRoot: "Root",
+  bulkSelect: "Select",
+  bulkDone: "Done",
+  bulkSelectedCount: "{n} selected",
+  bulkSelectAll: "Select All ({n})",
+  bulkClear: "Clear",
+  bulkMoveFolder: "Move Folder",
+  bulkEdit: "Bulk Edit",
+  bulkConnect: "Connect",
+  bulkDelete: "Delete",
+  bulkDeleteConfirm: "Delete {n} selected custom machine(s)?",
+  bulkKeepUnchanged: "— Keep unchanged —",
+  bulkAddTags: "Add tags",
+  bulkRemoveTags: "Remove tags",
+  bulkApply: "Apply Changes",
+  bulkSkipSshConfigNote: "Hosts from ~/.ssh/config will be skipped on delete.",
+  bulkEnable: "Enable",
+  bulkDisable: "Disable",
+  bulkNoneClear: "(Clear)",
+  bulkTagsHint: "Select tags to add or remove across selected machines.",
+  bulkTitle: "Bulk Edit ({n} machines)",
+  workspaceEmptyHint: "Open SSH tabs or split panes, then return here to save your layout.",
+  workspaceUpdateCurrent: "Update with current layout",
+  workspaceSavedToast: "Saved workspace \"{name}\"",
+  pfStartAll: "Start All",
+  pfStopAll: "Stop All",
+  pfNewRule: "New Rule",
+  pfStartTunnel: "Start Tunnel",
+  pfStopTunnel: "Stop Tunnel",
+  pfAutoStartLabel: "Start automatically when the app opens",
+  pfCopyEndpoint: "Copy endpoint",
+  pfCopied: "Copied",
+  dockerLogsWaiting: "Waiting for container logs...",
+  dockerLogsEmpty: "No log output.",
+  dockerLogsLinesCount: "{shown} / {total} lines",
+  dockerLogsShortcutHint: "⌘F find · Esc close",
+  dockerLogsReconnect: "Reconnect log stream",
+  foldersEmptyFolderTitle: "No matching machines",
+  foldersEmptyFolderDesc: "Add a new machine in this folder or reset your active filters.",
+  foldersNewMachineInFolder: "New Machine",
+  foldersResetFilters: "Reset filters",
+  bulkChangesCount: "Apply ({n} changes)",
+  bulkNoChanges: "No changes selected",
+  bulkQuickFolders: "Quick pick:",
+  navSessionLogs: "Session Logs",
+  hostRoutePreviewLabel: "Connection Route",
+  hostRouteDirectLabel: "Direct",
+  hostRouteCycleWarning: "Warning: Jump Host configuration creates a cycle!",
+  termSessionLogsBtn: "View session logs",
+  termHighlightToggle: "Toggle keyword highlights",
+  termAutoReconnectBanner: "Disconnected — reconnecting in {s}s (attempt {attempt}/{max})",
+  termReconnectNow: "Reconnect now",
+  termCancelAutoReconnect: "Cancel",
+  termConnectionInterrupted: "Connection Interrupted:",
+  termPasswordPlaceholder: "Password / Passphrase (optional)",
+  termReconnectManual: "Reconnect (Enter)",
+  termAutoReconnectStopped: "Auto-reconnect stopped.",
+  logsTitle: "SSH Session Logs",
+  logsSubtitle: "Browse, full-text search, and manage recorded .log files",
+  logsSearchPlaceholder: "Search by host or log content...",
+  logsFilterPlaceholder: "Filter inside current log...",
+  logsEmpty: "No session logs found.",
+  logsSelectPrompt: "Select a log file on the left to inspect its content.",
+  logsLoadMore: "Load more",
+  logsCopy: "Copy",
+  logsCopied: "Copied",
+  logsDownload: "Download .log",
+  logsDelete: "Delete",
+  logsDeleteConfirm: "Delete log file '{name}'?",
+  logsCleanupBtn: "Cleanup",
+  logsClearOlder7: "Delete older than 7 days",
+  logsClearOlder30: "Delete older than 30 days",
+  logsClearAll: "Clear all",
+  logsClearAllConfirm: "Delete all session log files?",
+  logsLevelAll: "All",
+  logsLevelError: "Error",
+  logsLevelWarn: "Warn",
+  logsLevelInfo: "Info",
+  logsWrap: "Wrap",
+  logsLinesCount: "{shown} / {total} lines",
+  logsShortcutHint: "⌘F find · Esc close",
+  logsRefresh: "Refresh",
+  sftpQueueTitle: "Transfer Queue",
+  sftpQueueRunning: "Running",
+  sftpQueueQueued: "Queued",
+  sftpQueueCompleted: "Completed",
+  sftpQueueFailed: "Failed",
+  sftpQueueCancelled: "Cancelled",
+  sftpQueueRetry: "Retry",
+  sftpQueueRetryFailed: "Retry failed",
+  sftpQueueCancel: "Cancel",
+  sftpQueueClearDone: "Clear done",
+  sftpQueueRemove: "Remove",
+  sftpQueueCollapse: "Collapse",
+  sftpQueueExpand: "Expand",
+  sftpDropIntoFolder: "Drop into {folder}",
+  sftpBulkChmodTitle: "Permissions ({n} items)",
+  sftpLocalTitle: "Local System",
+  sftpFilterPlaceholder: "Filter files...",
+  sftpNewFolderTitle: "Create New Folder",
+  sftpFolderNameLabel: "Folder Name *",
+  sftpParentDirLabel: "Parent Directory",
+  sftpRenameTitle: "Rename Item",
+  sftpNewNameLabel: "New Name *",
+  sftpDeleteTitleSingle: "Delete Item",
+  sftpDeleteTitleMulti: "Delete {n} Items",
+  sftpDeleteConfirmSingle: "Are you sure you want to permanently delete",
+  sftpDeleteConfirmMulti: "Are you sure you want to permanently delete {n} selected items?",
+  sftpChmodOwner: "Owner",
+  sftpChmodGroup: "Group",
+  sftpChmodOthers: "Others",
+  sftpChmodRead: "Read",
+  sftpChmodWrite: "Write",
+  sftpChmodExec: "Execute",
+  sftpChmodOctal: "Octal Mode",
+  sftpCancel: "Cancel",
+  sftpCreate: "Create",
+  sftpRename: "Rename",
+  sftpApply: "Apply",
+  sftpDelete: "Delete",
+  sftpDirEmpty: "Directory is empty",
+  sftpNoHostSelected: "No SSH machine selected.",
+  sftpNoHostSelectedDesc: "Add a machine in the Machines tab or choose one from the selector above.",
+  sftpColName: "Name",
+  sftpColSize: "Size",
+  sftpColPerms: "Perms",
+  sftpColModified: "Modified",
+  sftpParentLabel: "Parent",
+  settingsAutoReconnectLabel: "Auto-reconnect dropped SSH sessions",
+  settingsAutoReconnectDesc: "Show an exponential-backoff countdown banner and preserve scrollback when an SSH session drops unexpectedly",
+  settingsHighlightsTitle: "Keyword Highlight Rules",
+  settingsHighlightsDesc: "Define literal or regex patterns with semantic colors to highlight output in Terminals and Session Logs",
+  settingsHighlightsMasterLabel: "Enable custom keyword highlighting",
+  settingsHighlightsAddRule: "Add rule",
+  settingsHighlightsReset: "Reset defaults",
+  settingsHighlightsPatternPlaceholder: "Keyword or regex...",
+  settingsHighlightsRegex: "Regex",
+  settingsHighlightsCaseSensitive: "Case sensitive",
+  settingsHighlightsEmpty: "No highlight rules configured.",
+  settingsHighlightsColorDanger: "Red (Danger)",
+  settingsHighlightsColorWarning: "Amber (Warning)",
+  settingsHighlightsColorSuccess: "Green (Success)",
+  settingsHighlightsColorInfo: "Sky (Info)",
+  settingsHighlightsColorAccent: "Teal (Accent)",
+  settingsHighlightsColorPurple: "Violet (Env)",
+  settingsHighlightsPreviewLabel: "Preview",
 };
 
 export function getI18n(lang?: AppLanguage): AppI18nStrings {
   return lang === "en" ? EN_STRINGS : VI_STRINGS;
 }
 
-export function extractSnippetVariables(code: string): string[] {
-  const regex = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
-  const vars: string[] = [];
+export interface SnippetVariableDef {
+  name: string;
+  defaultValue: string;
+}
+
+const SNIPPET_VAR_RE = /\{\{\s*([a-zA-Z0-9_.-]+)(?:\s*:\s*([^}]*))?\s*\}\}/g;
+
+export function extractSnippetVariableDefs(code: string): SnippetVariableDef[] {
+  const regex = new RegExp(SNIPPET_VAR_RE.source, "g");
+  const defs: SnippetVariableDef[] = [];
+  const byName = new Map<string, SnippetVariableDef>();
   let match: RegExpExecArray | null;
   while ((match = regex.exec(code)) !== null) {
     const name = match[1].trim();
-    if (name && !vars.includes(name)) {
-      vars.push(name);
+    const defaultValue = (match[2] ?? "").trim();
+    if (!name) continue;
+    const existing = byName.get(name);
+    if (existing) {
+      if (!existing.defaultValue && defaultValue) {
+        existing.defaultValue = defaultValue;
+      }
+    } else {
+      const def = { name, defaultValue };
+      byName.set(name, def);
+      defs.push(def);
     }
   }
-  return vars;
+  return defs;
+}
+
+export function extractSnippetVariables(code: string): string[] {
+  return extractSnippetVariableDefs(code).map((v) => v.name);
 }
 
 export function interpolateSnippetVariables(
   code: string,
   values: Record<string, string>,
 ): string {
-  return code.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_, key: string) => {
+  const regex = new RegExp(SNIPPET_VAR_RE.source, "g");
+  return code.replace(regex, (_, key: string, defaultVal?: string) => {
     const trimmed = key.trim();
-    return values[trimmed] ?? "";
+    const provided = values[trimmed];
+    if (provided !== undefined && provided !== "") {
+      return provided;
+    }
+    return (defaultVal ?? "").trim();
   });
 }

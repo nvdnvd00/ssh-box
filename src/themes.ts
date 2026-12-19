@@ -1,5 +1,10 @@
 import type { ITheme } from "@xterm/xterm";
-import { parseShortcutOverrides } from "./shortcuts";
+import { parseShortcutOverrides } from "./shortcuts.ts";
+import {
+  DEFAULT_HIGHLIGHT_RULES,
+  sanitizeHighlightRules,
+  type KeywordHighlightRule,
+} from "./utils/highlightRules.ts";
 
 export type AppThemeId =
   | "zinc-dark"
@@ -66,6 +71,9 @@ export interface AppSettingsConfig {
   localShell: string;
   tmuxSshEnabled: boolean;
   tmuxLocalEnabled: boolean;
+  autoReconnectEnabled: boolean;
+  highlightRulesEnabled: boolean;
+  highlightRules: KeywordHighlightRule[];
   /** Shortcut id → combo the user picked; "" = unbound. Absent ids use the platform default. */
   shortcuts: Record<string, string>;
 }
@@ -546,6 +554,9 @@ export const DEFAULT_APP_SETTINGS: AppSettingsConfig = {
   localShell: "",
   tmuxSshEnabled: false,
   tmuxLocalEnabled: false,
+  autoReconnectEnabled: true,
+  highlightRulesEnabled: true,
+  highlightRules: DEFAULT_HIGHLIGHT_RULES,
   shortcuts: {},
 };
 
@@ -704,6 +715,15 @@ export function parseAppSettings(
       typeof parsed.tmuxLocalEnabled === "boolean"
         ? parsed.tmuxLocalEnabled
         : DEFAULT_APP_SETTINGS.tmuxLocalEnabled,
+    autoReconnectEnabled:
+      typeof parsed.autoReconnectEnabled === "boolean"
+        ? parsed.autoReconnectEnabled
+        : DEFAULT_APP_SETTINGS.autoReconnectEnabled,
+    highlightRulesEnabled:
+      typeof parsed.highlightRulesEnabled === "boolean"
+        ? parsed.highlightRulesEnabled
+        : DEFAULT_APP_SETTINGS.highlightRulesEnabled,
+    highlightRules: sanitizeHighlightRules(parsed.highlightRules),
     shortcuts: parseShortcutOverrides(parsed.shortcuts),
   };
 }

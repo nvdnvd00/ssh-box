@@ -12,6 +12,7 @@ interface SelectFieldProps {
   onChange: (value: string) => void;
   placeholder?: string;
   size?: "default" | "sm";
+  menuPlacement?: "bottom" | "top";
   className?: string;
 }
 
@@ -21,6 +22,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({
   onChange,
   placeholder = "Select...",
   size = "default",
+  menuPlacement = "bottom",
   className = "",
 }) => {
   const [open, setOpen] = useState(false);
@@ -40,15 +42,16 @@ export const SelectField: React.FC<SelectFieldProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.stopPropagation();
         setOpen(false);
       }
     };
 
     window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open]);
 
@@ -85,7 +88,11 @@ export const SelectField: React.FC<SelectFieldProps> = ({
       </button>
 
       {open && (
-        <div className="ui-popover-panel absolute left-0 right-0 top-full mt-1.5 z-50 max-h-56 overflow-y-auto rounded-xl bg-popover border border-border shadow-2xl p-1 space-y-0.5">
+        <div
+          className={`ui-popover-panel absolute left-0 right-0 z-50 max-h-56 overflow-y-auto rounded-xl bg-popover border border-border shadow-2xl p-1 space-y-0.5 ${
+            menuPlacement === "top" ? "bottom-full mb-1.5" : "top-full mt-1.5"
+          }`}
+        >
           {options.map((opt) => {
             const isSelected = opt.value === value;
             return (

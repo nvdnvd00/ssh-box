@@ -7,6 +7,8 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Instant, UNIX_EPOCH};
 
 fn local_command(program: &str) -> Command {
@@ -608,13 +610,81 @@ pub async fn transfer_entry_with_progress<F>(
     target_host_id: &str,
     target_dir: &str,
     prefer_fast_sync: bool,
+    on_progress: F,
+) -> Result<SftpTransferResult, String>
+where
+    F: FnMut(SftpTransferProgress),
+{
+    transfer_entry_with_progress_cancelable(
+        pool,
+        source_host_id,
+        source_path,
+        target_host_id,
+        target_dir,
+        prefer_fast_sync,
+        None,
+        None,
+        on_progress,
+    )
+    .await
+}
+
+fn is_transfer_cancelled(flag: Option<&Arc<AtomicBool>>) -> bool {
+    flag.map(|f| f.load(Ordering::Relaxed)).unwrap_or(false)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn transfer_entry_with_progress_cancelable<F>(
+    pool: &SshPool,
+    source_host_id: &str,
+    source_path: &str,
+    target_host_id: &str,
+    target_dir: &str,
+    prefer_fast_sync: bool,
+    transfer_id_override: Option<String>,
+    cancel_flag: Option<Arc<AtomicBool>>,
     mut on_progress: F,
 ) -> Result<SftpTransferResult, String>
 where
     F: FnMut(SftpTransferProgress),
 {
-    let transfer_id = format!("tx:{}", uuid::Uuid::new_v4());
+    let transfer_id = transfer_id_override
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("tx:{}", uuid::Uuid::new_v4()));
     let started_at = Instant::now();
+
+    if is_transfer_cancelled(cancel_flag.as_ref()) {
+        on_progress(SftpTransferProgress {
+            transfer_id,
+            file_name: Path::new(source_path)
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| source_path.to_string()),
+            direction: if source_host_id == "local" && target_host_id != "local" {
+                "upload".to_string()
+            } else if source_host_id != "local" && target_host_id == "local" {
+                "download".to_string()
+            } else if source_host_id == "local" && target_host_id == "local" {
+                "local".to_string()
+            } else {
+                "remote_to_remote".to_string()
+            },
+            mode: if prefer_fast_sync {
+                "fast_sync".to_string()
+            } else {
+                "chunk_stream".to_string()
+            },
+            mode_detail: "Cancelled".to_string(),
+            bytes_transferred: 0,
+            total_bytes: 0,
+            speed_bytes_per_sec: 0,
+            percent: 0,
+            status: "cancelled".to_string(),
+            error_message: Some("Transfer cancelled".to_string()),
+        });
+        return Err("Transfer cancelled".to_string());
+    }
 
     if source_host_id == "local" && target_host_id == "local" {
         let src = resolve_local_path(source_path);
@@ -742,6 +812,25 @@ where
             let mut buf = vec![0u8; SFTP_CHUNK_SIZE];
             let mut sent_bytes = 0u64;
             loop {
+                if is_transfer_cancelled(cancel_flag.as_ref()) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = channel.close().await;
+                    on_progress(SftpTransferProgress {
+                        transfer_id,
+                        file_name,
+                        direction: "upload".to_string(),
+                        mode,
+                        mode_detail: "Cancelled".to_string(),
+                        bytes_transferred: sent_bytes,
+                        total_bytes,
+                        speed_bytes_per_sec: 0,
+                        percent: ((sent_bytes.saturating_mul(100)) / total_bytes).min(99) as u8,
+                        status: "cancelled".to_string(),
+                        error_message: Some("Transfer cancelled".to_string()),
+                    });
+                    return Err("Transfer cancelled".to_string());
+                }
                 let n = stdout
                     .read(&mut buf)
                     .map_err(|e| format!("Failed reading local tar stream: {e}"))?;
@@ -893,6 +982,25 @@ where
                     .take()
                     .ok_or_else(|| "Failed to read gzip stdout".to_string())?;
                 loop {
+                    if is_transfer_cancelled(cancel_flag.as_ref()) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = channel.close().await;
+                        on_progress(SftpTransferProgress {
+                            transfer_id,
+                            file_name,
+                            direction: "upload".to_string(),
+                            mode,
+                            mode_detail: "Cancelled".to_string(),
+                            bytes_transferred: sent_bytes,
+                            total_bytes,
+                            speed_bytes_per_sec: 0,
+                            percent: ((sent_bytes.saturating_mul(100)) / total_bytes).min(99) as u8,
+                            status: "cancelled".to_string(),
+                            error_message: Some("Transfer cancelled".to_string()),
+                        });
+                        return Err("Transfer cancelled".to_string());
+                    }
                     let n = stdout
                         .read(&mut buf)
                         .map_err(|e| format!("Failed reading compressed stream: {e}"))?;
@@ -926,6 +1034,23 @@ where
                 let mut file = fs::File::open(&src)
                     .map_err(|e| format!("Failed to open local file '{}': {e}", src.display()))?;
                 loop {
+                    if is_transfer_cancelled(cancel_flag.as_ref()) {
+                        let _ = channel.close().await;
+                        on_progress(SftpTransferProgress {
+                            transfer_id,
+                            file_name,
+                            direction: "upload".to_string(),
+                            mode,
+                            mode_detail: "Cancelled".to_string(),
+                            bytes_transferred: sent_bytes,
+                            total_bytes,
+                            speed_bytes_per_sec: 0,
+                            percent: ((sent_bytes.saturating_mul(100)) / total_bytes).min(99) as u8,
+                            status: "cancelled".to_string(),
+                            error_message: Some("Transfer cancelled".to_string()),
+                        });
+                        return Err("Transfer cancelled".to_string());
+                    }
                     let n = file
                         .read(&mut buf)
                         .map_err(|e| format!("Failed reading local file chunk: {e}"))?;
@@ -1061,6 +1186,25 @@ where
             let mut exit_code: Option<u32> = None;
 
             while let Some(msg) = channel.wait().await {
+                if is_transfer_cancelled(cancel_flag.as_ref()) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = channel.close().await;
+                    on_progress(SftpTransferProgress {
+                        transfer_id,
+                        file_name,
+                        direction: "download".to_string(),
+                        mode,
+                        mode_detail: "Cancelled".to_string(),
+                        bytes_transferred: received_bytes,
+                        total_bytes,
+                        speed_bytes_per_sec: 0,
+                        percent: ((received_bytes.saturating_mul(100)) / total_bytes).min(99) as u8,
+                        status: "cancelled".to_string(),
+                        error_message: Some("Transfer cancelled".to_string()),
+                    });
+                    return Err("Transfer cancelled".to_string());
+                }
                 match msg {
                     ChannelMsg::Data { data } => {
                         stdin
@@ -1202,6 +1346,25 @@ where
             let mut exit_code: Option<u32> = None;
 
             while let Some(msg) = channel.wait().await {
+                if is_transfer_cancelled(cancel_flag.as_ref()) {
+                    let _ = channel.close().await;
+                    drop(out_file);
+                    let _ = fs::remove_file(&local_dest);
+                    on_progress(SftpTransferProgress {
+                        transfer_id,
+                        file_name,
+                        direction: "download".to_string(),
+                        mode,
+                        mode_detail: "Cancelled".to_string(),
+                        bytes_transferred: received_bytes,
+                        total_bytes,
+                        speed_bytes_per_sec: 0,
+                        percent: ((received_bytes.saturating_mul(100)) / total_bytes).min(99) as u8,
+                        status: "cancelled".to_string(),
+                        error_message: Some("Transfer cancelled".to_string()),
+                    });
+                    return Err("Transfer cancelled".to_string());
+                }
                 match msg {
                     ChannelMsg::Data { data } => {
                         out_file
@@ -1323,6 +1486,24 @@ where
         let mut bridged_bytes = 0u64;
 
         while let Some(msg) = src_channel.wait().await {
+            if is_transfer_cancelled(cancel_flag.as_ref()) {
+                let _ = src_channel.close().await;
+                let _ = dst_channel.close().await;
+                on_progress(SftpTransferProgress {
+                    transfer_id,
+                    file_name,
+                    direction: "remote_to_remote".to_string(),
+                    mode,
+                    mode_detail: "Cancelled".to_string(),
+                    bytes_transferred: bridged_bytes,
+                    total_bytes: bridged_bytes,
+                    speed_bytes_per_sec: 0,
+                    percent: 0,
+                    status: "cancelled".to_string(),
+                    error_message: Some("Transfer cancelled".to_string()),
+                });
+                return Err("Transfer cancelled".to_string());
+            }
             match msg {
                 ChannelMsg::Data { data } => {
                     for chunk in data.chunks(SFTP_CHUNK_SIZE) {
@@ -1532,5 +1713,28 @@ lrwxr-xr-x\t777\t12\t1700000300\tcurrent\n\
         });
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn cancels_transfer_immediately_when_cancel_flag_is_set() {
+        let pool = SshPool::default();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let cancel_flag = Arc::new(AtomicBool::new(true));
+        let mut events = Vec::new();
+        let res = rt.block_on(transfer_entry_with_progress_cancelable(
+            &pool,
+            "local",
+            "/tmp/example-file.txt",
+            "local",
+            "/tmp",
+            true,
+            Some("tx-custom-1".to_string()),
+            Some(cancel_flag),
+            |ev| events.push(ev),
+        ));
+        assert!(res.is_err());
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].transfer_id, "tx-custom-1");
+        assert_eq!(events[0].status, "cancelled");
     }
 }

@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   Check,
   Globe,
+  Highlighter,
   Info,
   Keyboard,
   KeyRound,
@@ -43,6 +44,12 @@ import { getI18n } from "../i18n";
 import { MachineTag, ResourcesStoreData } from "../types";
 import { SelectField } from "./SelectField";
 import { ShortcutSettings } from "./ShortcutSettings";
+import {
+  compileHighlightRules,
+  DEFAULT_HIGHLIGHT_RULES,
+  HighlightColorToken,
+  KeywordHighlightRule,
+} from "../utils/highlightRules";
 
 export type SettingsTabId =
   | "general"
@@ -721,6 +728,41 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                       </button>
                     </div>
 
+                    <div className="flex items-center justify-between px-4 py-3.5 gap-4">
+                      <div>
+                        <div className="text-[13px] font-medium text-foreground">
+                          {i18n.settingsAutoReconnectLabel}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground mt-0.5">
+                          {i18n.settingsAutoReconnectDesc}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={appSettings.autoReconnectEnabled}
+                        onClick={() =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            autoReconnectEnabled: !prev.autoReconnectEnabled,
+                          }))
+                        }
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                          appSettings.autoReconnectEnabled
+                            ? "bg-primary"
+                            : "bg-secondary"
+                        }`}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                            appSettings.autoReconnectEnabled
+                              ? "translate-x-5"
+                              : "translate-x-0"
+                          }`}
+                        />
+                      </button>
+                    </div>
+
                     <div className="flex items-center justify-between px-4 py-3.5">
                       <span className="text-[13px] font-medium text-foreground">
                         Alive Interval
@@ -1369,6 +1411,219 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                     </div>
                   </div>
                 </section>
+                {/* Keyword Highlight Rules */}
+                {(() => {
+                  const rules = appSettings.highlightRules ?? DEFAULT_HIGHLIGHT_RULES;
+                  const compiled = compileHighlightRules(rules);
+                  const colorOptions: { value: HighlightColorToken; label: string }[] = [
+                    { value: "danger", label: i18n.settingsHighlightsColorDanger },
+                    { value: "warning", label: i18n.settingsHighlightsColorWarning },
+                    { value: "success", label: i18n.settingsHighlightsColorSuccess },
+                    { value: "info", label: i18n.settingsHighlightsColorInfo },
+                    { value: "accent", label: i18n.settingsHighlightsColorAccent },
+                    { value: "purple", label: i18n.settingsHighlightsColorPurple },
+                  ];
+                  const updateRule = (id: string, patch: Partial<KeywordHighlightRule>) => {
+                    onChangeAppSettings((prev) => ({
+                      ...prev,
+                      highlightRules: (prev.highlightRules ?? DEFAULT_HIGHLIGHT_RULES).map(
+                        (r) => (r.id === id ? { ...r, ...patch } : r),
+                      ),
+                    }));
+                  };
+                  const removeRule = (id: string) => {
+                    onChangeAppSettings((prev) => ({
+                      ...prev,
+                      highlightRules: (prev.highlightRules ?? DEFAULT_HIGHLIGHT_RULES).filter(
+                        (r) => r.id !== id,
+                      ),
+                    }));
+                  };
+                  const addRule = () => {
+                    const newRule: KeywordHighlightRule = {
+                      id: `hl-${Date.now()}`,
+                      pattern: "",
+                      color: "warning",
+                      isRegex: false,
+                      caseSensitive: false,
+                      enabled: true,
+                    };
+                    onChangeAppSettings((prev) => ({
+                      ...prev,
+                      highlightRules: [
+                        ...(prev.highlightRules ?? DEFAULT_HIGHLIGHT_RULES),
+                        newRule,
+                      ],
+                    }));
+                  };
+                  return (
+                    <section className="space-y-2.5">
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="text-[13px] font-semibold text-foreground flex items-center gap-2">
+                          <Highlighter className="w-3.5 h-3.5 text-primary" />
+                          <span>{i18n.settingsHighlightsTitle}</span>
+                        </h2>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onChangeAppSettings((prev) => ({
+                                ...prev,
+                                highlightRules: DEFAULT_HIGHLIGHT_RULES.map((r) => ({ ...r })),
+                              }))
+                            }
+                            className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                          >
+                            {i18n.settingsHighlightsReset}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={addRule}
+                            className="px-2.5 py-1 rounded-lg bg-primary/15 text-primary border border-primary/30 hover:bg-primary/25 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                            {i18n.settingsHighlightsAddRule}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60">
+                        <div className="flex items-center justify-between px-4 py-3.5 gap-4">
+                          <div>
+                            <div className="text-[13px] font-medium text-foreground">
+                              {i18n.settingsHighlightsMasterLabel}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              {i18n.settingsHighlightsDesc}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={appSettings.highlightRulesEnabled}
+                            onClick={() =>
+                              onChangeAppSettings((prev) => ({
+                                ...prev,
+                                highlightRulesEnabled: !prev.highlightRulesEnabled,
+                              }))
+                            }
+                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                              appSettings.highlightRulesEnabled
+                                ? "bg-primary"
+                                : "bg-secondary"
+                            }`}
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                                appSettings.highlightRulesEnabled
+                                  ? "translate-x-5"
+                                  : "translate-x-0"
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        {rules.length === 0 ? (
+                          <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+                            {i18n.settingsHighlightsEmpty}
+                          </div>
+                        ) : (
+                          rules.map((rule, idx) => {
+                            const compileErr = compiled[idx]?.error;
+                            return (
+                              <div key={rule.id} className="px-4 py-2.5 space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={rule.enabled}
+                                    onChange={(e) =>
+                                      updateRule(rule.id, { enabled: e.target.checked })
+                                    }
+                                    className="rounded border-border cursor-pointer shrink-0"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={rule.pattern}
+                                    onChange={(e) =>
+                                      updateRule(rule.id, { pattern: e.target.value })
+                                    }
+                                    placeholder={i18n.settingsHighlightsPatternPlaceholder}
+                                    className={`flex-1 min-w-[120px] h-8 px-2.5 rounded-lg bg-input border text-xs font-mono text-foreground focus:outline-none ${
+                                      compileErr
+                                        ? "border-danger"
+                                        : "border-border focus:border-primary"
+                                    }`}
+                                  />
+                                  <div className="w-40 shrink-0">
+                                    <SelectField
+                                      value={rule.color}
+                                      size="sm"
+                                      menuPlacement="top"
+                                      onChange={(val) =>
+                                        updateRule(rule.id, {
+                                          color: val as HighlightColorToken,
+                                        })
+                                      }
+                                      options={colorOptions}
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateRule(rule.id, {
+                                        caseSensitive: !rule.caseSensitive,
+                                      })
+                                    }
+                                    title={i18n.settingsHighlightsCaseSensitive}
+                                    className={`h-7 px-1.5 rounded-md text-[10px] font-mono font-semibold border cursor-pointer transition-colors ${
+                                      rule.caseSensitive
+                                        ? "bg-primary/20 text-primary border-primary/40"
+                                        : "bg-secondary/70 text-muted-foreground border-border/60 hover:text-foreground"
+                                    }`}
+                                  >
+                                    Aa
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateRule(rule.id, { isRegex: !rule.isRegex })
+                                    }
+                                    title={i18n.settingsHighlightsRegex}
+                                    className={`h-7 px-1.5 rounded-md text-[10px] font-mono font-semibold border cursor-pointer transition-colors ${
+                                      rule.isRegex
+                                        ? "bg-primary/20 text-primary border-primary/40"
+                                        : "bg-secondary/70 text-muted-foreground border-border/60 hover:text-foreground"
+                                    }`}
+                                  >
+                                    .*
+                                  </button>
+                                  <span
+                                    className={`hl-token-${rule.color} hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-semibold shrink-0 max-w-[90px] truncate`}
+                                  >
+                                    {rule.pattern.trim() || i18n.settingsHighlightsPreviewLabel}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeRule(rule.id)}
+                                    className="p-1.5 rounded-lg hover:bg-danger/15 text-muted-foreground hover:text-danger cursor-pointer transition-colors shrink-0"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                {compileErr && (
+                                  <div className="text-[10px] font-mono text-danger pl-6">
+                                    {compileErr}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </section>
+                  );
+                })()}
+
                 {/* Local Shell (empty list on mobile, where only the embedded shell exists) */}
                 {shellOptions.length > 0 && (
                   <section className="space-y-2">

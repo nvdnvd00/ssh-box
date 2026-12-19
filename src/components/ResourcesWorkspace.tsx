@@ -116,6 +116,12 @@ interface ResourcesWorkspaceProps {
   ) => void;
   onRunSnippetInActivePane?: (code: string, snippetName?: string) => void;
   onToggleHighlights?: () => void;
+  onDiagnoseDockerWithAi?: (payload: {
+    hostId: string;
+    containerId: string;
+    containerName: string;
+    recentLines: string;
+  }) => void;
 }
 
 const TAG_PALETTE = [
@@ -159,6 +165,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   onOpenCommandTab,
   onRunSnippetInActivePane,
   onToggleHighlights,
+  onDiagnoseDockerWithAi,
 }) => {
   const t = getI18n(appSettings?.language);
   const [activeSubTab, setActiveSubTab] = useState<TabResources>(initialTab);
@@ -6067,6 +6074,14 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
           initialFollow={dockerLogsTarget.running}
           language={appSettings?.language}
           onClose={() => setDockerLogsTarget(null)}
+          onDiagnoseWithAi={
+            onDiagnoseDockerWithAi
+              ? (payload) => {
+                  setDockerLogsTarget(null);
+                  onDiagnoseDockerWithAi(payload);
+                }
+              : undefined
+          }
         />
       )}
 

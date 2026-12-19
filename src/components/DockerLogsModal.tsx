@@ -9,6 +9,7 @@ import {
   Play,
   RotateCw,
   Search,
+  Sparkles,
   Trash2,
   WrapText,
   X,
@@ -30,6 +31,12 @@ interface DockerLogsModalProps {
   initialFollow: boolean;
   language?: AppLanguage;
   onClose: () => void;
+  onDiagnoseWithAi?: (payload: {
+    hostId: string;
+    containerId: string;
+    containerName: string;
+    recentLines: string;
+  }) => void;
 }
 
 const TAIL_OPTIONS = [100, 250, 500, 1000];
@@ -72,6 +79,7 @@ export const DockerLogsModal: React.FC<DockerLogsModalProps> = ({
   initialFollow,
   language,
   onClose,
+  onDiagnoseWithAi,
 }) => {
   const t = getI18n(language);
   const [follow, setFollow] = useState(initialFollow);
@@ -440,6 +448,24 @@ export const DockerLogsModal: React.FC<DockerLogsModalProps> = ({
             >
               <WrapText className="w-3.5 h-3.5" />
             </button>
+            {onDiagnoseWithAi && (
+              <button
+                type="button"
+                onClick={() => {
+                  const recent = linesRef.current.slice(-80).join("\n");
+                  onDiagnoseWithAi({
+                    hostId,
+                    containerId,
+                    containerName,
+                    recentLines: recent,
+                  });
+                }}
+                className="h-7 px-2.5 rounded-lg bg-primary/15 text-primary border border-primary/35 hover:bg-primary/25 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>{t.aiDiagnoseDockerBtn}</span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">

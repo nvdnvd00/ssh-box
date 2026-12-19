@@ -42,7 +42,12 @@ import {
   ThemeConfig,
 } from "../themes";
 import { getI18n } from "../i18n";
-import { MachineTag, ResourcesStoreData } from "../types";
+import {
+  AgentAuditEntry,
+  DetectedAgentRuntime,
+  MachineTag,
+  ResourcesStoreData,
+} from "../types";
 import { SelectField } from "./SelectField";
 import { ShortcutSettings } from "./ShortcutSettings";
 import {
@@ -58,6 +63,7 @@ export type SettingsTabId =
   | "connections"
   | "dashboard"
   | "terminal"
+  | "aiAgent"
   | "tags"
   | "diagnostics"
   | "shortcuts"
@@ -127,6 +133,11 @@ export function getSettingsNavGroups(lang: AppLanguage): {
           icon: <TerminalIcon className="w-4 h-4 text-amber-400" />,
         },
         {
+          id: "aiAgent",
+          label: i18n.aiTitle,
+          icon: <Sparkles className="w-4 h-4 text-emerald-400" />,
+        },
+        {
           id: "tags",
           label: lang === "vi" ? "Nhãn máy chủ (Tags)" : "Machine Tags",
           icon: <Tag className="w-4 h-4 text-pink-400" />,
@@ -175,6 +186,34 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
     { id: string; label: string }[]
   >([]);
   const [appVersion, setAppVersion] = useState("");
+  const [agentRuntimes, setAgentRuntimes] = useState<DetectedAgentRuntime[]>(
+    [],
+  );
+  const [scanningAgents, setScanningAgents] = useState(false);
+  const [agentAuditLog, setAgentAuditLog] = useState<AgentAuditEntry[]>([]);
+
+  const rescanAgentRuntimes = () => {
+    setScanningAgents(true);
+    invoke<DetectedAgentRuntime[]>("detect_agent_runtimes", {
+      overrides: {
+        claudePath: appSettings.aiClaudePath ?? "",
+        codexPath: appSettings.aiCodexPath ?? "",
+        customCommand: appSettings.aiCustomCommand ?? "",
+        customArgs: appSettings.aiCustomArgs ?? "",
+      },
+    })
+      .then(setAgentRuntimes)
+      .catch(() => setAgentRuntimes([]))
+      .finally(() => setScanningAgents(false));
+  };
+
+  useEffect(() => {
+    if (activeTab !== "aiAgent") return;
+    rescanAgentRuntimes();
+    invoke<AgentAuditEntry[]>("get_agent_audit_log")
+      .then(setAgentAuditLog)
+      .catch(() => setAgentAuditLog([]));
+  }, [activeTab]);
 
   useEffect(() => {
     getVersion()
@@ -1864,6 +1903,316 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                 overrides={appSettings.shortcuts}
                 onChangeAppSettings={onChangeAppSettings}
               />
+            )}
+
+            {/* AI AGENT TAB */}
+            {activeTab === "aiAgent" && (
+              <>
+                <section className="space-y-2">
+                  <h2 className="text-[13px] font-semibold text-foreground px-1">
+                    {i18n.aiOptInTitle}
+                  </h2>
+                  <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60">
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-[13px] font-medium text-foreground">
+                          {lang === "vi"
+                            ? "Bật tích hợp AI Agent cục bộ"
+                            : "Enable Local AI Agent Integration"}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground leading-relaxed">
+                          {i18n.aiTosNote}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            aiAgentEnabled: !prev.aiAgentEnabled,
+                          }))
+                        }
+                        className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                          appSettings.aiAgentEnabled
+                            ? "bg-primary"
+                            : "bg-secondary border border-border"
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                            appSettings.aiAgentEnabled
+                              ? "translate-x-6"
+                              : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                      <span className="text-[13px] text-foreground">
+                        {lang === "vi"
+                          ? "Runtime mặc định"
+                          : "Default Runtime"}
+                      </span>
+                      <select
+                        value={appSettings.aiDefaultRuntime}
+                        onChange={(e) =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            aiDefaultRuntime: e.target.value as
+                              | "claude"
+                              | "codex"
+                              | "custom",
+                          }))
+                        }
+                        className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground"
+                      >
+                        <option value="claude">Claude Code</option>
+                        <option value="codex">Codex CLI</option>
+                        <option value="custom">Custom CLI</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                      <span className="text-[13px] text-foreground">
+                        {lang === "vi"
+                          ? "Chính sách thực thi lệnh SSH"
+                          : "SSH Command Execution Policy"}
+                      </span>
+                      <select
+                        value={appSettings.aiExecutionPolicy}
+                        onChange={(e) =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            aiExecutionPolicy: e.target.value as
+                              | "suggestOnly"
+                              | "askAll"
+                              | "autoReadOnly",
+                          }))
+                        }
+                        className="h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground"
+                      >
+                        <option value="suggestOnly">
+                          {i18n.aiPolicySuggestOnly}
+                        </option>
+                        <option value="askAll">{i18n.aiPolicyAskAll}</option>
+                        <option value="autoReadOnly">
+                          {i18n.aiPolicyAutoReadOnly}
+                        </option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                      <div className="space-y-0.5">
+                        <div className="text-[13px] text-foreground">
+                          {lang === "vi"
+                            ? "Bảo vệ máy chủ Production"
+                            : "Protect Production Hosts"}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {lang === "vi"
+                            ? "Luôn hỏi duyệt kể cả lệnh read-only trên host có nhãn hoặc tên chứa 'prod'."
+                            : "Always require manual approval even for read-only commands on hosts tagged/named 'prod'."}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            aiProtectProdHosts: !prev.aiProtectProdHosts,
+                          }))
+                        }
+                        className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                          appSettings.aiProtectProdHosts
+                            ? "bg-primary"
+                            : "bg-secondary border border-border"
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                            appSettings.aiProtectProdHosts
+                              ? "translate-x-6"
+                              : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <h2 className="text-[13px] font-semibold text-foreground">
+                      {lang === "vi"
+                        ? "Runtime đã phát hiện"
+                        : "Detected Runtimes"}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={rescanAgentRuntimes}
+                      className="h-7 px-2.5 rounded-lg bg-secondary border border-border text-[11px] font-medium text-foreground inline-flex items-center gap-1.5 hover:bg-accent cursor-pointer"
+                    >
+                      <Zap
+                        className={`w-3 h-3 ${scanningAgents ? "animate-pulse text-primary" : ""}`}
+                      />
+                      {i18n.aiRescan}
+                    </button>
+                  </div>
+                  <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60">
+                    {agentRuntimes.map((rt) => (
+                      <div
+                        key={rt.id}
+                        className="flex items-center justify-between gap-3 px-4 py-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium text-foreground flex items-center gap-2">
+                            <span>{rt.label}</span>
+                            {rt.executionEnv.kind === "wsl" && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 text-[10px] font-mono">
+                                WSL: {rt.executionEnv.distro}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono text-muted-foreground truncate">
+                            {rt.available
+                              ? `${rt.executablePath}${rt.version ? ` · ${rt.version}` : ""}`
+                              : rt.note || i18n.aiRuntimeUnavailable}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                            rt.available
+                              ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                              : "bg-secondary text-muted-foreground border border-border"
+                          }`}
+                        >
+                          {rt.available
+                            ? lang === "vi"
+                              ? "Sẵn sàng"
+                              : "Ready"
+                            : lang === "vi"
+                              ? "Chưa có"
+                              : "Missing"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="space-y-2">
+                  <h2 className="text-[13px] font-semibold text-foreground px-1">
+                    {lang === "vi"
+                      ? "Đường dẫn binary tuỳ chỉnh & Custom CLI"
+                      : "Binary Overrides & Custom CLI"}
+                  </h2>
+                  <div className="rounded-2xl border border-border/80 bg-card/65 p-4 space-y-3">
+                    <label className="block space-y-1">
+                      <span className="text-xs text-muted-foreground">
+                        Claude Code Path
+                      </span>
+                      <input
+                        type="text"
+                        value={appSettings.aiClaudePath}
+                        onChange={(e) =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            aiClaudePath: e.target.value,
+                          }))
+                        }
+                        placeholder="Auto-detect (e.g. /opt/homebrew/bin/claude)"
+                        className="w-full h-8 px-3 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs text-muted-foreground">
+                        Codex CLI Path
+                      </span>
+                      <input
+                        type="text"
+                        value={appSettings.aiCodexPath}
+                        onChange={(e) =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            aiCodexPath: e.target.value,
+                          }))
+                        }
+                        placeholder="Auto-detect (e.g. /usr/local/bin/codex)"
+                        className="w-full h-8 px-3 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs text-muted-foreground">
+                        Custom Command
+                      </span>
+                      <input
+                        type="text"
+                        value={appSettings.aiCustomCommand}
+                        onChange={(e) =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            aiCustomCommand: e.target.value,
+                          }))
+                        }
+                        placeholder="e.g. gemini or opencode"
+                        className="w-full h-8 px-3 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs text-muted-foreground">
+                        Custom Args (supports {"{{mcp_url}}"}, {"{{mcp_token}}"}, {"{{mcp_config_path}}"})
+                      </span>
+                      <input
+                        type="text"
+                        value={appSettings.aiCustomArgs}
+                        onChange={(e) =>
+                          onChangeAppSettings((prev) => ({
+                            ...prev,
+                            aiCustomArgs: e.target.value,
+                          }))
+                        }
+                        placeholder='--mcp-config "{{mcp_config_path}}"'
+                        className="w-full h-8 px-3 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                      />
+                    </label>
+                  </div>
+                </section>
+
+                <section className="space-y-2">
+                  <h2 className="text-[13px] font-semibold text-foreground px-1">
+                    {lang === "vi" ? "Nhật ký Audit AI" : "AI Audit Log"}
+                  </h2>
+                  <div className="rounded-2xl border border-border/80 bg-card/65 p-3 space-y-2 max-h-60 overflow-y-auto">
+                    {agentAuditLog.length === 0 ? (
+                      <div className="text-xs text-muted-foreground text-center py-4">
+                        {i18n.aiAuditEmpty}
+                      </div>
+                    ) : (
+                      [...agentAuditLog].reverse().map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="rounded-xl bg-background/70 border border-border/60 p-2.5 space-y-1 text-[11px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono font-semibold text-foreground truncate">
+                              {entry.hostLabel}
+                            </span>
+                            <span className="text-[10px] text-muted-foreground font-mono shrink-0">
+                              {entry.decision} · {entry.risk}
+                            </span>
+                          </div>
+                          <div className="font-mono text-muted-foreground truncate">
+                            {entry.command}
+                          </div>
+                          <div className="text-[10px] text-muted-foreground/80">
+                            {new Date(entry.timestamp * 1000).toLocaleString()} · {entry.outcome}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+              </>
             )}
 
             {/* ABOUT TAB */}

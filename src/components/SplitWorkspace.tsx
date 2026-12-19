@@ -119,6 +119,7 @@ interface SplitWorkspaceProps {
   highlightRules?: KeywordHighlightRule[];
   onToggleHighlights?: () => void;
   onOpenSessionLogs?: () => void;
+  onAskAi?: (leaf: LeafPaneNode, snippet: string) => void;
   broadcastTargetPaneIds?: string[];
   onFocusPane: (paneId: string) => void;
   onUpdateLeafStatus: (
@@ -156,6 +157,7 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
   highlightRules,
   onToggleHighlights,
   onOpenSessionLogs,
+  onAskAi,
   broadcastTargetPaneIds,
   onFocusPane,
   onUpdateLeafStatus,
@@ -237,6 +239,7 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
             highlightRules={highlightRules}
             onToggleHighlights={onToggleHighlights}
             onOpenSessionLogs={onOpenSessionLogs}
+            onAskAi={onAskAi ? (snippet) => onAskAi(leaf, snippet) : undefined}
             broadcastTargetPaneIds={broadcastTargetPaneIds}
             onFocus={() => onFocusPane(leaf.paneId)}
             onUpdateStatus={(status, extra) =>

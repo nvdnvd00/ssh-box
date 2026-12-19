@@ -1,3 +1,6 @@
+pub mod agent_bridge;
+pub mod agent_mcp;
+pub mod agent_runtime;
 pub mod frame_batcher;
 pub mod host_store;
 pub mod installer;
@@ -42,6 +45,9 @@ pub struct AppState {
     pub telemetry_stops: Mutex<HashMap<String, mpsc::Sender<()>>>,
     pub docker_log_stops: Arc<Mutex<HashMap<String, mpsc::Sender<()>>>>,
     pub sftp_cancellations: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    pub agent_bridge: Arc<agent_bridge::AgentBridge>,
+    pub agent_mcp: Arc<tokio::sync::Mutex<Option<agent_mcp::McpServerHandle>>>,
+    pub agent_session_dirs: Mutex<HashMap<String, std::path::PathBuf>>,
 }
 
 impl Default for AppState {
@@ -52,6 +58,9 @@ impl Default for AppState {
             telemetry_stops: Mutex::new(HashMap::new()),
             docker_log_stops: Arc::new(Mutex::new(HashMap::new())),
             sftp_cancellations: Arc::new(Mutex::new(HashMap::new())),
+            agent_bridge: agent_bridge::shared_bridge(),
+            agent_mcp: Arc::new(tokio::sync::Mutex::new(None)),
+            agent_session_dirs: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -904,13 +913,18 @@ async fn spawn_local_pty(
     use_tmux: Option<bool>,
     on_data: Channel<Vec<u8>>,
 ) -> Result<(), String> {
+    let bridge = state.agent_bridge.clone();
+    let pane_id_buf = pane_id.clone();
     state.local_pty.spawn_pane(
         pane_id,
         cols,
         rows,
         shell.as_deref(),
         use_tmux.unwrap_or(false),
-        move |chunk| on_data.send(chunk).is_ok(),
+        move |chunk| {
+            bridge.append_pane_output(&pane_id_buf, &chunk);
+            on_data.send(chunk).is_ok()
+        },
     )
 }
 
@@ -931,6 +945,8 @@ async fn connect_ssh_pane(
     use_tmux: Option<bool>,
     on_data: Channel<Vec<u8>>,
 ) -> Result<OpenSshPaneResponse, String> {
+    let bridge = state.agent_bridge.clone();
+    let pane_id_buf = pane_id.clone();
     let fingerprint = state
         .ssh_pool
         .open_pty_pane(
@@ -940,7 +956,10 @@ async fn connect_ssh_pane(
             rows,
             password,
             use_tmux.unwrap_or(false),
-            move |chunk| on_data.send(chunk).is_ok(),
+            move |chunk| {
+                bridge.append_pane_output(&pane_id_buf, &chunk);
+                on_data.send(chunk).is_ok()
+            },
             move |ev| {
                 let _ = app.emit("ssh-pane-disconnected", ev);
             },
@@ -988,6 +1007,7 @@ fn resize_pane(
 
 #[tauri::command]
 async fn close_pane(state: State<'_, AppState>, pane_id: String) -> Result<(), String> {
+    state.agent_bridge.remove_pane_output(&pane_id);
     if !state.local_pty.close(&pane_id) {
         state.ssh_pool.close_pane(&pane_id).await;
     }
@@ -1479,6 +1499,174 @@ async fn vps_set_user_sudo(
     vps_config::set_user_sudo(&host_id, &state.ssh_pool, sudo_password, username, sudo, password).await
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartAgentSessionResponse {
+    pub session_id: String,
+    pub pane_id: String,
+    pub runtime_id: String,
+    pub runtime_label: String,
+    pub mcp_port: u16,
+}
+
+#[tauri::command]
+async fn detect_agent_runtimes(
+    overrides: agent_runtime::AgentRuntimeOverrides,
+) -> Result<Vec<agent_runtime::DetectedAgentRuntime>, String> {
+    Ok(agent_runtime::detect_runtimes(&overrides).await)
+}
+
+#[tauri::command]
+async fn start_agent_session(
+    state: State<'_, AppState>,
+    runtime_kind: agent_runtime::AgentRuntimeKind,
+    overrides: agent_runtime::AgentRuntimeOverrides,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<Vec<u8>>,
+) -> Result<StartAgentSessionResponse, String> {
+    let runtimes = agent_runtime::detect_runtimes(&overrides).await;
+    let runtime = runtimes
+        .into_iter()
+        .find(|r| r.kind == runtime_kind)
+        .ok_or_else(|| "Requested agent runtime not supported".to_string())?;
+    if !runtime.available {
+        return Err(runtime.note.unwrap_or_else(|| {
+            format!("{} is not installed or not found in PATH", runtime.label)
+        }));
+    }
+
+    let (mcp_url, mcp_token, mcp_port) = {
+        let mut guard = state.agent_mcp.lock().await;
+        if guard.is_none() {
+            let handle = agent_mcp::start_mcp_server(
+                state.agent_bridge.clone(),
+                state.ssh_pool.clone(),
+                state.local_pty.clone(),
+            )
+            .await?;
+            *guard = Some(handle);
+        }
+        let h = guard.as_ref().unwrap();
+        (h.url(), h.token.clone(), h.port)
+    };
+
+    let ctx = state.agent_bridge.get_context();
+    let active_summary = match (&ctx.host_label, &ctx.os_info) {
+        (Some(label), Some(os)) => format!("{label} ({os})"),
+        (Some(label), None) => label.clone(),
+        _ => "No active host selected".to_string(),
+    };
+
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let pane_id = format!("agent:{session_id}");
+    let resolved_path = agent_runtime::resolve_full_user_path().await;
+    let launch = agent_runtime::prepare_agent_launch_at(
+        &agent_runtime::default_agent_sessions_dir(),
+        &session_id,
+        runtime_kind,
+        &runtime,
+        &overrides,
+        &mcp_url,
+        &mcp_token,
+        &active_summary,
+        &resolved_path,
+    )?;
+
+    if let Err(err) = state.local_pty.spawn_command(
+        pane_id.clone(),
+        launch.program,
+        launch.args,
+        Some(launch.cwd),
+        launch.env_overrides,
+        cols,
+        rows,
+        move |chunk| on_data.send(chunk).is_ok(),
+    ) {
+        agent_runtime::cleanup_session_dir(&launch.session_dir);
+        let should_stop_mcp = state.agent_session_dirs.lock().unwrap().is_empty();
+        if should_stop_mcp {
+            let mut guard = state.agent_mcp.lock().await;
+            if let Some(mut h) = guard.take() {
+                h.shutdown();
+            }
+        }
+        return Err(err);
+    }
+
+    state
+        .agent_session_dirs
+        .lock()
+        .unwrap()
+        .insert(session_id.clone(), launch.session_dir);
+
+    Ok(StartAgentSessionResponse {
+        session_id,
+        pane_id,
+        runtime_id: runtime.id,
+        runtime_label: runtime.label,
+        mcp_port,
+    })
+}
+
+#[tauri::command]
+async fn stop_agent_session(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
+    let pane_id = format!("agent:{session_id}");
+    state.local_pty.close(&pane_id);
+    let (removed_dir, now_empty) = {
+        let mut dirs = state.agent_session_dirs.lock().unwrap();
+        let d = dirs.remove(&session_id);
+        (d, dirs.is_empty())
+    };
+    if let Some(dir) = removed_dir {
+        agent_runtime::cleanup_session_dir(&dir);
+    }
+    if now_empty {
+        let mut guard = state.agent_mcp.lock().await;
+        if let Some(mut h) = guard.take() {
+            h.shutdown();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn sync_agent_context(
+    state: State<'_, AppState>,
+    context: agent_bridge::AgentActiveContext,
+) -> Result<(), String> {
+    state.agent_bridge.set_context(context);
+    Ok(())
+}
+
+#[tauri::command]
+fn resolve_agent_approval(
+    state: State<'_, AppState>,
+    request_id: String,
+    decision: agent_bridge::ApprovalDecision,
+) -> Result<(), String> {
+    state.agent_bridge.resolve_approval(&request_id, decision)
+}
+
+#[tauri::command]
+fn update_agent_policy(
+    state: State<'_, AppState>,
+    policy: agent_bridge::AgentExecutionPolicy,
+    protect_prod_hosts: bool,
+) -> Result<(), String> {
+    state
+        .agent_bridge
+        .update_policy(policy, protect_prod_hosts);
+    Ok(())
+}
+
+#[tauri::command]
+fn get_agent_audit_log(
+    state: State<'_, AppState>,
+) -> Result<Vec<agent_bridge::AgentAuditEntry>, String> {
+    Ok(state.agent_bridge.get_audit_log())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1490,6 +1678,9 @@ pub fn run() {
             if let Ok(app_dir) = app.path().app_data_dir() {
                 host_store::set_app_data_dir(host_store::migrate_legacy_data_dir(app_dir));
             }
+            app.state::<AppState>()
+                .agent_bridge
+                .set_app_handle(app.handle().clone());
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             Ok(())
@@ -1581,6 +1772,13 @@ pub fn run() {
             vps_create_linux_user,
             vps_set_user_lock,
             vps_set_user_sudo,
+            detect_agent_runtimes,
+            start_agent_session,
+            stop_agent_session,
+            sync_agent_context,
+            resolve_agent_approval,
+            update_agent_policy,
+            get_agent_audit_log,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

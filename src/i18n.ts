@@ -339,6 +339,30 @@ export interface AppI18nStrings {
   dockerLogsAutoScroll: string;
   dockerLogsJumpBottom: string;
   dockerLogsWrap: string;
+  aiTitle: string;
+  aiAskBtn: string;
+  aiDiagnoseDockerBtn: string;
+  aiOptInTitle: string;
+  aiOptInDesc: string;
+  aiOpenSettings: string;
+  aiRescan: string;
+  aiRestart: string;
+  aiRuntimeUnavailable: string;
+  aiContextSharing: string;
+  aiContextPaused: string;
+  aiPolicySuggestOnly: string;
+  aiPolicyAskAll: string;
+  aiPolicyAutoReadOnly: string;
+  aiRiskSafe: string;
+  aiRiskMutate: string;
+  aiRiskHigh: string;
+  aiApprovalTitle: string;
+  aiApproveRun: string;
+  aiApproveInsert: string;
+  aiApproveDeny: string;
+  aiCommandStagedToast: string;
+  aiTosNote: string;
+  aiAuditEmpty: string;
   dockerLogsSearchPlaceholder: string;
   dockerLogsClear: string;
   dockerLogsCopy: string;
@@ -891,6 +915,32 @@ const VI_STRINGS: AppI18nStrings = {
   dockerLogsAutoScroll: "Tự cuộn",
   dockerLogsJumpBottom: "Xuống cuối",
   dockerLogsWrap: "Xuống dòng",
+  aiTitle: "AI Agent",
+  aiAskBtn: "Hỏi AI",
+  aiDiagnoseDockerBtn: "Chẩn đoán bằng AI",
+  aiOptInTitle: "Tích hợp Agent cục bộ (BYOA)",
+  aiOptInDesc:
+    "SSH Box chạy trực tiếp CLI chính thức đã cài trên máy bạn (Claude Code, Codex CLI hoặc Custom) trong phiên riêng gắn MCP cục bộ. Không đọc OAuth token, không sửa cấu hình toàn cục và mọi lệnh chạy trên server đều qua cổng duyệt của SSH Box.",
+  aiOpenSettings: "Mở cài đặt AI",
+  aiRescan: "Quét lại",
+  aiRestart: "Khởi động lại phiên",
+  aiRuntimeUnavailable: "Chưa tìm thấy CLI trên máy hoặc trong PATH.",
+  aiContextSharing: "Chia sẻ ngữ cảnh",
+  aiContextPaused: "Đã tạm dừng chia sẻ ngữ cảnh",
+  aiPolicySuggestOnly: "Chỉ gợi ý",
+  aiPolicyAskAll: "Hỏi mọi lệnh",
+  aiPolicyAutoReadOnly: "Tự đọc (read-only)",
+  aiRiskSafe: "An toàn",
+  aiRiskMutate: "Thay đổi",
+  aiRiskHigh: "Rủi ro cao",
+  aiApprovalTitle: "Yêu cầu duyệt lệnh SSH",
+  aiApproveRun: "Chạy",
+  aiApproveInsert: "Chèn vào Terminal",
+  aiApproveDeny: "Từ chối",
+  aiCommandStagedToast: "Đã chèn lệnh vào Terminal (chưa bấm Enter)",
+  aiTosNote:
+    "Tuân thủ ToS: Chỉ khởi chạy CLI chính thức ở chế độ tương tác qua PTY + MCP cục bộ theo phiên (127.0.0.1 kèm Bearer token ngẫu nhiên). Không bao giờ trích xuất token, không sửa ~/.claude.json hay ~/.codex/config.toml và không truyền cờ bypass quyền.",
+  aiAuditEmpty: "Chưa có lệnh nào được AI thực thi trong phiên làm việc này.",
   dockerLogsSearchPlaceholder: "Lọc log...",
   dockerLogsClear: "Xoá",
   dockerLogsCopy: "Sao chép",
@@ -1440,6 +1490,32 @@ const EN_STRINGS: AppI18nStrings = {
   dockerLogsAutoScroll: "Auto-scroll",
   dockerLogsJumpBottom: "Jump to bottom",
   dockerLogsWrap: "Wrap",
+  aiTitle: "AI Agent",
+  aiAskBtn: "Ask AI",
+  aiDiagnoseDockerBtn: "Diagnose with AI",
+  aiOptInTitle: "Local Agent Integration (BYOA)",
+  aiOptInDesc:
+    "SSH Box runs your installed official CLI (Claude Code, Codex CLI, or Custom) visibly in an isolated session attached to a local MCP bridge. Zero token extraction, no global config edits, and every remote command goes through SSH Box's Approval Gate.",
+  aiOpenSettings: "Open AI Settings",
+  aiRescan: "Rescan",
+  aiRestart: "Restart session",
+  aiRuntimeUnavailable: "CLI binary not found on this machine or in PATH.",
+  aiContextSharing: "Sharing context",
+  aiContextPaused: "Context sharing paused",
+  aiPolicySuggestOnly: "Suggest only",
+  aiPolicyAskAll: "Ask all",
+  aiPolicyAutoReadOnly: "Auto read-only",
+  aiRiskSafe: "Safe read",
+  aiRiskMutate: "Mutate",
+  aiRiskHigh: "High risk",
+  aiApprovalTitle: "SSH Command Approval Required",
+  aiApproveRun: "Run",
+  aiApproveInsert: "Insert into Terminal",
+  aiApproveDeny: "Deny",
+  aiCommandStagedToast: "Staged command in terminal (Enter not pressed)",
+  aiTosNote:
+    "ToS-safe design: Runs official interactive CLIs inside a visible PTY with a session-scoped loopback MCP server (127.0.0.1 + ephemeral Bearer token). Never extracts OAuth tokens, never edits ~/.claude.json or ~/.codex/config.toml, and never passes permission-bypass flags.",
+  aiAuditEmpty: "No AI-executed commands recorded in this session yet.",
   dockerLogsSearchPlaceholder: "Filter logs...",
   dockerLogsClear: "Clear",
   dockerLogsCopy: "Copy",

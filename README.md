@@ -92,6 +92,11 @@ Get the latest version from [**GitHub Releases**](https://github.com/nvdnvd00/ss
 - **Drag-and-Drop & Transfer Queue:** Drag directly between panes or from your OS into target folders, backed by a collapsible **Transfer Queue** with live speed, progress, cancel, and retry controls.
 - **Built-in Code Editor & Permissions:** Edit remote text files with syntax highlighting right inside the app, manage folders, and update file permissions (`chmod`) visually.
 
+### ✨ Built-in AI Assistant & Local MCP Bridge
+- **Two Flexible Modes (Opt-In):** Use the native **AI Sidebar** (Ollama, OpenAI-compatible, Anthropic, MiniMax, or ACP tools like OpenCode / Gemini CLI / Claude Agent / Codex) or the embedded **AI Terminal** (Claude Code, Codex, OpenCode) with full Vietnamese IME support on macOS.
+- **19 Structured MCP Tools:** Session-scoped loopback bridge (`127.0.0.1` + ephemeral Bearer token) covering terminal tail, host diagnostics, Docker & systemd inspection/lifecycle, listening ports, SFTP browse/search/read, **Diff-Preview file edits with auto-backup & 1-click Rollback**, read-only **VPS Security Audit** & **`vps_guard` dry-run**, Snippets, Port Forwarding, and Session Logs.
+- **Safety First:** Strict 1-to-1 split-pane isolation (`#1`/`#2` & `✦ AI` badges), Approval Gate with `PROD` protection, pure-Rust secret redaction, and persistent redacted Audit Logs stored alongside Session Logs.
+
 ### 🔐 Keychain Security & Network Toolbox
 - **Instant `~/.ssh/config` Sync:** Automatically imports your existing SSH config (including `ProxyJump`) and lets you organize servers with nested folders and color tags.
 - **Native System Keychain:** Passwords and SSH key passphrases are protected by **macOS Keychain**, **Windows Credential Manager**, or **Linux Secret Service**.

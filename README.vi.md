@@ -92,6 +92,11 @@ Tải bản cài đặt mới nhất tại [**GitHub Releases**](https://github.
 - **Kéo thả & Hàng đợi truyền tệp:** Kéo thả trực tiếp giữa 2 pane hoặc từ hệ điều hành vào đúng thư mục đích, quản lý qua thanh **Transfer Queue** có thể thu gọn (tốc độ, phần trăm, huỷ và thử lại).
 - **Trình sửa mã & Phân quyền trực tiếp:** Chỉnh sửa file văn bản từ xa có tô sáng cú pháp (syntax highlighting) ngay trong ứng dụng, tạo/đổi tên/xoá thư mục và đổi quyền `chmod` trực quan.
 
+### ✨ Trợ lý AI tích hợp & Cầu nối MCP cục bộ
+- **Hai chế độ linh hoạt (tùy chọn bật/tắt):** Dùng **AI Sidebar** trực tiếp (Ollama, OpenAI-compatible, Anthropic, MiniMax hoặc ACP tool như OpenCode / Gemini CLI / Claude Agent / Codex) hoặc nhúng **Terminal AI** (Claude Code, Codex, OpenCode) có hỗ trợ đầy đủ bộ gõ tiếng Việt trên macOS.
+- **19 công cụ MCP có cấu trúc:** Cầu nối loopback cô lập theo phiên (`127.0.0.1` + Bearer token tạm thời) gồm đọc terminal, chẩn đoán host, quản lý/xem log Docker & systemd, cổng mạng đang lắng nghe, duyệt/tìm/đọc file SFTP, **xem trước Diff khi sửa file kèm backup tự động & Hoàn tác 1 chạm**, **Kiểm tra bảo mật VPS** & **dry-run `vps_guard`**, Snippets, Port Forwarding và Session Logs.
+- **Ưu tiên an toàn:** Cô lập 1-1 theo từng split pane (badge `#1`/`#2` & `✦ AI`), cổng duyệt lệnh bảo vệ máy chủ `PROD`, tự động che bí mật và lưu vết Audit Log bền vững trong Session Logs.
+
 ### 🔐 Bảo mật Keychain & Bộ công cụ mạng chuyên sâu
 - **Tự động đồng bộ `~/.ssh/config`:** Nhận diện ngay danh sách host sẵn có (kể cả `ProxyJump`) và sắp xếp khoa học theo thư mục lồng nhau hoặc thẻ màu.
 - **An toàn tuyệt đối với Keychain hệ điều hành:** Mật khẩu và passphrase được bảo vệ trực tiếp trong **macOS Keychain**, **Windows Credential Manager**, hoặc **Linux Secret Service**.

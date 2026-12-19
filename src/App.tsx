@@ -12,16 +12,20 @@ import {
   HardDrive,
   Home,
   KeyRound,
+  Layers,
   LayoutDashboard,
   PanelLeft,
   Play,
   Plus,
   Radio,
+  RefreshCw,
+  ScrollText,
   Search,
   Server,
   Settings,
   Shield,
   Terminal as TerminalIcon,
+  Trash2,
   Waypoints,
   X,
 } from "lucide-react";
@@ -35,6 +39,7 @@ import {
   PaneStatus,
   removePaneFromTree,
   ResourcesStoreData,
+  SavedWorkspace,
   ServerMetrics,
   SnippetItem,
   splitPaneInTree,
@@ -56,10 +61,21 @@ import {
   ThemeConfig,
 } from "./themes";
 import {
+  extractSnippetVariableDefs,
   extractSnippetVariables,
   getI18n,
   interpolateSnippetVariables,
 } from "./i18n";
+import {
+  buildQuickConnectHost,
+  parseQuickConnectInput,
+  QuickConnectTarget,
+} from "./utils/quickConnect";
+import {
+  countSavedWorkspacePanes,
+  materializeWorkspaceTabs,
+  serializeTabsToWorkspace,
+} from "./utils/workspaces";
 import {
   matchShortcut,
   setShortcutOverrides,
@@ -72,6 +88,7 @@ import { TelemetryDrawer } from "./components/TelemetryDrawer";
 import { ResourcesWorkspace } from "./components/ResourcesWorkspace";
 import { VpsConfigWorkspace } from "./components/VpsConfigWorkspace";
 import { DashboardWorkspace } from "./components/DashboardWorkspace";
+import { SessionLogsWorkspace } from "./components/SessionLogsWorkspace";
 import {
   getSettingsNavGroups,
   SettingsTabId,
@@ -96,6 +113,7 @@ const EMPTY_RESOURCES: ResourcesStoreData = {
   snippetPackages: [],
   snippets: [],
   snippetHistory: [],
+  savedWorkspaces: [],
 };
 
 export default function App() {
@@ -139,16 +157,33 @@ export default function App() {
   );
   const [telemetryDrawerOpen, setTelemetryDrawerOpen] = useState(false);
   const [snippetsDrawerOpen, setSnippetsDrawerOpen] = useState(false);
+  const [sessionLogsModalOpen, setSessionLogsModalOpen] = useState(false);
   const [snippetDrawerSearch, setSnippetDrawerSearch] = useState("");
   const [broadcastMode, setBroadcastMode] = useState<"off" | "tab" | "all">(
     "off",
   );
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandPaletteQuery, setCommandPaletteQuery] = useState("");
+  const [commandPaletteIndex, setCommandPaletteIndex] = useState(0);
+  const [workspacesOpen, setWorkspacesOpen] = useState(false);
+  const [workspaceNameInput, setWorkspaceNameInput] = useState("");
+  const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
+  const workspacesMenuRef = useRef<HTMLDivElement>(null);
+  const [recentHostIds, setRecentHostIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("ssh-box:recent-hosts");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((x): x is string => typeof x === "string").slice(0, 10)
+        : [];
+    } catch {
+      return [];
+    }
+  });
   const [pendingVarSnippet, setPendingVarSnippet] = useState<{
     name: string;
     code: string;
-    vars: string[];
+    vars: { name: string; defaultValue: string }[];
     values: Record<string, string>;
   } | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -191,6 +226,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
     const win = getCurrentWindow();
     let timer1: ReturnType<typeof setTimeout> | undefined;
     let timer2: ReturnType<typeof setTimeout> | undefined;
@@ -528,6 +566,20 @@ export default function App() {
 
   const handleConnectHostTab = useCallback(
     (host: HostEntry, passwordOverride?: string) => {
+      if (!host.id.startsWith("quick:")) {
+        setRecentHostIds((prev) => {
+          const next = [host.id, ...prev.filter((id) => id !== host.id)].slice(
+            0,
+            10,
+          );
+          try {
+            localStorage.setItem("ssh-box:recent-hosts", JSON.stringify(next));
+          } catch {
+            // ignore storage errors
+          }
+          return next;
+        });
+      }
       const leaf = createSshLeaf(host, passwordOverride);
       const newTab: WorkspaceTab = {
         id: `tab-${leaf.paneId}`,
@@ -543,6 +595,163 @@ export default function App() {
       setWorkspaceView("terminal");
     },
     [appSettings.autoOpenMonitorOnSsh],
+  );
+
+  useEffect(() => {
+    if (!workspacesOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (
+        workspacesMenuRef.current &&
+        !workspacesMenuRef.current.contains(e.target as Node)
+      ) {
+        setWorkspacesOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setWorkspacesOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [workspacesOpen]);
+
+  useEffect(() => {
+    if (!workspaceNotice) return;
+    const timer = setTimeout(() => setWorkspaceNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [workspaceNotice]);
+
+  const handleSaveCurrentWorkspace = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      const name = workspaceNameInput.trim();
+      if (!name || tabs.length === 0) return;
+      const existing = (resources.savedWorkspaces ?? []).find(
+        (w) => w.name.trim().toLowerCase() === name.toLowerCase(),
+      );
+      const snapshot = serializeTabsToWorkspace(tabs, activeTabId);
+      const payload: SavedWorkspace = {
+        id: existing?.id ?? "",
+        name: existing?.name ?? name,
+        remark: existing?.remark ?? "",
+        tabs: snapshot.tabs,
+        activeTabIndex: snapshot.activeTabIndex,
+        createdDate: existing?.createdDate ?? 0,
+      };
+      try {
+        const next = await invoke<ResourcesStoreData>("save_workspace", {
+          workspace: payload,
+        });
+        setResources(next);
+        setWorkspaceNameInput("");
+        setWorkspaceNotice(t.workspaceSavedToast.replace("{name}", payload.name));
+      } catch (err) {
+        setWorkspaceNotice(String(err));
+      }
+    },
+    [workspaceNameInput, tabs, activeTabId, resources.savedWorkspaces, t.workspaceSavedToast],
+  );
+
+  const handleOverwriteWorkspace = useCallback(
+    async (ws: SavedWorkspace) => {
+      if (tabs.length === 0) return;
+      const snapshot = serializeTabsToWorkspace(tabs, activeTabId);
+      const payload: SavedWorkspace = {
+        ...ws,
+        tabs: snapshot.tabs,
+        activeTabIndex: snapshot.activeTabIndex,
+      };
+      try {
+        const next = await invoke<ResourcesStoreData>("save_workspace", {
+          workspace: payload,
+        });
+        setResources(next);
+        setWorkspaceNotice(t.workspaceSavedToast.replace("{name}", ws.name));
+      } catch (err) {
+        setWorkspaceNotice(String(err));
+      }
+    },
+    [tabs, activeTabId, t.workspaceSavedToast],
+  );
+
+  const handleLaunchWorkspace = useCallback(
+    (ws: SavedWorkspace) => {
+      const result = materializeWorkspaceTabs(ws, hosts, !isMobileApp);
+      if (result.tabs.length > 0) {
+        setTabs((prev) => [...prev, ...result.tabs]);
+        setActiveTabId(result.activeTabId);
+        setWorkspaceView("terminal");
+      }
+      if (result.skippedPanes > 0) {
+        setWorkspaceNotice(
+          t.workspaceSkippedNotice.replace("{n}", String(result.skippedPanes)),
+        );
+      }
+      setWorkspacesOpen(false);
+    },
+    [hosts, isMobileApp, t.workspaceSkippedNotice],
+  );
+
+  const handleDeleteWorkspace = useCallback(async (workspaceId: string) => {
+    try {
+      const next = await invoke<ResourcesStoreData>("delete_workspace", {
+        workspaceId,
+      });
+      setResources(next);
+    } catch (err) {
+      setWorkspaceNotice(String(err));
+    }
+  }, []);
+
+  const handleSaveQuickConnectHost = useCallback(
+    async (quickHost: HostEntry): Promise<HostEntry | null> => {
+      const toSave: HostEntry = {
+        ...quickHost,
+        id: "",
+        source: "custom",
+        group: quickHost.group || "Quick Connect",
+        showStatus: true,
+      };
+      const updated = await invoke<HostEntry[]>("save_host", {
+        host: toSave,
+        secret: null,
+      });
+      setHosts(updated);
+      const saved =
+        updated.find(
+          (h) =>
+            h.source === "custom" &&
+            h.hostname === quickHost.hostname &&
+            h.user === quickHost.user &&
+            h.port === quickHost.port,
+        ) ?? null;
+      if (saved) {
+        setTabs((prev) =>
+          prev.map((tab) => ({
+            ...tab,
+            root: (function replaceQuickHost(node: typeof tab.root): typeof tab.root {
+              if (node.type === "leaf") {
+                return node.host?.id === quickHost.id
+                  ? { ...node, host: saved }
+                  : node;
+              }
+              return {
+                ...node,
+                first: replaceQuickHost(node.first),
+                second: replaceQuickHost(node.second),
+              };
+            })(tab.root),
+          })),
+        );
+      }
+      return saved;
+    },
+    [],
   );
 
   const handleOpenCommandTab = useCallback(
@@ -788,10 +997,10 @@ export default function App() {
 
   const handleRunSnippetInActivePane = useCallback(
     (code: string, snippetName = "Snippet") => {
-      const vars = extractSnippetVariables(code);
+      const vars = extractSnippetVariableDefs(code);
       if (vars.length > 0) {
         const initialValues: Record<string, string> = {};
-        for (const v of vars) initialValues[v] = "";
+        for (const v of vars) initialValues[v.name] = v.defaultValue;
         setPendingVarSnippet({
           name: snippetName,
           code,
@@ -803,6 +1012,185 @@ export default function App() {
       sendCommandToTargetPanes(code);
     },
     [sendCommandToTargetPanes],
+  );
+
+  const quickConnectTarget = useMemo(
+    () => parseQuickConnectInput(commandPaletteQuery),
+    [commandPaletteQuery],
+  );
+
+  const paletteQueryLower = commandPaletteQuery.trim().toLowerCase();
+
+  const paletteShowLocalShell = Boolean(
+    openLocalTab &&
+      (!paletteQueryLower ||
+        t.newLocalShell.toLowerCase().includes(paletteQueryLower)),
+  );
+
+  const paletteFilteredHosts = useMemo(() => {
+    const filtered = hosts.filter((h) => {
+      if (!paletteQueryLower) return true;
+      return (
+        h.alias.toLowerCase().includes(paletteQueryLower) ||
+        h.hostname.toLowerCase().includes(paletteQueryLower) ||
+        h.user.toLowerCase().includes(paletteQueryLower) ||
+        h.group.toLowerCase().includes(paletteQueryLower)
+      );
+    });
+    if (recentHostIds.length === 0) return filtered;
+    const rank = new Map(recentHostIds.map((id, i) => [id, i]));
+    return [...filtered].sort((a, b) => {
+      const ra = rank.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+      const rb = rank.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+      return ra - rb;
+    });
+  }, [hosts, paletteQueryLower, recentHostIds]);
+
+  const paletteFilteredSnippets = useMemo(
+    () =>
+      resources.snippets.filter((s) => {
+        if (!paletteQueryLower) return true;
+        return (
+          s.name.toLowerCase().includes(paletteQueryLower) ||
+          s.code.toLowerCase().includes(paletteQueryLower)
+        );
+      }),
+    [resources.snippets, paletteQueryLower],
+  );
+
+  const paletteFilteredRules = useMemo(
+    () =>
+      resources.portForwardingRules.filter((r) => {
+        if (!paletteQueryLower) return true;
+        return (
+          r.name.toLowerCase().includes(paletteQueryLower) ||
+          r.localHost.toLowerCase().includes(paletteQueryLower) ||
+          r.targetHost.toLowerCase().includes(paletteQueryLower)
+        );
+      }),
+    [resources.portForwardingRules, paletteQueryLower],
+  );
+
+  const paletteFilteredWorkspaces = useMemo(
+    () =>
+      (resources.savedWorkspaces ?? []).filter((w) => {
+        if (!paletteQueryLower) return true;
+        return (
+          w.name.toLowerCase().includes(paletteQueryLower) ||
+          (w.remark ?? "").toLowerCase().includes(paletteQueryLower)
+        );
+      }),
+    [resources.savedWorkspaces, paletteQueryLower],
+  );
+
+  type PaletteItem =
+    | { kind: "quickConnect"; id: string; target: QuickConnectTarget }
+    | { kind: "localShell"; id: string }
+    | { kind: "workspace"; id: string; workspace: SavedWorkspace }
+    | { kind: "host"; id: string; host: HostEntry }
+    | { kind: "snippet"; id: string; snippet: SnippetItem }
+    | {
+        kind: "portForward";
+        id: string;
+        rule: ResourcesStoreData["portForwardingRules"][number];
+      };
+
+  const paletteItems = useMemo<PaletteItem[]>(() => {
+    const list: PaletteItem[] = [];
+    if (quickConnectTarget) {
+      list.push({
+        kind: "quickConnect",
+        id: "quick-connect",
+        target: quickConnectTarget,
+      });
+    }
+    if (paletteShowLocalShell) {
+      list.push({ kind: "localShell", id: "local-shell" });
+    }
+    for (const w of paletteFilteredWorkspaces) {
+      list.push({ kind: "workspace", id: `ws:${w.id}`, workspace: w });
+    }
+    for (const h of paletteFilteredHosts) {
+      list.push({ kind: "host", id: `host:${h.id}`, host: h });
+    }
+    for (const s of paletteFilteredSnippets) {
+      list.push({ kind: "snippet", id: `snippet:${s.id}`, snippet: s });
+    }
+    for (const r of paletteFilteredRules) {
+      list.push({ kind: "portForward", id: `pf:${r.id}`, rule: r });
+    }
+    return list;
+  }, [
+    quickConnectTarget,
+    paletteShowLocalShell,
+    paletteFilteredWorkspaces,
+    paletteFilteredHosts,
+    paletteFilteredSnippets,
+    paletteFilteredRules,
+  ]);
+
+  useEffect(() => {
+    if (commandPaletteOpen) {
+      setCommandPaletteIndex(0);
+    }
+  }, [commandPaletteOpen, commandPaletteQuery]);
+
+  useEffect(() => {
+    if (!commandPaletteOpen) return;
+    const clamped = Math.min(
+      commandPaletteIndex,
+      Math.max(0, paletteItems.length - 1),
+    );
+    if (clamped !== commandPaletteIndex) {
+      setCommandPaletteIndex(clamped);
+    }
+    const el = document.querySelector(`[data-palette-index="${clamped}"]`);
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ block: "nearest" });
+    }
+  }, [commandPaletteOpen, commandPaletteIndex, paletteItems.length]);
+
+  const executePaletteItem = useCallback(
+    async (item: PaletteItem, opts?: { shiftKey?: boolean }) => {
+      if (item.kind === "quickConnect") {
+        setCommandPaletteOpen(false);
+        handleConnectHostTab(buildQuickConnectHost(item.target));
+      } else if (item.kind === "localShell") {
+        setCommandPaletteOpen(false);
+        openLocalTab?.();
+      } else if (item.kind === "workspace") {
+        setCommandPaletteOpen(false);
+        handleLaunchWorkspace(item.workspace);
+      } else if (item.kind === "host") {
+        setCommandPaletteOpen(false);
+        if (opts?.shiftKey) {
+          setInspectedHostId(item.host.id);
+          setResourceSubTab("sftp");
+          setWorkspaceView("resources");
+        } else {
+          handleConnectHostTab(item.host);
+        }
+      } else if (item.kind === "snippet") {
+        setCommandPaletteOpen(false);
+        handleRunSnippetInActivePane(item.snippet.code, item.snippet.name);
+      } else if (item.kind === "portForward") {
+        try {
+          const isActive =
+            item.rule.status === "running" || item.rule.status === "reconnecting";
+          const next = await invoke<ResourcesStoreData>(
+            "toggle_port_forwarding_rule",
+            {
+              ruleId: item.rule.id,
+              active: !isActive,
+            },
+          );
+          setResources(next);
+        } catch {
+          // ignore
+        }
+      }
+    },
+    [handleConnectHostTab, handleLaunchWorkspace, handleRunSnippetInActivePane, openLocalTab],
   );
 
   // Runs during render (idempotent) so hints rendered below already show the new keys.
@@ -963,6 +1351,11 @@ export default function App() {
       id: "vpsConfig",
       label: t.navVpsConfig,
       icon: <Shield className="w-4 h-4 text-emerald-400" />,
+    },
+    {
+      id: "sessionLogs",
+      label: t.navSessionLogs,
+      icon: <ScrollText className="w-4 h-4 text-sky-400" />,
     },
   ];
 
@@ -1191,6 +1584,159 @@ export default function App() {
             </button>
           )}
 
+          <div ref={workspacesMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setWorkspacesOpen((p) => !p)}
+              title={t.workspacesBtn}
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
+                workspacesOpen
+                  ? "bg-primary/15 text-primary border-primary/40"
+                  : "bg-secondary/70 text-muted-foreground hover:bg-accent hover:text-foreground border-border/70"
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-primary" />
+              <span className="hidden lg:inline">{t.workspacesBtn}</span>
+              {(resources.savedWorkspaces?.length ?? 0) > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-primary/15 text-primary text-[10px] font-mono font-semibold">
+                  {resources.savedWorkspaces.length}
+                </span>
+              )}
+            </button>
+
+            {workspacesOpen && (
+              <div className="ui-popover-panel absolute right-0 top-full mt-2 z-50 w-80 rounded-2xl bg-popover border border-border shadow-2xl p-3 space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <Layers className="w-3.5 h-3.5 text-primary" />
+                    <span>{t.workspacesTitle}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setWorkspacesOpen(false)}
+                    className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {tabs.length > 0 && (
+                  <form
+                    onSubmit={handleSaveCurrentWorkspace}
+                    className="p-2.5 rounded-xl bg-secondary/60 border border-border/70 space-y-2"
+                  >
+                    <div className="text-[11px] font-medium text-muted-foreground">
+                      {t.workspaceSaveCurrent} ({tabs.length})
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        required
+                        value={workspaceNameInput}
+                        onChange={(e) => setWorkspaceNameInput(e.target.value)}
+                        placeholder={t.workspaceNamePlaceholder}
+                        className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-background border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+                      />
+                      <button
+                        type="submit"
+                        className="h-8 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 cursor-pointer shrink-0"
+                      >
+                        {t.workspaceSaveBtn}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="space-y-1.5 max-h-72 overflow-y-auto">
+                  {(resources.savedWorkspaces?.length ?? 0) === 0 ? (
+                    <div className="py-6 px-3 text-center space-y-1.5">
+                      <Layers className="w-6 h-6 text-muted-foreground/50 mx-auto" />
+                      <div className="text-xs font-medium text-foreground">
+                        {t.workspaceEmpty}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground leading-relaxed">
+                        {t.workspaceEmptyHint}
+                      </div>
+                    </div>
+                  ) : (
+                    resources.savedWorkspaces.map((ws) => {
+                      const paneCount = countSavedWorkspacePanes(ws);
+                      const previewTabs = ws.tabs.slice(0, 3);
+                      const extraTabs = Math.max(0, ws.tabs.length - previewTabs.length);
+                      return (
+                        <div
+                          key={ws.id}
+                          className="group flex items-start justify-between gap-2 px-2.5 py-2.5 rounded-xl bg-card/70 hover:bg-accent/70 border border-border/60 transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchWorkspace(ws)}
+                            className="flex-1 min-w-0 text-left cursor-pointer space-y-1.5"
+                          >
+                            <div>
+                              <div className="text-xs font-semibold text-foreground truncate">
+                                {ws.name}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground font-mono">
+                                {t.workspaceTabsPanes
+                                  .replace("{tabs}", String(ws.tabs.length))
+                                  .replace("{panes}", String(paneCount))}
+                              </div>
+                            </div>
+                            {previewTabs.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {previewTabs.map((tab, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="px-1.5 py-0.2 rounded bg-secondary text-[10px] font-mono text-muted-foreground truncate max-w-[110px]"
+                                  >
+                                    {tab.title}
+                                  </span>
+                                ))}
+                                {extraTabs > 0 && (
+                                  <span className="px-1.5 py-0.2 rounded bg-primary/15 text-[10px] font-mono text-primary">
+                                    +{extraTabs}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </button>
+                          <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleLaunchWorkspace(ws)}
+                              title={t.workspaceLaunch}
+                              className="p-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 cursor-pointer"
+                            >
+                              <Play className="w-3 h-3" />
+                            </button>
+                            {tabs.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleOverwriteWorkspace(ws)}
+                                title={t.workspaceUpdateCurrent}
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteWorkspace(ws.id)}
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-danger hover:bg-danger/15 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => {
@@ -1198,7 +1744,7 @@ export default function App() {
               setCommandPaletteOpen(true);
             }}
             title={withShortcutHint(t.quickConnectBtn, "commandPalette")}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-secondary/70 hover:bg-accent text-xs font-medium text-muted-foreground hover:text-foreground border border-border/70 transition-all cursor-pointer"
+            className="h-8 inline-flex items-center gap-2 px-3 rounded-xl bg-secondary/70 hover:bg-accent text-xs font-medium text-muted-foreground hover:text-foreground border border-border/70 transition-all cursor-pointer"
           >
             <Search className="w-3.5 h-3.5 text-primary" />
             {shortcutHint("commandPalette") && (
@@ -1356,6 +1902,18 @@ export default function App() {
                   }
                   language={appSettings.language}
                   copyOnSelect={appSettings.copyOnSelect}
+                  allHosts={hosts}
+                  proxyProfiles={resources.proxyProfiles}
+                  autoReconnectEnabled={appSettings.autoReconnectEnabled}
+                  highlightRulesEnabled={appSettings.highlightRulesEnabled}
+                  highlightRules={appSettings.highlightRules}
+                  onToggleHighlights={() =>
+                    handleUpdateAppSettings((prev) => ({
+                      ...prev,
+                      highlightRulesEnabled: !prev.highlightRulesEnabled,
+                    }))
+                  }
+                  onOpenSessionLogs={() => setSessionLogsModalOpen(true)}
                   broadcastTargetPaneIds={broadcastTargetPaneIds}
                   onFocusPane={handleFocusPane}
                   onUpdateLeafStatus={handleUpdateLeafStatus}
@@ -1363,6 +1921,9 @@ export default function App() {
                   onSplitPane={handleSplitPane}
                   onClosePane={handleClosePane}
                   onResizeSplit={handleResizeSplit}
+                  onSaveQuickHost={async (h) => {
+                    await handleSaveQuickConnectHost(h);
+                  }}
                 />
               </div>
             ))}
@@ -1462,6 +2023,12 @@ export default function App() {
                       onOpenLocalTerminal={openLocalTab}
                       onOpenCommandTab={handleOpenCommandTab}
                       onRunSnippetInActivePane={handleRunSnippetInActivePane}
+                      onToggleHighlights={() =>
+                        handleUpdateAppSettings((prev) => ({
+                          ...prev,
+                          highlightRulesEnabled: !prev.highlightRulesEnabled,
+                        }))
+                      }
                     />
                   </div>
                 </>
@@ -1482,6 +2049,22 @@ export default function App() {
             />
           )}
         </main>
+
+        {/* Session Logs Quick Modal (accessible from Terminal pane header) */}
+        {sessionLogsModalOpen && (
+          <SessionLogsWorkspace
+            language={appSettings.language}
+            highlightRulesEnabled={appSettings.highlightRulesEnabled}
+            highlightRules={appSettings.highlightRules}
+            onToggleHighlights={() =>
+              handleUpdateAppSettings((prev) => ({
+                ...prev,
+                highlightRulesEnabled: !prev.highlightRulesEnabled,
+              }))
+            }
+            onClose={() => setSessionLogsModalOpen(false)}
+          />
+        )}
 
         {/* Quick Snippets Side Drawer inside Terminal View */}
         {workspaceView === "terminal" && snippetsDrawerOpen && (
@@ -1603,15 +2186,15 @@ export default function App() {
               setPendingVarSnippet(null);
               sendCommandToTargetPanes(finalCmd);
             }}
-            className="w-full max-w-md rounded-2xl bg-card border border-border p-5 shadow-2xl space-y-4"
+            className="w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl bg-card border border-border p-5 shadow-2xl gap-4"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">
                   {t.termFillVariablesTitle}: {pendingVarSnippet.name}
                 </h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Điền giá trị cho các biến động trước khi gửi vào Terminal
+                  {t.termFillVariablesDesc}
                 </p>
               </div>
               <button
@@ -1623,17 +2206,20 @@ export default function App() {
               </button>
             </div>
 
-            <div className="space-y-3">
-              {pendingVarSnippet.vars.map((varName, idx) => (
-                <div key={varName} className="space-y-1">
-                  <label className="text-xs font-mono font-medium text-pink-400">
-                    {`{{${varName}}}`}
+            <div className="space-y-3 overflow-y-auto min-h-0 pr-1">
+              {pendingVarSnippet.vars.map((varDef, idx) => (
+                <div key={varDef.name} className="space-y-1">
+                  <label
+                    style={{ color: "var(--syn-variable)" }}
+                    className="text-xs font-mono font-medium"
+                  >
+                    {`{{${varDef.name}${varDef.defaultValue ? `:${varDef.defaultValue}` : ""}}}`}
                   </label>
                   <input
                     type="text"
                     autoFocus={idx === 0}
-                    required
-                    value={pendingVarSnippet.values[varName] ?? ""}
+                    required={!varDef.defaultValue}
+                    value={pendingVarSnippet.values[varDef.name] ?? ""}
                     onChange={(e) =>
                       setPendingVarSnippet((prev) =>
                         prev
@@ -1641,13 +2227,17 @@ export default function App() {
                               ...prev,
                               values: {
                                 ...prev.values,
-                                [varName]: e.target.value,
+                                [varDef.name]: e.target.value,
                               },
                             }
                           : null,
                       )
                     }
-                    placeholder={`Nhập giá trị cho ${varName}...`}
+                    placeholder={
+                      varDef.defaultValue
+                        ? varDef.defaultValue
+                        : `${t.termFillVariablesPlaceholder} ${varDef.name}...`
+                    }
                     className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
                   />
                 </div>
@@ -1686,197 +2276,444 @@ export default function App() {
       )}
 
       {/* Global Command Palette (Cmd+K) */}
-      {commandPaletteOpen && (
-        <div
-          onClick={() => setCommandPaletteOpen(false)}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center pt-20 p-4"
-        >
+      {commandPaletteOpen && (() => {
+        const indexOfItem = (id: string) =>
+          paletteItems.findIndex((item) => item.id === id);
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl rounded-2xl bg-card border border-border shadow-2xl overflow-hidden"
+            onClick={() => setCommandPaletteOpen(false)}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center pt-20 p-4"
           >
-            <div className="flex items-center gap-2.5 px-4 py-3 border-b border-border bg-header/70">
-              <Search className="w-4 h-4 text-primary shrink-0" />
-              <input
-                type="text"
-                autoFocus
-                value={commandPaletteQuery}
-                onChange={(e) => setCommandPaletteQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    setCommandPaletteOpen(false);
-                  }
-                }}
-                placeholder={t.cmdPalettePlaceholder}
-                className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
-              />
-              <kbd className="px-2 py-0.5 rounded-md bg-secondary text-[10px] font-mono text-muted-foreground">
-                ESC
-              </kbd>
-            </div>
-
-            <div className="max-h-96 overflow-y-auto p-3 space-y-4">
-              {/* Quick actions section */}
-              {openLocalTab &&
-                (!commandPaletteQuery.trim() ||
-                  t.newLocalShell
-                    .toLowerCase()
-                    .includes(commandPaletteQuery.trim().toLowerCase())) && (
-                <div>
-                  <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    {t.cmdPaletteSectionQuickActions}
-                  </div>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl rounded-2xl bg-card border border-border shadow-2xl overflow-hidden"
+            >
+              <div className="flex items-center gap-2.5 px-4 py-3 border-b border-border bg-header/70">
+                <Search className="w-4 h-4 text-primary shrink-0" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={commandPaletteQuery}
+                  onChange={(e) => setCommandPaletteQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setCommandPaletteOpen(false);
+                    } else if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      if (paletteItems.length === 0) return;
+                      setCommandPaletteIndex(
+                        (prev) => (prev + 1) % paletteItems.length,
+                      );
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      if (paletteItems.length === 0) return;
+                      setCommandPaletteIndex(
+                        (prev) =>
+                          (prev - 1 + paletteItems.length) % paletteItems.length,
+                      );
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      const chosen = paletteItems[commandPaletteIndex];
+                      if (chosen) {
+                        void executePaletteItem(chosen, {
+                          shiftKey: e.shiftKey,
+                        });
+                      }
+                    }
+                  }}
+                  placeholder={t.cmdPalettePlaceholder}
+                  className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                />
+                {commandPaletteQuery && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setCommandPaletteOpen(false);
-                      openLocalTab();
-                    }}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-accent/70 transition-colors cursor-pointer"
+                    aria-label="Clear search"
+                    onClick={() => setCommandPaletteQuery("")}
+                    className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary cursor-pointer"
                   >
-                    <span className="flex items-center gap-2.5 text-xs font-semibold text-foreground">
-                      <TerminalIcon className="w-4 h-4 text-emerald-400" />
-                      {t.newLocalShell}
-                    </span>
-                    {shortcutHint("newLocalTab") && (
-                      <kbd className="px-1.5 py-0.5 rounded-md bg-secondary text-[10px] font-mono text-muted-foreground">
-                        {shortcutHint("newLocalTab")}
-                      </kbd>
-                    )}
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                </div>
-              )}
+                )}
+                <kbd className="px-2 py-0.5 rounded-md bg-secondary text-[10px] font-mono text-muted-foreground">
+                  ESC
+                </kbd>
+              </div>
 
-              {/* Hosts section */}
-              <div>
-                <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  {t.cmdPaletteSectionHosts}
-                </div>
-                <div className="space-y-1">
-                  {hosts
-                    .filter((h) => {
-                      const q = commandPaletteQuery.trim().toLowerCase();
-                      if (!q) return true;
-                      return (
-                        h.alias.toLowerCase().includes(q) ||
-                        h.hostname.toLowerCase().includes(q) ||
-                        h.user.toLowerCase().includes(q) ||
-                        h.group.toLowerCase().includes(q)
-                      );
-                    })
-                    .map((h) => (
+              <div className="max-h-96 overflow-y-auto p-3 space-y-4">
+                {paletteItems.length === 0 && (
+                  <div className="py-8 text-center text-xs text-muted-foreground">
+                    {t.cmdPaletteNoResults}
+                  </div>
+                )}
+
+                {/* Quick Connect section */}
+                {quickConnectTarget && (() => {
+                  const idx = indexOfItem("quick-connect");
+                  const active = idx === commandPaletteIndex;
+                  return (
+                    <div>
+                      <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                        {t.cmdPaletteSectionQuickConnect}
+                      </div>
                       <div
-                        key={h.id}
-                        className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-accent/70 transition-colors"
+                        data-palette-index={idx}
+                        onMouseEnter={() => setCommandPaletteIndex(idx)}
+                        onClick={() => {
+                          setCommandPaletteOpen(false);
+                          handleConnectHostTab(
+                            buildQuickConnectHost(quickConnectTarget),
+                          );
+                        }}
+                        className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                          active
+                            ? "bg-primary/15 border-primary/40 ring-1 ring-primary/40"
+                            : "bg-primary/5 border-primary/20 hover:bg-primary/10"
+                        }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <Server className="w-4 h-4 text-emerald-400 shrink-0" />
+                          <TerminalIcon className="w-4 h-4 text-primary shrink-0" />
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-foreground truncate">
-                              {h.alias || h.hostname}
+                            <div className="text-xs font-semibold font-mono text-foreground truncate">
+                              {quickConnectTarget.display}
                             </div>
-                            <div className="text-[11px] font-mono text-muted-foreground truncate">
-                              {h.user}@{h.hostname}:{h.port}
+                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                              <span className="px-1.5 py-0.5 rounded bg-secondary text-[10px] font-mono text-muted-foreground">
+                                user: {quickConnectTarget.user}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-secondary text-[10px] font-mono text-muted-foreground">
+                                host: {quickConnectTarget.hostname}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-secondary text-[10px] font-mono text-muted-foreground">
+                                port: {quickConnectTarget.port}
+                              </span>
                             </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCommandPaletteOpen(false);
+                              handleConnectHostTab(
+                                buildQuickConnectHost(quickConnectTarget),
+                              );
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold hover:opacity-90 cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <span>{t.cmdActionQuickConnect}</span>
+                            <span className="opacity-75 font-mono text-[10px]">↵</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              setCommandPaletteOpen(false);
+                              const transient =
+                                buildQuickConnectHost(quickConnectTarget);
+                              try {
+                                const saved =
+                                  await handleSaveQuickConnectHost(transient);
+                                handleConnectHostTab(saved ?? transient);
+                              } catch {
+                                handleConnectHostTab(transient);
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-accent text-foreground text-[11px] font-medium border border-border/70 cursor-pointer"
+                          >
+                            {t.cmdActionSaveAndConnect}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Quick actions section */}
+                {paletteShowLocalShell && openLocalTab && (() => {
+                  const idx = indexOfItem("local-shell");
+                  const active = idx === commandPaletteIndex;
+                  return (
+                    <div>
+                      <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        {t.cmdPaletteSectionQuickActions}
+                      </div>
+                      <button
+                        type="button"
+                        data-palette-index={idx}
+                        onMouseEnter={() => setCommandPaletteIndex(idx)}
+                        onClick={() => {
+                          setCommandPaletteOpen(false);
+                          openLocalTab();
+                        }}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition-colors cursor-pointer ${
+                          active
+                            ? "bg-primary/15 ring-1 ring-primary/40"
+                            : "hover:bg-accent/70"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 text-xs font-semibold text-foreground">
+                          <TerminalIcon className="w-4 h-4 text-emerald-400" />
+                          {t.newLocalShell}
+                        </span>
+                        {shortcutHint("newLocalTab") && (
+                          <kbd className="px-1.5 py-0.5 rounded-md bg-secondary text-[10px] font-mono text-muted-foreground">
+                            {shortcutHint("newLocalTab")}
+                          </kbd>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                {/* Saved Workspaces section */}
+                {paletteFilteredWorkspaces.length > 0 && (
+                  <div>
+                    <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      {t.cmdPaletteSectionWorkspaces}
+                    </div>
+                    <div className="space-y-1">
+                      {paletteFilteredWorkspaces.map((w) => {
+                        const idx = indexOfItem(`ws:${w.id}`);
+                        const active = idx === commandPaletteIndex;
+                        const panes = countSavedWorkspacePanes(w);
+                        return (
+                          <div
+                            key={w.id}
+                            data-palette-index={idx}
+                            onMouseEnter={() => setCommandPaletteIndex(idx)}
+                            onClick={() => {
+                              setCommandPaletteOpen(false);
+                              handleLaunchWorkspace(w);
+                            }}
+                            className={`flex items-center justify-between px-3 py-2 rounded-xl transition-colors cursor-pointer ${
+                              active
+                                ? "bg-primary/15 ring-1 ring-primary/40"
+                                : "hover:bg-accent/70"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Layers className="w-4 h-4 text-primary shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-foreground truncate">
+                                  {w.name}
+                                </div>
+                                <div className="text-[11px] font-mono text-muted-foreground">
+                                  {t.workspaceTabsPanes
+                                    .replace("{tabs}", String(w.tabs.length))
+                                    .replace("{panes}", String(panes))}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCommandPaletteOpen(false);
+                                handleLaunchWorkspace(w);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold hover:opacity-90 cursor-pointer shrink-0"
+                            >
+                              {t.workspaceLaunch}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Hosts section */}
+                {paletteFilteredHosts.length > 0 && (
+                  <div>
+                    <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      {t.cmdPaletteSectionHosts}
+                    </div>
+                    <div className="space-y-1">
+                      {paletteFilteredHosts.map((h) => {
+                        const idx = indexOfItem(`host:${h.id}`);
+                        const active = idx === commandPaletteIndex;
+                        const isRecent = recentHostIds.includes(h.id);
+                        return (
+                          <div
+                            key={h.id}
+                            data-palette-index={idx}
+                            onMouseEnter={() => setCommandPaletteIndex(idx)}
                             onClick={() => {
                               setCommandPaletteOpen(false);
                               handleConnectHostTab(h);
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold hover:opacity-90 cursor-pointer"
+                            className={`flex items-center justify-between px-3 py-2 rounded-xl transition-colors cursor-pointer ${
+                              active
+                                ? "bg-primary/15 ring-1 ring-primary/40"
+                                : "hover:bg-accent/70"
+                            }`}
                           >
-                            {t.cmdActionOpenSsh}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCommandPaletteOpen(false);
-                              setInspectedHostId(h.id);
-                              setResourceSubTab("sftp");
-                              setWorkspaceView("resources");
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-accent text-foreground text-[11px] font-medium border border-border/70 cursor-pointer"
-                          >
-                            {t.cmdActionOpenSftp}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </div>
-
-              {/* Snippets section */}
-              {resources.snippets.length > 0 && (
-                <div>
-                  <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    {t.cmdPaletteSectionSnippets}
-                  </div>
-                  <div className="space-y-1">
-                    {resources.snippets
-                      .filter((s) => {
-                        const q = commandPaletteQuery.trim().toLowerCase();
-                        if (!q) return true;
-                        return (
-                          s.name.toLowerCase().includes(q) ||
-                          s.code.toLowerCase().includes(q)
-                        );
-                      })
-                      .map((s) => (
-                        <div
-                          key={s.id}
-                          className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-accent/70 transition-colors"
-                        >
-                          <div className="min-w-0 pr-3">
-                            <div className="text-xs font-semibold text-foreground truncate">
-                              {s.name}
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Server className="w-4 h-4 text-success shrink-0" />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="text-xs font-semibold text-foreground truncate">
+                                    {h.alias || h.hostname}
+                                  </span>
+                                  {isRecent && (
+                                    <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary text-[9px] font-semibold uppercase tracking-wide shrink-0">
+                                      {t.cmdPaletteRecent}
+                                    </span>
+                                  )}
+                                  {h.group && (
+                                    <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-secondary text-muted-foreground text-[10px] shrink-0">
+                                      {h.group}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] font-mono text-muted-foreground truncate">
+                                  {h.user}@{h.hostname}:{h.port}
+                                </div>
+                              </div>
                             </div>
-                            <div className="text-[11px] font-mono text-muted-foreground truncate">
-                              {s.code}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCommandPaletteOpen(false);
+                                  handleConnectHostTab(h);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold hover:opacity-90 cursor-pointer"
+                              >
+                                {t.cmdActionOpenSsh}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCommandPaletteOpen(false);
+                                  setInspectedHostId(h.id);
+                                  setResourceSubTab("sftp");
+                                  setWorkspaceView("resources");
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-accent text-foreground text-[11px] font-medium border border-border/70 cursor-pointer"
+                              >
+                                {t.cmdActionOpenSftp}
+                              </button>
                             </div>
                           </div>
-                          <button
-                            type="button"
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Snippets section */}
+                {paletteFilteredSnippets.length > 0 && (
+                  <div>
+                    <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      {t.cmdPaletteSectionSnippets}
+                    </div>
+                    <div className="space-y-1">
+                      {paletteFilteredSnippets.map((s) => {
+                        const idx = indexOfItem(`snippet:${s.id}`);
+                        const active = idx === commandPaletteIndex;
+                        return (
+                          <div
+                            key={s.id}
+                            data-palette-index={idx}
+                            onMouseEnter={() => setCommandPaletteIndex(idx)}
                             onClick={() => {
                               setCommandPaletteOpen(false);
                               handleRunSnippetInActivePane(s.code, s.name);
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-pink-500/20 text-pink-300 border border-pink-500/30 text-[11px] font-semibold hover:bg-pink-500/30 cursor-pointer shrink-0"
+                            className={`flex items-center justify-between px-3 py-2 rounded-xl transition-colors cursor-pointer ${
+                              active
+                                ? "bg-primary/15 ring-1 ring-primary/40"
+                                : "hover:bg-accent/70"
+                            }`}
                           >
-                            {t.cmdActionRunSnippet}
-                          </button>
-                        </div>
-                      ))}
+                            <div className="min-w-0 pr-3">
+                              <div className="text-xs font-semibold text-foreground truncate">
+                                {s.name}
+                              </div>
+                              <div className="text-[11px] font-mono text-muted-foreground truncate">
+                                {s.code}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCommandPaletteOpen(false);
+                                handleRunSnippetInActivePane(s.code, s.name);
+                              }}
+                              style={{
+                                backgroundColor: "var(--badge-snippet-bg)",
+                                color: "var(--badge-snippet-fg)",
+                                borderColor: "var(--badge-snippet-border)",
+                              }}
+                              className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold hover:opacity-85 cursor-pointer shrink-0 transition-opacity"
+                            >
+                              {t.cmdActionRunSnippet}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* Port Forwarding section */}
-              {resources.portForwardingRules.length > 0 && (
-                <div>
-                  <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    {t.cmdPaletteSectionPortForward}
-                  </div>
-                  <div className="space-y-1">
-                    {resources.portForwardingRules
-                      .filter((r) => {
-                        const q = commandPaletteQuery.trim().toLowerCase();
-                        if (!q) return true;
-                        return r.name.toLowerCase().includes(q);
-                      })
-                      .map((r) => {
+                {/* Port Forwarding section */}
+                {paletteFilteredRules.length > 0 && (
+                  <div>
+                    <div className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      {t.cmdPaletteSectionPortForward}
+                    </div>
+                    <div className="space-y-1">
+                      {paletteFilteredRules.map((r) => {
                         const isRunning = r.status === "running";
+                        const isReconnecting = r.status === "reconnecting";
+                        const isActive = isRunning || isReconnecting;
+                        const idx = indexOfItem(`pf:${r.id}`);
+                        const active = idx === commandPaletteIndex;
                         return (
                           <div
                             key={r.id}
-                            className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-accent/70 transition-colors"
+                            data-palette-index={idx}
+                            onMouseEnter={() => setCommandPaletteIndex(idx)}
+                            onClick={async () => {
+                              try {
+                                const next = await invoke<ResourcesStoreData>(
+                                  "toggle_port_forwarding_rule",
+                                  {
+                                    ruleId: r.id,
+                                    active: !isActive,
+                                  },
+                                );
+                                setResources(next);
+                              } catch {
+                                // ignore
+                              }
+                            }}
+                            className={`flex items-center justify-between px-3 py-2 rounded-xl transition-colors cursor-pointer ${
+                              active
+                                ? "bg-primary/15 ring-1 ring-primary/40"
+                                : "hover:bg-accent/70"
+                            }`}
                           >
                             <div className="min-w-0">
-                              <div className="text-xs font-semibold text-foreground truncate">
-                                {r.name} ({r.mode.toUpperCase()})
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground truncate">
+                                <span className="truncate">
+                                  {r.name} ({r.mode.toUpperCase()})
+                                </span>
+                                {isReconnecting && (
+                                  <span className="px-1.5 py-0.2 rounded bg-warning/15 text-warning text-[9px] font-semibold uppercase shrink-0">
+                                    {t.pfReconnecting}
+                                  </span>
+                                )}
+                                {isRunning && typeof r.latencyMs === "number" && (
+                                  <span className="text-[10px] font-mono text-success shrink-0">
+                                    {r.latencyMs}ms
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[11px] font-mono text-muted-foreground truncate">
                                 {r.localHost}:{r.localPort} → {r.targetHost}:
@@ -1885,14 +2722,15 @@ export default function App() {
                             </div>
                             <button
                               type="button"
-                              onClick={async () => {
+                              onClick={async (e) => {
+                                e.stopPropagation();
                                 try {
                                   const next =
                                     await invoke<ResourcesStoreData>(
                                       "toggle_port_forwarding_rule",
                                       {
                                         ruleId: r.id,
-                                        active: !isRunning,
+                                        active: !isActive,
                                       },
                                     );
                                   setResources(next);
@@ -1900,22 +2738,48 @@ export default function App() {
                                   // ignore
                                 }
                               }}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border ${
                                 isRunning
-                                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                                  : "bg-secondary text-foreground border border-border"
+                                  ? "bg-success/15 text-success border-success/35"
+                                  : isReconnecting
+                                    ? "bg-warning/15 text-warning border-warning/35"
+                                    : "bg-secondary text-foreground border-border hover:bg-accent"
                               }`}
                             >
-                              {isRunning ? "Running (Stop)" : "Start Tunnel"}
+                              {isActive ? t.cmdTunnelStop : t.cmdTunnelStart}
                             </button>
                           </div>
                         );
                       })}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+
+              <div className="px-4 py-2 border-t border-border bg-header/50 text-[10px] text-muted-foreground flex items-center justify-between">
+                <span>{t.cmdPaletteNavHint}</span>
+                {paletteItems.length > 0 && (
+                  <span className="font-mono">
+                    {commandPaletteIndex + 1}/{paletteItems.length}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
+        );
+      })()}
+
+      {workspaceNotice && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm px-3.5 py-2.5 rounded-xl bg-popover border border-warning/40 text-xs text-foreground shadow-2xl flex items-center gap-2.5">
+          <span className="w-2 h-2 rounded-full bg-warning shrink-0" />
+          <span className="flex-1">{workspaceNotice}</span>
+          <button
+            type="button"
+            onClick={() => setWorkspaceNotice(null)}
+            className="p-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
     </div>

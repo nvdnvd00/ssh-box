@@ -1,6 +1,13 @@
 import React, { useMemo, useRef } from "react";
-import { LeafPaneNode, PaneNode, PaneStatus } from "../types";
+import {
+  ConnectionProxyProfile,
+  HostEntry,
+  LeafPaneNode,
+  PaneNode,
+  PaneStatus,
+} from "../types";
 import { AppLanguage, ThemeConfig } from "../themes";
+import type { KeywordHighlightRule } from "../utils/highlightRules";
 import { TerminalPane } from "./TerminalPane";
 
 interface PaneRect {
@@ -105,6 +112,13 @@ interface SplitWorkspaceProps {
   isVisible?: boolean;
   language?: AppLanguage;
   copyOnSelect?: boolean;
+  allHosts?: HostEntry[];
+  proxyProfiles?: ConnectionProxyProfile[];
+  autoReconnectEnabled?: boolean;
+  highlightRulesEnabled?: boolean;
+  highlightRules?: KeywordHighlightRule[];
+  onToggleHighlights?: () => void;
+  onOpenSessionLogs?: () => void;
   broadcastTargetPaneIds?: string[];
   onFocusPane: (paneId: string) => void;
   onUpdateLeafStatus: (
@@ -124,6 +138,7 @@ interface SplitWorkspaceProps {
   ) => void;
   onClosePane: (paneId: string) => void;
   onResizeSplit: (splitId: string, ratio: number) => void;
+  onSaveQuickHost?: (host: HostEntry) => Promise<void> | void;
 }
 
 export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
@@ -134,6 +149,13 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
   isVisible = true,
   language,
   copyOnSelect,
+  allHosts,
+  proxyProfiles,
+  autoReconnectEnabled,
+  highlightRulesEnabled,
+  highlightRules,
+  onToggleHighlights,
+  onOpenSessionLogs,
   broadcastTargetPaneIds,
   onFocusPane,
   onUpdateLeafStatus,
@@ -141,6 +163,7 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
   onSplitPane,
   onClosePane,
   onResizeSplit,
+  onSaveQuickHost,
 }) => {
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const { leaves, dividers } = useMemo(() => {
@@ -207,6 +230,13 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
             isVisible={isVisible}
             language={language}
             copyOnSelect={copyOnSelect}
+            allHosts={allHosts}
+            proxyProfiles={proxyProfiles}
+            autoReconnectEnabled={autoReconnectEnabled}
+            highlightRulesEnabled={highlightRulesEnabled}
+            highlightRules={highlightRules}
+            onToggleHighlights={onToggleHighlights}
+            onOpenSessionLogs={onOpenSessionLogs}
             broadcastTargetPaneIds={broadcastTargetPaneIds}
             onFocus={() => onFocusPane(leaf.paneId)}
             onUpdateStatus={(status, extra) =>
@@ -218,6 +248,7 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
               onSplitPane(leaf.paneId, "horizontal", leaf)
             }
             onClosePane={() => onClosePane(leaf.paneId)}
+            onSaveQuickHost={onSaveQuickHost}
           />
         </div>
       ))}

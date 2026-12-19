@@ -707,12 +707,12 @@ mod tests {
     #[test]
     fn converts_all_six_mcp_tools_to_openai_and_anthropic_schemas() {
         let openai = mcp_tools_to_openai_tools();
-        assert_eq!(openai.len(), 10);
+        assert_eq!(openai.len(), 19);
         assert_eq!(openai[0]["type"], "function");
         assert!(openai[0]["function"]["parameters"].is_object());
 
         let anthropic = mcp_tools_to_anthropic_tools();
-        assert_eq!(anthropic.len(), 10);
+        assert_eq!(anthropic.len(), 19);
         assert!(anthropic[0]["input_schema"].is_object());
     }
 

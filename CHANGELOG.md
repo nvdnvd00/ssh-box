@@ -2,6 +2,17 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.2.7] - 2026-12-19
+
+### Added
+- **Automatic Zero-Click Updates**: Downloads new releases automatically on launch with a live progress pill in the header. Installs and relaunches immediately when no SSH/terminal tabs are open; when active SSH sessions exist, defers restart without interrupting sessions (applies silently on disk for macOS/Linux, applies on window close for Windows NSIS, plus a header restart pill to restart immediately).
+- **Post-Update Changelog Popup**: Automatically opens a bilingual "What's New" modal on the first launch after upgrading to a newer version (never shown on fresh installs or dev downgrades), supporting multi-version jumps, bundled `CHANGELOG.md` entries, and fallback release notes from `latest.json`.
+- **In-App Changelog History**: Added a **View Changelog** button in **Settings → About** to browse full release history anytime (`Esc` to close).
+
+### Changed
+- Updated `.github/workflows/release.yml` to populate the `notes` field in `latest.json` from `CHANGELOG.md` (with automatic GitHub release notes fallback).
+- Added `core:window:allow-destroy` to `src-tauri/capabilities/desktop.json` to support deferred update installation on Windows window close.
+
 ## [0.2.6] - 2026-12-19
 
 ### Added

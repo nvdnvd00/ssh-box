@@ -97,7 +97,7 @@
       <rect width="368" height="412" rx="16" fill="#101520" stroke="#232f46" stroke-width="1.2"/>
       <rect width="368" height="4" rx="2" fill="#34d399"/>
 
-      <text x="22" y="38" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800">VPS Hardening &amp; Installer</text>
+      <text x="22" y="38" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800">Server Config &amp; Installer</text>
       <text x="22" y="59" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5">Linux, macOS &amp; Windows &#x00B7; Anti-lockout guard</text>
 
       <!-- Diff Preview Rows -->
@@ -198,7 +198,7 @@
         <text x="34" y="256" fill="#64748b">1</text><text x="50" y="256" fill="#c084fc">server</text><text x="92" y="256" fill="#e2e8f0"> {</text>
         <text x="34" y="273" fill="#64748b">2</text><text x="60" y="273" fill="#38bdf8">listen</text><text x="104" y="273" fill="#fbbf24"> 443</text><text x="132" y="273" fill="#34d399"> ssl http2;</text>
         <text x="34" y="290" fill="#64748b">3</text><text x="60" y="290" fill="#38bdf8">server_name</text><text x="136" y="290" fill="#9ece6a"> api.acme.example;</text>
-        <text x="34" y="307" fill="#64748b">4</text><text x="60" y="307" fill="#38bdf8">proxy_pass</text><text x="130" y="307" fill="#f8fafc"> http://127.0.0.1:8080;</text>
+        <text x="34" y="307" fill="#64748b">4</text><text x="60" y="307" fill="#38bdf8">proxy_pass</text><text x="130" y="307" fill="#f8fafc"> http://localhost:8080;</text>
       </g>
 
       <!-- Transfer Queue Animated Bar -->

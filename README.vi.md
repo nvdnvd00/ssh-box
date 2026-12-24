@@ -21,7 +21,6 @@
   <a href="https://github.com/nvdnvd00/ssh-box/releases"><img alt="Tổng lượt tải" src="https://img.shields.io/github/downloads/nvdnvd00/ssh-box/total?style=flat-square&label=downloads&color=4f46e5" /></a>
   <a href="https://github.com/nvdnvd00/ssh-box/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/nvdnvd00/ssh-box?style=flat-square&label=stars&color=0891b2" /></a>
   <a href="#download"><img alt="Nền tảng" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-10b981?style=flat-square" /></a>
-  <a href="#build"><img alt="Xây dựng bằng Rust & Tauri v2" src="https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20Tauri%20v2-8b5cf6?style=flat-square&logo=rust&logoColor=white" /></a>
   <a href="LICENSE"><img alt="Giấy phép Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-f59e0b?style=flat-square" /></a>
 </p>
 
@@ -32,13 +31,11 @@
   &nbsp;·&nbsp;
   <a href="#topology"><strong>🗺️ Sơ đồ mạng</strong></a>
   &nbsp;·&nbsp;
-  <a href="#ai-mcp"><strong>🤖 AI &amp; MCP</strong></a>
+  <a href="#ai-assistant"><strong>🤖 Trợ lý AI</strong></a>
   &nbsp;·&nbsp;
   <a href="#themes"><strong>🎨 Giao diện</strong></a>
   &nbsp;·&nbsp;
   <a href="#shortcuts"><strong>⌨️ Phím tắt</strong></a>
-  &nbsp;·&nbsp;
-  <a href="#build"><strong>🛠️ Tự build</strong></a>
 </p>
 
 <br />
@@ -46,7 +43,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-workspace-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/hero-workspace-light.svg" />
-  <img alt="Không gian làm việc SSH Box với danh sách máy chủ lồng nhau, chia khung SSH và shell cục bộ, biểu đồ mạng và AI xem trước Diff qua MCP" src="docs/readme/hero-workspace-dark.svg" width="100%" />
+  <img alt="Không gian làm việc SSH Box với danh sách máy chủ lồng nhau, chia khung SSH và shell cục bộ, biểu đồ mạng và trợ lý AI xem trước khác biệt" src="docs/readme/hero-workspace-dark.svg" width="100%" />
 </picture>
 
 <br />
@@ -54,20 +51,20 @@
 <table>
   <tr>
     <td align="center" width="25%">
-      <strong>⚡ Nhân Native</strong><br />
-      <sub>Rust + Tauri v2 + WebGL<br />macOS, Windows &amp; Linux</sub>
+      <strong>⚡ Nhanh &amp; Gọn nhẹ</strong><br />
+      <sub>Ứng dụng desktop mượt mà<br />macOS, Windows &amp; Linux</sub>
     </td>
     <td align="center" width="25%">
-      <strong>🤖 27 Công cụ MCP</strong><br />
-      <sub>19 Host + 8 Topology<br /><code>127.0.0.1</code> Bearer nội bộ</sub>
+      <strong>🗺️ Sơ đồ trực quan</strong><br />
+      <sub>Bản đồ cụm tương tác<br />Tự hiện đường kết nối</sub>
     </td>
     <td align="center" width="25%">
-      <strong>🛡️ Chống tự khoá máy</strong><br />
-      <sub>Xem trước <code>cũ → mới</code><br />Tự kiểm tra &amp; rollback</sub>
+      <strong>🛡️ Cấu hình an toàn</strong><br />
+      <sub>Xem trước mọi thay đổi<br />Tự hoàn tác chống khoá</sub>
     </td>
     <td align="center" width="25%">
-      <strong>🔐 Keychain Hệ điều hành</strong><br />
-      <sub>macOS · Windows · Linux<br />Không phụ thuộc cloud</sub>
+      <strong>🔐 Bảo mật cục bộ</strong><br />
+      <sub>Lưu bằng Keychain hệ thống<br />Không cần tài khoản cloud</sub>
     </td>
   </tr>
 </table>
@@ -82,16 +79,16 @@
 
 ## ⚡ Thay thế 6 công cụ rời rạc bằng một ứng dụng duy nhất
 
-Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, công cụ theo dõi máy chủ, app vẽ sơ đồ mạng, checklist hardening thủ công và cửa sổ chat AI bên ngoài, **SSH Box** gói gọn toàn bộ quy trình quản trị máy chủ trong một ứng dụng desktop gọn nhẹ và đồng nhất.
+Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, công cụ theo dõi máy chủ, app vẽ sơ đồ mạng, checklist cấu hình thủ công và cửa sổ chat AI bên ngoài, **SSH Box** gói gọn toàn bộ quy trình quản trị máy chủ trong một ứng dụng desktop đồng nhất.
 
 | Quy trình | Cách làm rời rạc truyền thống | Với SSH Box |
 | :--- | :--- | :--- |
-| **SSH & Chia màn hình** | App terminal + gõ cờ `ssh` thủ công + dễ mất phiên | Split pane tăng tốc GPU, Saved Workspaces, tự kết nối lại & `tmux` |
+| **SSH & Chia màn hình** | App terminal riêng + gõ cờ thủ công + dễ mất phiên | Split pane mượt mà, Saved Workspaces, tự kết nối lại & `tmux` |
 | **Truyền & sửa file** | Mở riêng app SFTP + tải về / sửa / tải lên lại | SFTP 2 cột kéo thả, Transfer Queue & trình sửa mã tích hợp |
 | **Giám sát & Docker** | Mở thêm tab chạy `htop`, `df`, `docker logs` | Bảng điều khiển CPU / RAM / Disk / RX-TX & Live Docker logs (`-f`) |
-| **Sơ đồ cụm mạng** | Sơ đồ vẽ tay lỗi thời trên công cụ bên ngoài | Bản đồ Topology tương tác kèm Auto-Routes & quét live đa máy |
-| **Cấu hình bảo mật VPS** | Sửa tay `sshd_config` & tường lửa dễ bị khoá SSH | Studio cấu hình trực quan `cũ → mới` kèm tự rollback chống khoá |
-| **Trợ lý AI vận hành** | Copy-paste log nhạy cảm sang trình duyệt web | Cầu nối MCP cục bộ, xem trước diff, cổng duyệt `PROD` & che bí mật |
+| **Sơ đồ cụm mạng** | Sơ đồ vẽ tay lỗi thời trên công cụ bên ngoài | Bản đồ Topology tương tác kèm Auto-Routes & tự vẽ từ kết nối thực |
+| **Cấu hình máy chủ** | Sửa tay file SSH & tường lửa dễ bị khoá truy cập | Studio cấu hình trực quan `cũ → mới` kèm tự rollback chống khoá |
+| **Trợ lý AI tích hợp** | Copy-paste log nhạy cảm sang trình duyệt web | AI sidebar & terminal tuỳ chọn, xem trước diff, duyệt & che dữ liệu |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/divider-dark.svg" />
@@ -103,21 +100,21 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
 
 ## ✨ Tính năng nổi bật
 
-### 01 · Terminal tăng tốc GPU, Chia khung & Quy trình chuyên nghiệp
+### 01 · Terminal, Chia khung & Quy trình làm việc hằng ngày
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <h4>🖥️ Split Workspace &amp; Lưu bố cục</h4>
       <p>Chia dọc hoặc ngang bất kỳ tab nào thành nhiều khung SSH và shell cục bộ song song. Lưu và khôi phục toàn bộ bố cục tab mà không lưu mật khẩu.</p>
-      <h4>⌘K Kết nối nhanh &amp; Tìm Regex</h4>
+      <h4>⌘K Kết nối nhanh &amp; Tìm nâng cao</h4>
       <p>Kết nối tức thì qua <strong>Bảng lệnh nhanh</strong> bằng cú pháp <code>user@host:port</code> hoặc <code>ssh ...</code>. Tìm kiếm scrollback hỗ trợ phân biệt hoa/thường (<code>Aa</code>), nguyên từ (<code>\b</code>) và regex (<code>.*</code>).</p>
     </td>
     <td width="50%" valign="top">
       <h4>🔄 Phiên bền vững &amp; Nhật ký phiên</h4>
-      <p>Tự động kết nối lại theo exponential backoff (<code>2s → 30s</code>, giữ nguyên scrollback), tuỳ chọn tự gắn phiên <code>tmux</code>, <strong>Tô sáng từ khoá</strong> tuỳ chỉnh (<code>ERROR</code>, <code>WARN</code>, <code>FATAL</code>, <code>PROD</code>) và trình xem <strong>Session Logs</strong> tìm kiếm toàn văn.</p>
+      <p>Làm việc liên tục với tự động kết nối lại (giữ nguyên scrollback), tuỳ chọn tự gắn phiên <code>tmux</code>, <strong>Tô sáng từ khoá</strong> tuỳ chỉnh (<code>ERROR</code>, <code>WARN</code>, <code>FATAL</code>, <code>PROD</code>) và trình xem <strong>Session Logs</strong> hỗ trợ tìm kiếm toàn văn.</p>
       <h4>🗂️ Thư mục lồng nhau &amp; Ghi chú máy</h4>
-      <p>Tổ chức server theo thư mục lồng nhau, cập nhật hàng loạt bằng <strong>Bulk Edit</strong> và lưu <strong>Ghi chú Markdown theo từng máy</strong> an toàn XSS (checklist tương tác, dán lệnh vào terminal 1 chạm, export/import bundle JSON).</p>
+      <p>Tổ chức server theo thư mục lồng nhau, cập nhật hàng loạt bằng <strong>Bulk Edit</strong> và lưu <strong>Ghi chú Markdown theo từng máy</strong> (checklist tương tác, dán lệnh vào terminal 1 chạm, export/import bundle).</p>
     </td>
   </tr>
 </table>
@@ -126,79 +123,42 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
 
 <a id="topology"></a>
 
-### 02 · Sơ đồ Cụm mạng (Cluster Topology Map) & Tự động dò quét Live
+### 02 · Sơ đồ Cụm mạng (Cluster Topology Map)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-topology-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-topology-light.svg" />
-  <img alt="Sơ đồ Cluster Topology Map với cụm nhóm dính kết, luồng gói tin động, lớp ProxyJump / Port Forwarding và thẻ duyệt Discovery Approval" src="docs/readme/feature-topology-dark.svg" width="100%" />
+  <img alt="Sơ đồ Cluster Topology Map với cụm nhóm dính kết, luồng gói tin động, lớp ProxyJump / Port Forwarding và thẻ Auto-Map Servers" src="docs/readme/feature-topology-dark.svg" width="100%" />
 </picture>
 
-- **Không gian sơ đồ hạ tầng trực quan:** Xây dựng bản đồ cụm máy chủ trong mục **Tài nguyên** với cụm nhóm dính kết (sticky clusters), thẻ máy và preset dịch vụ ảo (`Internet`, `Load Balancer`, `Firewall`, `Gateway`, `Database`, `Cache`, `Storage`, `Service`).
-- **Tự động phủ đường đi (Auto-Routes):** Hiển thị trực tiếp các tuyến **SSH Jump (`ProxyJump`)** và **Port Forwarding** lên bản đồ với mũi tên cong/thẳng/vuông góc kéo neo tự do và Undo/Redo 40 bước (<kbd>⌘Z</kbd> / <kbd>⌘⇧Z</kbd>).
-- **Dò quét hạ tầng live bằng AI:** Chạy probe POSIX chỉ-đọc trên các phiên SSH đang mở để phát hiện cổng đang lắng nghe, Docker ports và kết nối TCP `ESTABLISHED`—duyệt kỹ từng node và cạnh mới qua **Discovery Approval Card** trước khi áp dụng.
-
-<details>
-<summary><strong>▸ Xem chi tiết: Cơ chế an toàn khi dò quét &amp; suy luận cạnh</strong></summary>
+- **Không gian sơ đồ hạ tầng trực quan:** Xây dựng bản đồ cụm máy chủ trong mục **Tài nguyên** với cụm nhóm dính kết (sticky clusters), thẻ máy và biểu tượng dịch vụ có sẵn (`Internet`, `Load Balancer`, `Firewall`, `Gateway`, `Database`, `Cache`, `Storage`, `Service`).
+- **Tự động phủ đường đi (Auto-Routes):** Hiển thị trực tiếp các tuyến **SSH Jump (`ProxyJump`)** và **Port Forwarding** lên bản đồ với mũi tên cong/thẳng/vuông góc kéo neo tự do.
+- **Tự động dựng sơ đồ 1 chạm:** Quét các phiên kết nối đang mở để gợi ý thêm node và liên kết mới—luôn hiển thị bản xem trước để bạn duyệt trước khi cập nhật. Hỗ trợ xuất/nhập bản đồ dạng JSON.
 
 <br />
 
-- Tập lệnh chỉ-đọc cố định (`ss` / `lsof` / `netstat`, lấy IP interface đã lọc loopback/Docker/VM bridge và danh sách Docker published ports gọn nhẹ).
-- Giới hạn nghiêm ngặt trong các phiên SSH đang kết nối (**tối đa 5 host**, song song 3, timeout 15s/host / 45s tổng).
-- Phân biệt cạnh **confirmed** (hai chiều, nét liền) và cạnh **inferred** (nét đứt) kèm nhãn và cảnh báo `PROD` ngay trên từng checkbox chọn host.
-- Tự động che bí mật, bọc `<untrusted_topology_discovery>`, xem trước ghost diff ngay trên canvas, ghi Audit Log bền vững và hỗ trợ export/import JSON.
+<a id="ai-assistant"></a>
 
-</details>
-
-<br />
-
-<a id="ai-mcp"></a>
-
-### 03 · Trợ lý AI tích hợp & Cầu nối MCP cục bộ (27 công cụ)
+### 03 · Trợ lý AI tích hợp
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-ai-mcp-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-ai-mcp-light.svg" />
-  <img alt="Sơ đồ kiến trúc Trợ lý AI SSH Box kết nối qua cầu nối MCP loopback tới 19 công cụ Host và 8 công cụ Topology" src="docs/readme/feature-ai-mcp-dark.svg" width="100%" />
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-ai-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-ai-light.svg" />
+  <img alt="Trợ lý AI tích hợp với chế độ Sidebar và Terminal, xem trước khác biệt kèm xác nhận Production và các tác vụ máy chủ thiết thực" src="docs/readme/feature-ai-dark.svg" width="100%" />
 </picture>
 
-- **Hai chế độ linh hoạt (tùy chọn bật/tắt):** Dùng **AI Sidebar** gốc (Ollama, OpenAI-compatible, Anthropic, MiniMax hoặc ACP tool: OpenCode, Gemini CLI, Claude Agent, Codex) hoặc nhúng **Terminal AI** (Claude Code, Codex, OpenCode) có hỗ trợ đầy đủ bộ gõ tiếng Việt trên macOS.
-- **Cô lập nội bộ Zero-Trust:** Kết nối độc quyền qua cầu nối MCP loopback `127.0.0.1` với Bearer token 256-bit tạm thời. AI Topology và AI Host bị tách phạm vi hoàn toàn—AI Topology không bao giờ được cấp tool chạy shell hay SFTP.
-- **Ưu tiên an toàn tuyệt đối:** Cô lập 1-1 theo từng split pane (badge `#1`/`#2` & `✦ AI`), cổng duyệt lệnh bảo vệ máy `PROD`, bộ lọc che bí mật viết bằng Rust thuần, tự động backup theo mốc thời gian kèm **Hoàn tác 1 chạm** khi sửa file và lưu Audit Log bền vững.
-
-<details>
-<summary><strong>▸ Mở rộng danh sách đầy đủ: 19 Host MCP Tools &amp; 8 Topology MCP Tools</strong></summary>
+- **Hai chế độ linh hoạt (tùy chọn bật/tắt):** Làm việc qua **AI Sidebar** (dùng mô hình cục bộ như Ollama hoặc các nhà cung cấp OpenAI, Anthropic, MiniMax) hoặc mở **Terminal AI nhúng** (Claude Code, Codex, OpenCode) có hỗ trợ đầy đủ bộ gõ tiếng Việt trên macOS.
+- **Hỗ trợ thực tế cho vận hành:** Chẩn đoán lỗi từ log và số liệu máy chủ, kiểm tra log Docker/dịch vụ, soạn sửa file cấu hình, rà soát bảo mật và sắp xếp sơ đồ cụm mạng.
+- **Luôn trong tầm kiểm soát:** Dữ liệu nhạy cảm được tự động che ẩn, mọi chỉnh sửa file đều có xem trước diff kèm sao lưu tự động và **Hoàn tác 1 chạm**, và các thao tác trên máy `PROD` luôn yêu cầu bạn xác nhận rõ ràng trước khi thực hiện.
 
 <br />
 
-**Phạm vi Host (19 Công cụ)**
-
-| Nhóm | Tên công cụ |
-| :--- | :--- |
-| **Ngữ cảnh & Chẩn đoán** | `get_active_context`, `read_terminal_tail`, `get_host_diagnostics`, `list_listening_ports` |
-| **Container & Dịch vụ** | `read_docker_logs`, `manage_docker_container`, `inspect_systemd_services`, `manage_systemd_service` |
-| **Thực thi lệnh** | `stage_command`, `run_ssh_command` *(cần duyệt)* |
-| **File từ xa & Sửa an toàn** | `list_remote_dir`, `search_remote_files`, `read_remote_file`, `propose_file_edit` *(diff + backup + rollback)* |
-| **Bảo mật & Dữ liệu app** | `inspect_vps_security`, `check_vps_change_safety`, `search_snippets`, `list_port_forwards`, `search_session_logs` |
-
-**Phạm vi Topology (8 Công cụ — Cô lập)**
-
-| Nhóm | Tên công cụ |
-| :--- | :--- |
-| **Kiểm tra & Ngữ cảnh** | `get_topology_context`, `list_topology_inventory`, `get_host_notes`, `get_topology_diagram` |
-| **Audit & Tuyến tự động** | `audit_topology_diagram`, `get_topology_auto_routes` |
-| **Xem trước & Quét Live** | `propose_topology_patch` *(xem trước ghost diff)*, `discover_live_topology` *(quét đa máy có duyệt)* |
-
-</details>
-
-<br />
-
-### 04 · Giám sát Live, Docker, Hardening VPS & Trình quản lý SFTP 2 cột
+### 04 · Giám sát Live, Docker, Cấu hình máy chủ & SFTP 2 cột
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-ops-sftp-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-ops-sftp-light.svg" />
-  <img alt="Ba thẻ Bento giới thiệu giám sát máy chủ và Docker logs, hardening VPS chống tự khoá máy, và trình quản lý SFTP 2 cột kèm trình sửa mã" src="docs/readme/feature-ops-sftp-dark.svg" width="100%" />
+  <img alt="Ba thẻ Bento giới thiệu giám sát máy chủ và Docker logs, cấu hình bảo mật chống tự khoá máy, và trình quản lý SFTP 2 cột kèm trình sửa mã" src="docs/readme/feature-ops-sftp-dark.svg" width="100%" />
 </picture>
 
 <table>
@@ -206,12 +166,12 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
     <td width="50%" valign="top">
       <h4>📊 Giám sát Live &amp; Quản lý Docker</h4>
       <p>Theo dõi tải CPU từng nhân, RAM &amp; Swap, ổ đĩa, tốc độ mạng RX/TX, nhiệt độ CPU và top tiến trình. Quản lý container/image và xem stream log Docker trực tiếp (<code>-f</code>, timestamps, lọc, tìm kiếm, tải <code>.log</code>).</p>
-      <h4>🛡️ Cấu hình bảo mật VPS đa hệ điều hành</h4>
+      <h4>🛡️ Cấu hình máy chủ an toàn (đa HĐH)</h4>
       <p>Chỉnh trực quan <strong>SSH</strong>, <strong>Tường lửa (Firewall)</strong> và <strong>Người dùng &amp; Khoá SSH</strong> trên Linux, macOS và Windows. Xem trước mọi khác biệt <code>cũ → mới</code>—SSH Box tự kiểm tra kết nối trước khi áp dụng và hoàn tác nếu có nguy cơ mất truy cập.</p>
     </td>
     <td width="50%" valign="top">
       <h4>📂 SFTP 2 cột &amp; Hàng đợi truyền tệp</h4>
-      <p>Duyệt song song Local ↔ Remote, chọn nhiều file để Upload, Download, đổi quyền <code>chmod</code> và xoá hàng loạt. Kéo thả giữa 2 pane hoặc từ hệ điều hành, quản lý qua <strong>Transfer Queue</strong> có thể thu gọn (tốc độ, tiến trình, huỷ, thử lại).</p>
+      <p>Duyệt song song Local ↔ Remote, chọn nhiều file để Upload, Download, đổi quyền <code>chmod</code> và xoá hàng loạt. Kéo thả giữa 2 pane hoặc từ máy tính, quản lý qua <strong>Transfer Queue</strong> thu gọn (tốc độ, tiến trình, huỷ, thử lại).</p>
       <h4>🧰 Trình sửa mã tích hợp</h4>
       <p>Sửa trực tiếp file cấu hình và script từ xa ngay trong ứng dụng với tô sáng cú pháp (syntax highlighting) và phân quyền trực quan.</p>
     </td>
@@ -223,19 +183,19 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
 
 <br />
 
-Kiểm tra các gói bảo mật & phát triển còn thiếu trên máy chủ từ xa hoặc máy cục bộ và cài đặt hàng loạt kèm log terminal trực tiếp và thanh tiến trình:
+Kiểm tra các gói bảo mật & phát triển còn thiếu trên máy chủ từ xa hoặc máy cục bộ và cài đặt hàng loạt kèm tiến trình trực tiếp:
 `UFW` · `Fail2ban` · `Unattended Upgrades` · `Docker` · `Git` · `Node.js` · `Nginx` · `Tailscale` · `Claude Code` · `tmux` · `ripgrep` · `htop` — và nhiều công cụ khác.
 
 </details>
 
 <details>
-<summary><strong>▸ Bảo mật Keychain &amp; Bộ công cụ mạng chuyên sâu</strong></summary>
+<summary><strong>▸ Bảo mật &amp; Bộ công cụ mạng chuyên sâu</strong></summary>
 
 <br />
 
-- **Tự động đồng bộ `~/.ssh/config`:** Nhận diện ngay danh sách host sẵn có (bao gồm `ProxyJump` đơn hoặc nhiều hop) và sắp xếp khoa học theo thư mục lồng nhau hoặc thẻ màu.
-- **Keychain hệ điều hành gốc:** Mật khẩu và passphrase được bảo vệ trực tiếp trong **macOS Keychain**, **Windows Credential Manager**, hoặc **Linux Secret Service**.
-- **Đầy đủ đồ nghề SSH:** Tích hợp **Tạo SSH Key**, **Định danh (Identities)** dùng lại, **Jump Host (Bastion)** nhiều hop kèm phát hiện vòng lặp & nhãn lộ trình, **Proxy SOCKS5 / HTTP CONNECT**, **Port Forwarding** (`Local`, `Remote`, `Dynamic`) kèm kiểm tra sức khoẻ & tự kết nối lại, kho **Snippets có biến** (`{{var:default}}`) và **Sao lưu/Khôi phục mã hoá**.
+- **Tự động đồng bộ `~/.ssh/config`:** Nhận diện ngay danh sách host sẵn có (bao gồm `ProxyJump`) và sắp xếp khoa học theo thư mục lồng nhau hoặc thẻ màu.
+- **Lưu bằng Keychain hệ thống:** Mật khẩu và passphrase được bảo vệ trực tiếp trong **macOS Keychain**, **Windows Credential Manager**, hoặc **Linux Secret Service**.
+- **Đầy đủ đồ nghề SSH:** Tích hợp **Tạo SSH Key**, **Định danh (Identities)** dùng lại, **Jump Host (Bastion)** nhiều hop kèm nhãn lộ trình, **Proxy SOCKS5 / HTTP CONNECT**, **Port Forwarding** (`Local`, `Remote`, `Dynamic`) kèm kiểm tra sức khoẻ & tự kết nối lại, kho **Snippets có biến** (`{{var:default}}`) và **Sao lưu/Khôi phục mã hoá**.
 
 </details>
 
@@ -318,34 +278,6 @@ Bạn có thể tuỳ chỉnh lại toàn bộ phím tắt trong **Cài đặt �
 | **Tìm kiếm trong Terminal** | <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> |
 | **Mở Cài đặt** | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 
-<a id="build"></a>
-
-## 🛠️ Công nghệ & Tự build từ mã nguồn
-
-<p>
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white" />
-  <img alt="Tauri v2" src="https://img.shields.io/badge/Tauri%20v2-24C8DB?style=flat-square&logo=tauri&logoColor=0f172a" />
-  <img alt="React 18" src="https://img.shields.io/badge/React%2018-61DAFB?style=flat-square&logo=react&logoColor=0f172a" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" />
-  <img alt="Tailwind CSS v4" src="https://img.shields.io/badge/Tailwind%20v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" />
-  <img alt="xterm.js" src="https://img.shields.io/badge/xterm.js-16161e?style=flat-square&logo=gnubash&logoColor=34d399" />
-  <img alt="russh" src="https://img.shields.io/badge/russh-4f46e5?style=flat-square" />
-</p>
-
-Yêu cầu cài sẵn **Node.js 20+** và **Rust (stable)**.
-
-```bash
-git clone https://github.com/nvdnvd00/ssh-box.git
-cd ssh-box
-npm install
-
-# Chạy môi trường phát triển
-npx tauri dev
-
-# Đóng gói bộ cài đặt ứng dụng
-npx tauri build
-```
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/divider-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/divider-light.svg" />
@@ -370,7 +302,7 @@ npx tauri build
 
 ## 📄 Giấy phép (License)
 
-Phát hành theo giấy phép [**Apache License 2.0**](LICENSE). Bản quyền © 2026 **Neos Nguyen** ([`@nvdnvd00`](https://github.com/nvdnvd00)).
+Phát hành theo giấy phép [**Apache License 2.0**](LICENSE). Copyright © 2026 **Neos Nguyen** ([`@nvdnvd00`](https://github.com/nvdnvd00)).
 
 <div align="center">
   <p>

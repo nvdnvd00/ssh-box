@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-label="SSH Box desktop workspace with split terminal panes, nested host sidebar, and local MCP AI diff preview">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-label="SSH Box desktop workspace with split terminal panes, nested host sidebar, and built-in AI assistant diff preview">
   <defs>
     <linearGradient id="hw_dark_brand" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#2563eb"/>
@@ -308,13 +308,13 @@
         <text x="116" y="357" fill="#34d399" font-size="9">TX 3.2 MB/s</text>
       </g>
 
-      <!-- Bottom isolated badge -->
+      <!-- Bottom workspace badge -->
       <rect x="12" y="534" width="290" height="34" rx="8" fill="#131a29" stroke="#232f46" stroke-width="1"/>
-      <text x="24" y="555" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">Isolated pane  &#x00B7;  Search: Aa / \b / .*</text>
+      <text x="24" y="555" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">Split Workspace  &#x00B7;  Search: Aa / \b / .*</text>
     </g>
 
     <!-- ================================================================ -->
-    <!-- RIGHT AI ASSISTANT DRAWER (MCP 127.0.0.1)                        -->
+    <!-- RIGHT AI ASSISTANT DRAWER                                        -->
     <!-- ================================================================ -->
     <rect x="888" y="44" width="312" height="606" fill="#101520"/>
     <rect x="888" y="44" width="312" height="150" fill="url(#hw_dark_aiGlow)"/>
@@ -325,9 +325,9 @@
     <path d="M12 2l2.1 6.9L21 11l-6.9 2.1L12 20l-2.1-6.9L3 11l6.9-2.1L12 2z" fill="#a78bfa"/>
   </g>
     <text x="926" y="72" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">AI Assistant</text>
-    <rect x="1066" y="57" width="118" height="22" rx="11" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.38)" stroke-width="0.9"/>
-    <circle class="dot_hw_dark" cx="1078" cy="68" r="3" fill="#34d399"/>
-    <text x="1087" y="72" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">MCP 127.0.0.1</text>
+    <rect x="1108" y="57" width="76" height="22" rx="11" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.38)" stroke-width="0.9"/>
+    <circle class="dot_hw_dark" cx="1122" cy="68" r="3" fill="#34d399"/>
+    <text x="1132" y="72" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">Ready</text>
     <line x1="888" y1="90" x2="1200" y2="90" stroke="#232f46" stroke-width="1"/>
 
     <!-- User prompt bubble -->
@@ -335,10 +335,10 @@
     <text x="916" y="126" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Raise nginx worker_connections</text>
     <text x="916" y="143" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">to fix the WARN on prod-api-01.</text>
 
-    <!-- Tool call pill -->
+    <!-- Suggested edit pill -->
     <rect x="904" y="170" width="280" height="34" rx="8" fill="rgba(6,182,212,0.13)" stroke="rgba(34,211,238,0.36)" stroke-width="0.9"/>
-    <text x="916" y="191" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700">tool: propose_file_edit</text>
-    <text x="1174" y="191" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">Pane #1</text>
+    <text x="916" y="191" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700">Suggested Edit &#x00B7; nginx.conf</text>
+    <text x="1174" y="191" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">Diff</text>
 
     <!-- Diff Preview Card -->
     <rect x="904" y="216" width="280" height="156" rx="10" fill="#0b0f18" stroke="#232f46" stroke-width="1"/>
@@ -352,30 +352,30 @@
     <text x="916" y="346" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">  multi_accept on;</text>
     <text x="916" y="362" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">}</text>
 
-    <!-- PROD Approval Gate Card -->
+    <!-- Production Confirmation Card -->
     <rect x="904" y="388" width="280" height="128" rx="10" fill="rgba(244,63,94,0.15)" stroke="rgba(251,113,133,0.42)" stroke-width="1.1"/>
     <g transform="translate(916 402) scale(0.6667)">
     <path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z" fill="none" stroke="#fb7185" stroke-width="2" stroke-linejoin="round"/>
     <path d="M9 12l2 2 4-4" fill="none" stroke="#fb7185" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-    <text x="938" y="414" fill="#fb7185" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="800">PROD Approval Gate</text>
-    <text x="916" y="436" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8">Creates timestamped backup</text>
-    <text x="916" y="452" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8">before applying remote diff.</text>
+    <text x="938" y="414" fill="#fb7185" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="800">Production Confirmation</text>
+    <text x="916" y="436" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8">Review changes with automatic</text>
+    <text x="916" y="452" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8">backup before applying.</text>
 
     <!-- Action Buttons -->
     <rect x="916" y="468" width="136" height="32" rx="7" fill="#10b981"/>
-    <text x="984" y="488" text-anchor="middle" fill="#022c22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="800">Approve &amp; Backup</text>
+    <text x="984" y="488" text-anchor="middle" fill="#022c22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="800">Apply &amp; Backup</text>
     <rect x="1060" y="468" width="112" height="32" rx="7" fill="#101520" stroke="#334155" stroke-width="0.9"/>
     <text x="1116" y="488" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="600">Rollback</text>
 
-    <!-- Redaction + Audit Log pill -->
+    <!-- Privacy badge -->
     <rect x="904" y="532" width="280" height="44" rx="9" fill="#171f30" stroke="#232f46" stroke-width="0.9"/>
     <g transform="translate(916 546) scale(0.6250)">
     <rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="#fbbf24" stroke-width="2"/>
     <path d="M8 11V8a4 4 0 118 0v3" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round"/>
   </g>
-    <text x="938" y="551" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Pure-Rust Secret Redactor</text>
-    <text x="938" y="566" fill="#fbbf24" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">[REDACTED] &#x00B7; audit logged</text>
+    <text x="938" y="551" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Privacy First</text>
+    <text x="938" y="566" fill="#fbbf24" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">Sensitive values stay masked</text>
 
     <!-- Input Box -->
     <rect x="904" y="590" width="280" height="44" rx="10" fill="#0b0e14" stroke="#232f46" stroke-width="1"/>
@@ -390,21 +390,21 @@
     <line x1="0" y1="650" x2="1200" y2="650" stroke="#232f46" stroke-width="1"/>
     <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" fill="#94a3b8">
       <circle cx="18" cy="665" r="3.2" fill="#34d399"/>
-      <text x="28" y="668.5">WebGL GPU</text>
-      <text x="116" y="668.5">&#x00B7;</text>
-      <text x="132" y="668.5">CPU 24%</text>
-      <text x="202" y="668.5">&#x00B7;</text>
-      <text x="218" y="668.5">RAM 6.2 / 16 GB</text>
-      <text x="342" y="668.5">&#x00B7;</text>
-      <text x="358" y="668.5" fill="#22d3ee">RX 14.8 MB/s</text>
-      <text x="456" y="668.5" fill="#34d399">TX 3.2 MB/s</text>
+      <text x="28" y="668.5">Connected</text>
+      <text x="108" y="668.5">&#x00B7;</text>
+      <text x="124" y="668.5">CPU 24%</text>
+      <text x="194" y="668.5">&#x00B7;</text>
+      <text x="210" y="668.5">RAM 6.2 / 16 GB</text>
+      <text x="334" y="668.5">&#x00B7;</text>
+      <text x="350" y="668.5" fill="#22d3ee">RX 14.8 MB/s</text>
+      <text x="448" y="668.5" fill="#34d399">TX 3.2 MB/s</text>
     </g>
     <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2">
-      <g transform="translate(986 658) scale(0.5417)">
+      <g transform="translate(994 658) scale(0.5417)">
     <rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="#34d399" stroke-width="2"/>
     <path d="M8 11V8a4 4 0 118 0v3" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"/>
   </g>
-      <text x="1006" y="668.5" fill="#cbd5e1">OS Keychain Protected</text>
+      <text x="1014" y="668.5" fill="#cbd5e1">System Keychain</text>
     </g>
   </g>
   <rect x="0.75" y="0.75" width="1198.5" height="678.5" rx="16" fill="none" stroke="url(#hw_dark_frame)" stroke-width="1.5"/>

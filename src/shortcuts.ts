@@ -31,6 +31,7 @@ export type ShortcutId =
   | "prevPane"
   | "commandPalette"
   | "toggleMonitor"
+  | "toggleSidebar"
   | "openSettings";
 
 export interface ShortcutDef {
@@ -76,6 +77,7 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: "prevPane", group: "tabs", label: ["Pane trước", "Previous pane"], mac: "Meta+BracketLeft", win: "Alt+ArrowLeft" },
   { id: "commandPalette", group: "app", label: ["Bảng lệnh nhanh", "Command palette"], mac: "Meta+KeyK", win: "Ctrl+Shift+KeyP" },
   { id: "toggleMonitor", group: "app", label: ["Bật/tắt bảng giám sát", "Toggle monitor"], mac: "Meta+KeyI", win: "Ctrl+Shift+KeyI" },
+  { id: "toggleSidebar", group: "app", label: ["Thu gọn/mở rộng thanh bên", "Toggle sidebar"], mac: "Meta+KeyB", win: "Ctrl+Shift+KeyB" },
   { id: "openSettings", group: "app", label: ["Mở Settings", "Open Settings"], mac: "Meta+Comma", win: "Ctrl+Comma" },
 ];
 

@@ -14,6 +14,7 @@ import {
   Highlighter,
   Keyboard,
   KeyRound,
+  MoreHorizontal,
   Radio,
   RefreshCw,
   Rows,
@@ -41,7 +42,12 @@ import {
   ThemeConfig,
 } from "../themes";
 import { getI18n } from "../i18n";
-import { isApplePlatform, matchShortcut, withShortcutHint } from "../shortcuts";
+import {
+  isApplePlatform,
+  matchShortcut,
+  shortcutHint,
+  withShortcutHint,
+} from "../shortcuts";
 import {
   findTerminalMatches,
   pickNextMatchIndex,
@@ -209,6 +215,34 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
   const recordingFileNameRef = useRef<string>("");
   const [savedLogNotice, setSavedLogNotice] = useState<string | null>(null);
   const [savedHostNotice, setSavedHostNotice] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
+  const morePopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        (moreBtnRef.current && moreBtnRef.current.contains(target)) ||
+        (morePopoverRef.current && morePopoverRef.current.contains(target))
+      ) {
+        return;
+      }
+      setMoreMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreMenuOpen]);
   const [showExtraKeys, setShowExtraKeys] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return (
@@ -1195,11 +1229,20 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     setRetryPassword("");
   };
 
+  const terminalMode = activePresetModeRef.current;
+
   return (
     <div
       onMouseDown={onFocus}
-      style={{ backgroundColor: resolvedXtermTheme.background }}
-      className={`relative flex flex-col h-full w-full rounded-xl overflow-hidden border transition-all duration-200 ${
+      data-terminal-mode={terminalMode}
+      style={
+        {
+          backgroundColor: resolvedXtermTheme.background,
+          "--term-bg": resolvedXtermTheme.background,
+          "--term-fg": resolvedXtermTheme.foreground,
+        } as React.CSSProperties
+      }
+      className={`terminal-chrome-surface relative flex flex-col h-full w-full rounded-xl overflow-hidden border transition-all duration-200 ${
         showFocusBorder
           ? isActive
             ? "border-primary/80 shadow-[0_0_0_1px_color-mix(in_srgb,var(--primary)_40%,transparent),0_8px_24px_-12px_rgba(0,0,0,0.45)]"
@@ -1208,7 +1251,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
       }`}
     >
       {/* Pane Micro-Header */}
-      <div className="flex items-center justify-between h-8 px-3 bg-card/95 backdrop-blur-xs border-b border-border/80 text-[11px] text-muted-foreground shrink-0 transition-colors">
+      <div className="relative z-30 flex items-center justify-between h-8 px-3 bg-card/95 backdrop-blur-xs border-b border-border/80 text-[11px] text-muted-foreground shrink-0 transition-colors">
         <div className="flex items-center gap-2 min-w-0">
           <span className="relative flex h-2 w-2 shrink-0">
             {leaf.status === "connecting" && (
@@ -1319,10 +1362,25 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               {t.termSessionLogSaved}
             </span>
           )}
+          {isRecordingLog && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleLiveLog();
+              }}
+              title={t.termSessionLogStop}
+              className="titlebar-btn px-1.5 py-0.5 mr-0.5 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 bg-rose-500/20 text-rose-400 border border-rose-500/40 cursor-pointer"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping" />
+              <span>REC</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              setMoreMenuOpen(false);
               setSearchOpen((p) => {
                 const next = !p;
                 if (next) {
@@ -1336,7 +1394,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               });
             }}
             title={withShortcutHint(t.termSearchPlaceholder, "find")}
-            className={`p-1 rounded-md transition-colors cursor-pointer ${
+            className={`titlebar-btn p-1 rounded-md cursor-pointer ${
               searchOpen
                 ? "bg-primary/20 text-primary"
                 : "hover:bg-accent hover:text-foreground"
@@ -1348,117 +1406,36 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              handleToggleLiveLog();
-            }}
-            title={
-              isRecordingLog ? t.termSessionLogStop : t.termSessionLogStart
-            }
-            className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-              isRecordingLog
-                ? "bg-rose-500/20 text-rose-400 border border-rose-500/40"
-                : "hover:bg-accent hover:text-foreground"
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isRecordingLog
-                  ? "bg-rose-400 animate-ping"
-                  : "bg-muted-foreground"
-              }`}
-            />
-            <span>REC</span>
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleExportSessionLog();
-            }}
-            title={t.termSessionLogExport}
-            className="p-1 hover:bg-accent hover:text-foreground rounded-md transition-colors cursor-pointer"
-          >
-            <Download className="w-3 h-3" />
-          </button>
-          {onOpenSessionLogs && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenSessionLogs();
-              }}
-              title={t.termSessionLogsBtn}
-              className="p-1 hover:bg-accent hover:text-foreground rounded-md transition-colors cursor-pointer"
-            >
-              <ScrollText className="w-3 h-3" />
-            </button>
-          )}
-          {onToggleHighlights && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleHighlights();
-              }}
-              title={t.termHighlightToggle}
-              className={`p-1 rounded-md transition-colors cursor-pointer ${
-                highlightRulesEnabled
-                  ? "bg-primary/20 text-primary"
-                  : "hover:bg-accent hover:text-foreground"
-              }`}
-            >
-              <Highlighter className="w-3 h-3" />
-            </button>
-          )}
-          {onAskAi && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                const sel = termRef.current?.getSelection()?.trim() ?? "";
-                onAskAi(sel);
-              }}
-              title={t.aiAskBtn}
-              className="p-1 hover:bg-primary/15 hover:text-primary rounded-md transition-colors cursor-pointer"
-            >
-              <Sparkles className="w-3 h-3" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowExtraKeys((p) => !p);
-            }}
-            title="Toggle Touch Extra Keys Bar"
-            className={`p-1 rounded-md transition-colors cursor-pointer ${
-              showExtraKeys
-                ? "bg-primary/20 text-primary"
-                : "hover:bg-accent hover:text-foreground"
-            }`}
-          >
-            <Keyboard className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
+              setMoreMenuOpen(false);
               onSplitVertical();
             }}
             title={withShortcutHint(t.termSplitVertical, "splitVertical")}
-            className="p-1 hover:bg-accent hover:text-foreground rounded-md transition-colors cursor-pointer"
+            className="titlebar-btn p-1 hover:bg-accent hover:text-foreground rounded-md cursor-pointer"
           >
             <Columns className="w-3 h-3" />
           </button>
           <button
+            ref={moreBtnRef}
             type="button"
+            data-open={moreMenuOpen ? "true" : "false"}
+            aria-label={t.paneMoreActions}
+            aria-expanded={moreMenuOpen}
             onClick={(e) => {
               e.stopPropagation();
-              onSplitHorizontal();
+              setMoreMenuOpen((p) => !p);
             }}
-            title={withShortcutHint(t.termSplitHorizontal, "splitHorizontal")}
-            className="p-1 hover:bg-accent hover:text-foreground rounded-md transition-colors cursor-pointer"
+            onMouseDown={(e) => e.stopPropagation()}
+            title={t.paneMoreActions}
+            className={`titlebar-btn relative p-1 rounded-md cursor-pointer ${
+              moreMenuOpen
+                ? "bg-primary/20 text-primary"
+                : "hover:bg-accent hover:text-foreground"
+            }`}
           >
-            <Rows className="w-3 h-3" />
+            <MoreHorizontal className="pane-more-icon w-3.5 h-3.5" />
+            {!moreMenuOpen && (showExtraKeys || highlightRulesEnabled) && (
+              <span className="absolute top-0.5 right-0.5 w-1 h-1 rounded-full bg-primary/80" />
+            )}
           </button>
           <button
             type="button"
@@ -1467,7 +1444,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               onClosePane();
             }}
             title={withShortcutHint(t.termClosePane, "closePane")}
-            className="p-1 hover:bg-rose-500/20 hover:text-rose-400 rounded-md transition-colors cursor-pointer"
+            className="titlebar-btn p-1 hover:bg-rose-500/20 hover:text-rose-400 rounded-md cursor-pointer"
           >
             <X className="w-3 h-3" />
           </button>
@@ -1699,6 +1676,168 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
         }}
         className="flex-1 w-full h-full px-1.5 py-1 overflow-hidden select-none transition-colors duration-150"
       />
+
+      {/* More Actions Popover (rendered above WebGL2 canvas, banners, and search overlay) */}
+      {moreMenuOpen && (
+        <div
+          ref={morePopoverRef}
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="titlebar-sheet absolute right-2 top-9 z-40 w-56 max-h-[calc(100%-3rem)] overflow-y-auto rounded-xl bg-popover/95 backdrop-blur-xl border border-border shadow-2xl p-1.5 space-y-0.5 text-[11.5px]"
+        >
+          <button
+            type="button"
+            style={{ "--item-i": 0 } as React.CSSProperties}
+            onClick={() => {
+              onSplitHorizontal();
+              setMoreMenuOpen(false);
+            }}
+            className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-foreground hover:bg-accent cursor-pointer"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Rows className="titlebar-sheet-icon w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              <span className="truncate">{t.termSplitHorizontal}</span>
+            </span>
+            {shortcutHint("splitHorizontal") && (
+              <kbd className="px-1 py-0.2 rounded bg-muted/80 border border-border/70 text-[9.5px] font-mono text-muted-foreground shrink-0">
+                {shortcutHint("splitHorizontal")}
+              </kbd>
+            )}
+          </button>
+
+          <button
+            type="button"
+            style={{ "--item-i": 1 } as React.CSSProperties}
+            onClick={() => {
+              handleToggleLiveLog();
+              setMoreMenuOpen(false);
+            }}
+            className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-foreground hover:bg-accent cursor-pointer"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <span
+                className={`w-2 h-2 rounded-full mx-[3px] shrink-0 ${
+                  isRecordingLog
+                    ? "bg-rose-400 animate-pulse"
+                    : "bg-muted-foreground/70"
+                }`}
+              />
+              <span className="truncate">
+                {isRecordingLog ? t.termSessionLogStop : t.termSessionLogStart}
+              </span>
+            </span>
+            <span
+              className={`px-1.5 py-0.2 rounded text-[9.5px] font-mono font-semibold ${
+                isRecordingLog
+                  ? "bg-rose-500/20 text-rose-400"
+                  : "text-muted-foreground"
+              }`}
+            >
+              {isRecordingLog ? "REC" : "OFF"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            style={{ "--item-i": 2 } as React.CSSProperties}
+            onClick={() => {
+              handleExportSessionLog();
+              setMoreMenuOpen(false);
+            }}
+            className="titlebar-sheet-item w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-foreground hover:bg-accent cursor-pointer"
+          >
+            <Download className="titlebar-sheet-icon w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <span className="truncate">{t.termSessionLogExport}</span>
+          </button>
+
+          {onOpenSessionLogs && (
+            <button
+              type="button"
+              style={{ "--item-i": 3 } as React.CSSProperties}
+              onClick={() => {
+                onOpenSessionLogs();
+                setMoreMenuOpen(false);
+              }}
+              className="titlebar-sheet-item w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-foreground hover:bg-accent cursor-pointer"
+            >
+              <ScrollText className="titlebar-sheet-icon w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="truncate">{t.termSessionLogsBtn}</span>
+            </button>
+          )}
+
+          <div className="my-1 border-t border-border/60" />
+
+          {onToggleHighlights && (
+            <button
+              type="button"
+              style={{ "--item-i": 4 } as React.CSSProperties}
+              onClick={() => onToggleHighlights()}
+              className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-foreground hover:bg-accent cursor-pointer"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Highlighter
+                  className={`titlebar-sheet-icon w-3.5 h-3.5 shrink-0 ${
+                    highlightRulesEnabled
+                      ? "text-primary"
+                      : "text-muted-foreground"
+                  }`}
+                />
+                <span className="truncate">{t.termHighlightToggle}</span>
+              </span>
+              <span
+                className={`px-1.5 py-0.2 rounded text-[9.5px] font-mono font-semibold ${
+                  highlightRulesEnabled
+                    ? "bg-primary/20 text-primary"
+                    : "text-muted-foreground"
+                }`}
+              >
+                {highlightRulesEnabled ? "ON" : "OFF"}
+              </span>
+            </button>
+          )}
+
+          {onAskAi && (
+            <button
+              type="button"
+              style={{ "--item-i": 5 } as React.CSSProperties}
+              onClick={() => {
+                const sel = termRef.current?.getSelection()?.trim() ?? "";
+                onAskAi(sel);
+                setMoreMenuOpen(false);
+              }}
+              className="titlebar-sheet-item w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-foreground hover:bg-primary/15 hover:text-primary cursor-pointer"
+            >
+              <Sparkles className="titlebar-sheet-icon w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <span className="truncate">{t.aiAskBtn}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            style={{ "--item-i": 6 } as React.CSSProperties}
+            onClick={() => setShowExtraKeys((p) => !p)}
+            className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-foreground hover:bg-accent cursor-pointer"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Keyboard
+                className={`titlebar-sheet-icon w-3.5 h-3.5 shrink-0 ${
+                  showExtraKeys ? "text-primary" : "text-muted-foreground"
+                }`}
+              />
+              <span className="truncate">{t.paneExtraKeys}</span>
+            </span>
+            <span
+              className={`px-1.5 py-0.2 rounded text-[9.5px] font-mono font-semibold ${
+                showExtraKeys
+                  ? "bg-primary/20 text-primary"
+                  : "text-muted-foreground"
+              }`}
+            >
+              {showExtraKeys ? "ON" : "OFF"}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Mobile / Touch Extra Keys Bar (iOS, iPadOS, Android & Touch Screens) */}
       {showExtraKeys && (

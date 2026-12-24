@@ -26,16 +26,14 @@
     <line x1="0" y1="46" x2="1200" y2="46" stroke="#232f46" stroke-width="1"/>
     <circle cx="24" cy="23" r="5" fill="none" stroke="#22d3ee" stroke-width="2"/>
     <text x="38" y="28" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">Cluster Topology Map</text>
-    <rect x="208" y="12" width="112" height="22" rx="11" fill="#6366f1" fill-opacity="0.18" stroke="#6366f1" stroke-opacity="0.45" stroke-width="0.9"/>
-    <text x="264" y="27" text-anchor="middle" fill="#a5b4fc" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">Undo/Redo &#x00B7; 40</text>
-    <rect x="330" y="12" width="142" height="22" rx="11" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.38)" stroke-width="0.9"/>
-    <circle class="dot_tp_dark" cx="344" cy="23" r="3" fill="#34d399"/>
-    <text x="354" y="27" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">Auto-Routes ON</text>
-    <rect x="1030" y="11" width="150" height="24" rx="7" fill="rgba(139,92,246,0.15)" stroke="rgba(167,139,250,0.40)" stroke-width="1"/>
-    <g transform="translate(1041 16.5) scale(0.5417)">
+    <rect x="208" y="12" width="128" height="22" rx="11" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.38)" stroke-width="0.9"/>
+    <circle class="dot_tp_dark" cx="222" cy="23" r="3" fill="#34d399"/>
+    <text x="232" y="27" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">Auto-Routes ON</text>
+    <rect x="1062" y="11" width="118" height="24" rx="7" fill="rgba(139,92,246,0.15)" stroke="rgba(167,139,250,0.40)" stroke-width="1"/>
+    <g transform="translate(1075 16.5) scale(0.5417)">
     <path d="M12 2l2.1 6.9L21 11l-6.9 2.1L12 20l-2.1-6.9L3 11l6.9-2.1L12 2z" fill="#a78bfa"/>
   </g>
-    <text x="1060" y="27" fill="#a78bfa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700">AI Discovery Ready</text>
+    <text x="1095" y="27" fill="#a78bfa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="700">AI Assist</text>
 
     <!-- Sticky Cluster 1: Edge Tier -->
     <rect x="28" y="72" width="234" height="392" rx="14" fill="rgba(37,99,235,0.08)" stroke="rgba(96,165,250,0.40)" stroke-width="1.2" stroke-dasharray="6 4"/>
@@ -94,8 +92,8 @@
     <rect x="572" y="132" width="66" height="18" rx="4" fill="#101520" stroke="rgba(52,211,153,0.38)" stroke-width="0.8"/>
     <text x="605" y="144.5" text-anchor="middle" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="8.6" font-weight="700">L :5432</text>
 
-    <rect x="568" y="294" width="72" height="18" rx="4" fill="#101520" stroke="rgba(251,191,36,0.38)" stroke-width="0.8"/>
-    <text x="604" y="306.5" text-anchor="middle" fill="#fbbf24" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="8.6" font-weight="700">inferred</text>
+    <rect x="560" y="294" width="88" height="18" rx="4" fill="#101520" stroke="rgba(251,191,36,0.38)" stroke-width="0.8"/>
+    <text x="604" y="306.5" text-anchor="middle" fill="#fbbf24" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="8.4" font-weight="700">auto-detected</text>
 
     <!-- Edge Tier Nodes -->
     
@@ -225,17 +223,17 @@
     <!-- Legend strip bottom-left -->
     <rect x="28" y="476" width="840" height="30" rx="8" fill="#101520" stroke="#232f46" stroke-width="1"/>
     <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" fill="#94a3b8">
-      <line x1="48" y1="491" x2="78" y2="491" stroke="#34d399" stroke-width="2.4"/>
-      <text x="86" y="495">confirmed (bidirectional)</text>
-      <line x1="264" y1="491" x2="294" y2="491" stroke="#fbbf24" stroke-width="2.2" stroke-dasharray="5 4"/>
-      <text x="302" y="495">inferred edge</text>
-      <line x1="414" y1="491" x2="444" y2="491" stroke="#22d3ee" stroke-width="2" stroke-dasharray="4 3"/>
-      <text x="452" y="495">ProxyJump overlay</text>
-      <line x1="590" y1="491" x2="620" y2="491" stroke="#a78bfa" stroke-width="2" stroke-dasharray="4 4"/>
-      <text x="628" y="495">AI ghost diff (+2 nodes, +4 edges)</text>
+      <line x1="56" y1="491" x2="86" y2="491" stroke="#34d399" stroke-width="2.4"/>
+      <text x="94" y="495">Active Link</text>
+      <line x1="226" y1="491" x2="256" y2="491" stroke="#fbbf24" stroke-width="2.2" stroke-dasharray="5 4"/>
+      <text x="264" y="495">Auto-Detected</text>
+      <line x1="406" y1="491" x2="436" y2="491" stroke="#22d3ee" stroke-width="2" stroke-dasharray="4 3"/>
+      <text x="444" y="495">Jump Route</text>
+      <line x1="566" y1="491" x2="596" y2="491" stroke="#a78bfa" stroke-width="2" stroke-dasharray="4 4"/>
+      <text x="604" y="495">Preview Changes (+2 nodes, +4 links)</text>
     </g>
 
-    <!-- Floating Discovery Approval Card -->
+    <!-- Floating Auto-Map Card -->
     <g transform="translate(894 72)">
       <rect width="278" height="434" rx="14" fill="#101520" stroke="rgba(167,139,250,0.40)" stroke-width="1.3"/>
       <rect width="278" height="5" rx="2.5" fill="#a78bfa"/>
@@ -243,9 +241,9 @@
       <g transform="translate(18 22) scale(0.6667)">
     <path d="M12 2l2.1 6.9L21 11l-6.9 2.1L12 20l-2.1-6.9L3 11l6.9-2.1L12 2z" fill="#a78bfa"/>
   </g>
-      <text x="40" y="34" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Discovery Approval</text>
-      <text x="18" y="54" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">tool: discover_live_topology</text>
-      <text x="18" y="70" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Read-only POSIX probe &#x00B7; max 5 hosts</text>
+      <text x="40" y="34" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Auto-Map Servers</text>
+      <text x="18" y="56" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8">Scan active sessions to build</text>
+      <text x="18" y="71" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8">and update your cluster map.</text>
 
       <line x1="18" y1="84" x2="260" y2="84" stroke="#232f46" stroke-width="1"/>
 
@@ -256,33 +254,33 @@
       <text x="56" y="121" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="700">prod-api-01</text>
       <rect x="196" y="108" width="48" height="16" rx="4" fill="rgba(244,63,94,0.15)" stroke="rgba(251,113,133,0.42)" stroke-width="0.7"/>
       <text x="220" y="119.5" text-anchor="middle" fill="#fb7185" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="8.6" font-weight="700">PROD</text>
-      <text x="56" y="139" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">ss / lsof &#x00B7; docker ports</text>
+      <text x="56" y="139" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10">Web &amp; API Server</text>
 
       <!-- Host checkbox 2 -->
       <rect x="18" y="162" width="242" height="54" rx="9" fill="#171f30" stroke="#232f46" stroke-width="0.9"/>
       <rect x="30" y="180" width="16" height="16" rx="4" fill="#10b981"/>
       <path d="M34 188l3 3 5-6" fill="none" stroke="#022c22" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       <text x="56" y="185" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="700">prod-api-02</text>
-      <text x="56" y="203" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">active SSH &#x00B7; 15s timeout</text>
+      <text x="56" y="203" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10">API Service Node</text>
 
       <!-- Host checkbox 3 -->
       <rect x="18" y="226" width="242" height="54" rx="9" fill="#171f30" stroke="#232f46" stroke-width="0.9"/>
       <rect x="30" y="244" width="16" height="16" rx="4" fill="#10b981"/>
       <path d="M34 252l3 3 5-6" fill="none" stroke="#022c22" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
       <text x="56" y="249" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="700">bastion-eu</text>
-      <text x="56" y="267" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">ESTABLISHED TCP probe</text>
+      <text x="56" y="267" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10">Jump Host Gateway</text>
 
-      <!-- Live Ghost Diff summary -->
+      <!-- Map Preview summary -->
       <rect x="18" y="294" width="242" height="62" rx="9" fill="rgba(139,92,246,0.15)" stroke="rgba(167,139,250,0.40)" stroke-width="0.9"/>
-      <text x="30" y="315" fill="#a78bfa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8" font-weight="700">Live Ghost Diff Preview</text>
-      <text x="30" y="336" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700">+2 nodes   +4 edges</text>
-      <text x="30" y="349" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="8.8">Secrets redacted &#x00B7; Audit logged</text>
+      <text x="30" y="315" fill="#a78bfa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8" font-weight="700">Map Preview Ready</text>
+      <text x="30" y="336" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700">+2 nodes   +4 links</text>
+      <text x="30" y="349" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="9.4">Review before updating canvas</text>
 
-      <!-- Apply / Cancel -->
+      <!-- Apply / Dismiss -->
       <rect x="18" y="372" width="150" height="38" rx="9" fill="#6366f1"/>
-      <text x="93" y="396" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">Apply Patch</text>
+      <text x="93" y="396" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">Apply to Map</text>
       <rect x="176" y="372" width="84" height="38" rx="9" fill="#171f30" stroke="#334155" stroke-width="0.9"/>
-      <text x="218" y="396" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Reject</text>
+      <text x="218" y="396" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Dismiss</text>
     </g>
   </g>
   <rect x="0.75" y="0.75" width="1198.5" height="518.5" rx="16" fill="none" stroke="url(#tp_dark_frame)" stroke-width="1.5"/>

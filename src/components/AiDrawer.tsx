@@ -11,6 +11,7 @@ import {
   FileCode2,
   Lock,
   Network,
+  Radar,
   RefreshCw,
   RotateCcw,
   Settings,
@@ -40,6 +41,8 @@ import type {
   HostEntry,
   StartAgentSessionResponse,
   TopologyAiProposal,
+  TopologyDiscoveryDecision,
+  TopologyDiscoveryRequest,
 } from "../types";
 import { buildTopologyPreview, describeTopologyAiOp } from "../utils/topologyAi";
 import { AiSidebarView } from "./AiSidebarView";
@@ -616,6 +619,12 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [restartNonce, setRestartNonce] = useState(0);
   const [approvals, setApprovals] = useState<AgentApprovalRequest[]>([]);
+  const [pendingDiscoveries, setPendingDiscoveries] = useState<
+    TopologyDiscoveryRequest[]
+  >([]);
+  const [discoverySelection, setDiscoverySelection] = useState<
+    Record<string, string[]>
+  >({});
   const [pendingFileEdits, setPendingFileEdits] = useState<
     AgentFileEditRequest[]
   >([]);
@@ -665,6 +674,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
   // Listen for SSH Box Approval Gate, file-edit diff previews, backups, and command-staged notifications
   useEffect(() => {
     let unlistenApproval: (() => void) | null = null;
+    let unlistenDiscovery: (() => void) | null = null;
     let unlistenStaged: (() => void) | null = null;
     let unlistenFileEdit: (() => void) | null = null;
     let unlistenFileApplied: (() => void) | null = null;
@@ -678,6 +688,28 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       );
     }).then((fn) => {
       unlistenApproval = fn;
+    });
+
+    listen<TopologyDiscoveryRequest>(
+      "agent:topology-discovery-requested",
+      (event) => {
+        const req = event.payload;
+        setPendingDiscoveries((prev) =>
+          prev.some((d) => d.requestId === req.requestId)
+            ? prev
+            : [...prev, req],
+        );
+        setDiscoverySelection((prev) =>
+          prev[req.requestId] !== undefined
+            ? prev
+            : {
+                ...prev,
+                [req.requestId]: req.hosts.map((h) => h.hostId),
+              },
+        );
+      },
+    ).then((fn) => {
+      unlistenDiscovery = fn;
     });
 
     listen<AgentFileEditRequest>("agent:file-edit-requested", (event) => {
@@ -707,6 +739,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
     return () => {
       unlistenApproval?.();
+      unlistenDiscovery?.();
       unlistenStaged?.();
       unlistenFileEdit?.();
       unlistenFileApplied?.();
@@ -721,6 +754,38 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
     setApprovals((prev) => prev.filter((a) => a.requestId !== requestId));
     try {
       await invoke("resolve_agent_approval", { requestId, decision });
+    } catch {
+      // Request may already have expired or resolved
+    }
+  };
+
+  const handleToggleDiscoveryHost = (requestId: string, hostId: string) => {
+    setDiscoverySelection((prev) => {
+      const current = prev[requestId] ?? [];
+      const exists = current.includes(hostId);
+      return {
+        ...prev,
+        [requestId]: exists
+          ? current.filter((id) => id !== hostId)
+          : [...current, hostId],
+      };
+    });
+  };
+
+  const handleResolveDiscovery = async (
+    requestId: string,
+    decision: TopologyDiscoveryDecision,
+  ) => {
+    setPendingDiscoveries((prev) =>
+      prev.filter((d) => d.requestId !== requestId),
+    );
+    setDiscoverySelection((prev) => {
+      const next = { ...prev };
+      delete next[requestId];
+      return next;
+    });
+    try {
+      await invoke("resolve_topology_discovery", { requestId, decision });
     } catch {
       // Request may already have expired or resolved
     }
@@ -1157,6 +1222,125 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
               <X className="w-3 h-3" />
             </button>
           </div>
+        </div>
+      )}
+
+      {/* 3e. Topology Live Discovery Approval Queue */}
+      {pendingDiscoveries.length > 0 && (
+        <div className="p-2.5 border-b border-cyan-500/40 bg-cyan-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
+          {pendingDiscoveries.map((req, idx) => {
+            const selectedIds =
+              discoverySelection[req.requestId] ??
+              req.hosts.map((h) => h.hostId);
+            const selectedSet = new Set(selectedIds);
+            const hasSelectedProd = req.hosts.some(
+              (h) => h.isProd && selectedSet.has(h.hostId),
+            );
+            return (
+              <div
+                key={req.requestId}
+                className="rounded-xl border border-border border-l-[3px] border-l-cyan-500 bg-card p-2.5 space-y-2 shadow-sm ai-approval-card"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground min-w-0">
+                    <Radar className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span>{t.topoAiDiscoverTitle}</span>
+                    {pendingDiscoveries.length > 1 && (
+                      <span className="px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border font-mono text-[9px] shrink-0">
+                        {idx + 1}/{pendingDiscoveries.length}
+                      </span>
+                    )}
+                  </div>
+                  {riskBadge("safeRead")}
+                </div>
+                {req.reason && (
+                  <p className="text-[11px] text-muted-foreground leading-snug select-text">
+                    {req.reason}
+                  </p>
+                )}
+                <p className="text-[10px] text-muted-foreground leading-snug">
+                  {t.topoAiDiscoverDesc}
+                </p>
+                <div className="flex items-center gap-1 flex-wrap">
+                  {req.probes.map((probe) => (
+                    <span
+                      key={probe}
+                      className="px-1.5 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 text-[9px] font-medium"
+                    >
+                      {probe}
+                    </span>
+                  ))}
+                </div>
+                <div className="space-y-1 rounded-lg border border-border/70 bg-background/60 p-1.5">
+                  {req.hosts.map((h) => {
+                    const checked = selectedSet.has(h.hostId);
+                    return (
+                      <label
+                        key={h.hostId}
+                        className="flex items-center gap-2 px-1.5 py-1 rounded-md hover:bg-accent/50 cursor-pointer text-[11px]"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            handleToggleDiscoveryHost(req.requestId, h.hostId)
+                          }
+                          className="accent-cyan-500 rounded cursor-pointer shrink-0"
+                        />
+                        <span className="font-semibold text-foreground truncate">
+                          {h.alias}
+                        </span>
+                        <span className="font-mono text-[10px] text-muted-foreground truncate">
+                          {h.hostname}
+                        </span>
+                        {h.isProd && (
+                          <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[9px] font-bold shrink-0 ml-auto">
+                            PROD
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+                {hasSelectedProd && (
+                  <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] text-rose-300 leading-snug">
+                    {t.topoAiDiscoverProdWarn}
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={selectedIds.length === 0}
+                    onClick={() =>
+                      handleResolveDiscovery(req.requestId, {
+                        kind: "scan",
+                        hostIds: selectedIds,
+                      })
+                    }
+                    className="h-7 px-2.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>
+                      {t.topoAiDiscoverScan.replace(
+                        "{n}",
+                        String(selectedIds.length),
+                      )}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleResolveDiscovery(req.requestId, { kind: "deny" })
+                    }
+                    className="h-7 px-2.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400 text-[11px] font-medium inline-flex items-center gap-1 hover:bg-rose-500/25 cursor-pointer ml-auto"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>{t.topoAiDiscoverDeny}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -684,6 +684,11 @@ export interface AppI18nStrings {
   topoAiQuickNotes: string;
   topoAiQuickFront: string;
   topoAiQuickLayout: string;
+  topoAiDiscoverTitle: string;
+  topoAiDiscoverDesc: string;
+  topoAiDiscoverProdWarn: string;
+  topoAiDiscoverScan: string;
+  topoAiDiscoverDeny: string;
 }
 
 const VI_STRINGS: AppI18nStrings = {
@@ -1415,6 +1420,11 @@ const VI_STRINGS: AppI18nStrings = {
   topoAiQuickNotes: "Đọc Note",
   topoAiQuickFront: "Thêm LB",
   topoAiQuickLayout: "Sắp xếp lại",
+  topoAiDiscoverTitle: "Quét kết nối thực tế",
+  topoAiDiscoverDesc: "Chạy probe chỉ-đọc cố định (TCP listening, ESTABLISHED, IP interface, Docker) trên các máy đã chọn:",
+  topoAiDiscoverProdWarn: "Danh sách chọn có máy PROD — chỉ chạy lệnh chỉ-đọc, bạn có thể bỏ tick trước khi quét.",
+  topoAiDiscoverScan: "Quét {n} máy",
+  topoAiDiscoverDeny: "Từ chối",
   topoEdgeDragHandleHint: "Kéo chấm đầu/cuối quanh viền node để đổi neo hoặc node đích; kéo chấm giữa để uốn cong (double-click để reset).",
   topoBorderConnectHint: "Kéo từ viền node để nối mũi tên tự do",
 };
@@ -2148,6 +2158,11 @@ const EN_STRINGS: AppI18nStrings = {
   topoAiQuickNotes: "Read Notes",
   topoAiQuickFront: "Add LB",
   topoAiQuickLayout: "Auto layout",
+  topoAiDiscoverTitle: "Live Topology Discovery",
+  topoAiDiscoverDesc: "Run fixed read-only probes (TCP listening, ESTABLISHED, interface IPs, Docker) on selected hosts:",
+  topoAiDiscoverProdWarn: "Selection includes PROD host(s) — probes are read-only, and you can uncheck hosts before scanning.",
+  topoAiDiscoverScan: "Scan {n} host(s)",
+  topoAiDiscoverDeny: "Deny",
   topoEdgeDragHandleHint: "Drag start/end dots around node borders to adjust or reconnect; drag center dot to bend (double-click to reset).",
   topoBorderConnectHint: "Drag from node border to draw a freeform arrow",
 };

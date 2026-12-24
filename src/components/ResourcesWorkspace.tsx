@@ -41,6 +41,7 @@ import {
   Shield,
   SlidersHorizontal,
   Square,
+  StickyNote,
   Tag,
   Terminal,
   Trash2,
@@ -88,6 +89,8 @@ import {
 import { SelectField } from "./SelectField";
 import { SftpWorkspace } from "./SftpWorkspace";
 import { SessionLogsWorkspace } from "./SessionLogsWorkspace";
+import { MachineNotePanel } from "./MachineNotePanel";
+import { hasNoteContent } from "../utils/markdownNote";
 import {
   formatRouteBadge,
   formatRouteTooltip,
@@ -106,6 +109,7 @@ interface ResourcesWorkspaceProps {
   onUpdateResources: (next: ResourcesStoreData) => void;
   onSaveHost: (host: HostEntry, secret?: string) => Promise<void>;
   onDeleteHost: (hostId: string) => Promise<void>;
+  onSaveHostNote?: (hostId: string, note: string) => Promise<void>;
   onConnectHost: (host: HostEntry) => void;
   onInspectMachine?: (hostId: string) => void;
   onOpenLocalTerminal?: () => void;
@@ -159,6 +163,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   onUpdateResources,
   onSaveHost,
   onDeleteHost,
+  onSaveHostNote,
   onConnectHost,
   onInspectMachine,
   onOpenLocalTerminal,
@@ -195,6 +200,34 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   const [sortStyle, setSortStyle] = useState<ResourceSortStyle>("name");
   const [searchQuery, setSearchQuery] = useState("");
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [noteHostId, setNoteHostId] = useState<string | null>(null);
+  const activeNoteHost = useMemo(
+    () => (noteHostId ? (hosts.find((h) => h.id === noteHostId) ?? null) : null),
+    [hosts, noteHostId],
+  );
+
+  useEffect(() => {
+    if (!noteHostId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setNoteHostId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [noteHostId]);
+
+  const handleSaveHostNote = useCallback(
+    async (hostId: string, note: string) => {
+      if (onSaveHostNote) {
+        await onSaveHostNote(hostId, note);
+        return;
+      }
+      await invoke<HostEntry[]>("update_host_note", { hostId, note });
+      onRefreshHosts();
+    },
+    [onSaveHostNote, onRefreshHosts],
+  );
   const [dockerStateFilter, setDockerStateFilter] = useState<
     "all" | "running" | "stopped" | "paused"
   >("all");
@@ -497,7 +530,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
         h.alias.toLowerCase().includes(q) ||
         h.hostname.toLowerCase().includes(q) ||
         h.user.toLowerCase().includes(q) ||
-        (h.remark ?? "").toLowerCase().includes(q)
+        (h.remark ?? "").toLowerCase().includes(q) ||
+        (h.note ?? "").toLowerCase().includes(q)
       );
     });
     return sortItems(list, (h) => h.alias || h.hostname);
@@ -2381,6 +2415,24 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                           </button>
                           <button
                             type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setNoteHostId(h.id);
+                            }}
+                            className={`relative h-8 w-8 inline-flex items-center justify-center rounded-xl border cursor-pointer transition-all ${
+                              hasNoteContent(h.note)
+                                ? "bg-amber-500/12 border-amber-500/35 text-amber-400 hover:bg-amber-500/20"
+                                : "bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground border-border/80"
+                            }`}
+                            title={t.machineNoteTitle}
+                          >
+                            <StickyNote className="w-3.5 h-3.5" />
+                            {hasNoteContent(h.note) && (
+                              <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => {
                               setEditingHost({
                                 ...h,
@@ -2569,6 +2621,24 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                             title="Open SFTP File Manager"
                           >
                             <HardDrive className="w-3.5 h-3.5 text-amber-400" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setNoteHostId(h.id);
+                            }}
+                            className={`relative h-8 w-8 inline-flex items-center justify-center rounded-xl border cursor-pointer transition-all ${
+                              hasNoteContent(h.note)
+                                ? "bg-amber-500/12 border-amber-500/35 text-amber-400 hover:bg-amber-500/20"
+                                : "bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground border-border/80"
+                            }`}
+                            title={t.machineNoteTitle}
+                          >
+                            <StickyNote className="w-3.5 h-3.5" />
+                            {hasNoteContent(h.note) && (
+                              <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                            )}
                           </button>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
@@ -4742,16 +4812,47 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                           {m.user}@{m.hostname}:{m.port}
                         </span>
                       </span>
-                      {machineTransfer.mode === "import" &&
-                        hosts.some((h) => h.id === m.id) && (
-                          <span className="ml-auto shrink-0 text-[10px] text-amber-400">
-                            update
+                      <span className="ml-auto shrink-0 inline-flex items-center gap-1.5">
+                        {hasNoteContent(m.note) && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/12 text-amber-400 border border-amber-500/25 text-[10px] font-medium">
+                            <StickyNote className="w-2.5 h-2.5" />
+                            {t.machineNoteBadge}
                           </span>
                         )}
+                        {machineTransfer.mode === "import" &&
+                          hosts.some((h) => h.id === m.id) && (
+                            <span className="text-[10px] text-amber-400">
+                              update
+                            </span>
+                          )}
+                      </span>
                     </label>
                   ))
                 )}
               </div>
+              {(() => {
+                const selectedItems = machineTransfer.items.filter(
+                  (_, idx) => machineTransfer.selected[idx],
+                );
+                const selectedWithNotes = selectedItems.filter((m) =>
+                  hasNoteContent(m.note),
+                ).length;
+                if (selectedWithNotes === 0) return null;
+                const template =
+                  machineTransfer.mode === "export"
+                    ? t.machineNoteExportSummary
+                    : t.machineNoteImportSummary;
+                return (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px]">
+                    <StickyNote className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {template
+                        .replace("{n}", String(selectedWithNotes))
+                        .replace("{total}", String(selectedItems.length))}
+                    </span>
+                  </div>
+                );
+              })()}
               <div className="space-y-2 pt-1 border-t border-border/70">
                 {(
                   [
@@ -6216,6 +6317,25 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {activeNoteHost && (
+        <div
+          onClick={() => setNoteHostId(null)}
+          className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="ui-modal-content w-full max-w-2xl h-[75vh] max-h-[680px] rounded-2xl bg-card border border-border shadow-2xl overflow-hidden flex flex-col"
+          >
+            <MachineNotePanel
+              host={activeNoteHost}
+              language={appSettings?.language ?? "vi"}
+              onSaveNote={handleSaveHostNote}
+              onClose={() => setNoteHostId(null)}
+            />
           </div>
         </div>
       )}

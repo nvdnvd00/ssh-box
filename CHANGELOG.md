@@ -2,6 +2,13 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.2.9] - 2026-12-24
+
+### Added
+- **Per-Machine Markdown Notes**: Keep one Markdown runbook page per saved machine (`custom` and `~/.ssh/config`) with Edit/Preview toggle, quick formatting toolbar, interactive task checklists (`- [ ]` / `- [x]`), zero-dependency XSS-safe Markdown rendering (safe `http`/`https` links only), fenced code blocks with 1-click Copy and Paste-to-Terminal (without auto-Enter), debounced auto-save with safe host-switch flushing, and full bilingual VI/EN UI.
+- **Terminal Right Drawer & Machines Modal**: Access and edit notes directly alongside an active SSH session (mutually exclusive with Monitor and AI drawers, with an amber indicator dot when a host has a note) or from Machines List and Grid views (`Esc` to close), plus note search across Machines, Host Sidebar, and Command Palette.
+- **Export & Import Bundle Support**: Machine notes (`note`, `noteUpdatedAt`) are automatically included in machine export/import JSON bundles with Note badges and summary counts in the transfer modal; importing legacy backups with empty notes preserves existing local notes.
+
 ## [0.2.8] - 2026-12-19
 
 ### Added

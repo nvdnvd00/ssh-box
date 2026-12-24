@@ -116,7 +116,8 @@ export const HostSidebar: React.FC<HostSidebarProps> = ({
         h.hostname.toLowerCase().includes(q) ||
         h.user.toLowerCase().includes(q) ||
         h.group.toLowerCase().includes(q) ||
-        (h.remark ?? "").toLowerCase().includes(q)
+        (h.remark ?? "").toLowerCase().includes(q) ||
+        (h.note ?? "").toLowerCase().includes(q)
       );
     });
   }, [hosts, search, selectedTag]);

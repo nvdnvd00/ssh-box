@@ -976,6 +976,27 @@ export interface AgentApprovalRequest {
   createdAt: number;
 }
 
+export interface TopologyDiscoveryHost {
+  hostId: string;
+  alias: string;
+  hostname: string;
+  port: number;
+  tags: string[];
+  isProd: boolean;
+}
+
+export interface TopologyDiscoveryRequest {
+  requestId: string;
+  hosts: TopologyDiscoveryHost[];
+  reason: string;
+  probes: string[];
+  createdAt: number;
+}
+
+export type TopologyDiscoveryDecision =
+  | { kind: "scan"; hostIds: string[] }
+  | { kind: "deny" };
+
 export type FileEditDecision = "apply" | "deny";
 export type DiffLineKind = "context" | "add" | "remove" | "skip";
 

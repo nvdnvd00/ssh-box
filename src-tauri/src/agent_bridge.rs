@@ -309,6 +309,37 @@ pub struct TopologyAiProposal {
     pub created_at: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyDiscoveryHost {
+    pub host_id: String,
+    pub alias: String,
+    pub hostname: String,
+    pub port: u16,
+    pub tags: Vec<String>,
+    pub is_prod: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyDiscoveryRequest {
+    pub request_id: String,
+    pub hosts: Vec<TopologyDiscoveryHost>,
+    pub reason: String,
+    pub probes: Vec<String>,
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TopologyDiscoveryDecision {
+    Scan {
+        #[serde(rename = "hostIds")]
+        host_ids: Vec<String>,
+    },
+    Deny,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentActiveContext {
@@ -386,6 +417,7 @@ pub struct AgentBridge {
     pane_buffers: Mutex<HashMap<String, String>>,
     pending_approvals: Mutex<HashMap<String, PendingApprovalEntry>>,
     pending_file_edits: Mutex<HashMap<String, oneshot::Sender<FileEditDecision>>>,
+    pending_topology_discoveries: Mutex<HashMap<String, oneshot::Sender<TopologyDiscoveryDecision>>>,
     file_backups: Mutex<VecDeque<AgentFileBackupRecord>>,
     audit_log: Mutex<VecDeque<AgentAuditEntry>>,
     audit_store_dir: Mutex<Option<PathBuf>>,
@@ -406,6 +438,7 @@ impl Default for AgentBridge {
             pane_buffers: Mutex::new(HashMap::new()),
             pending_approvals: Mutex::new(HashMap::new()),
             pending_file_edits: Mutex::new(HashMap::new()),
+            pending_topology_discoveries: Mutex::new(HashMap::new()),
             file_backups: Mutex::new(VecDeque::new()),
             audit_log: Mutex::new(VecDeque::new()),
             audit_store_dir: Mutex::new(None),
@@ -1361,6 +1394,57 @@ impl AgentBridge {
             .ok_or_else(|| format!("File edit request '{request_id}' not found or expired"))?;
         tx.send(decision)
             .map_err(|_| "File edit requester is no longer waiting".to_string())
+    }
+
+    pub async fn request_topology_discovery_approval(
+        &self,
+        req: TopologyDiscoveryRequest,
+    ) -> TopologyDiscoveryDecision {
+        let (tx, rx) = oneshot::channel::<TopologyDiscoveryDecision>();
+        let request_id = req.request_id.clone();
+        self.pending_topology_discoveries
+            .lock()
+            .unwrap()
+            .insert(request_id.clone(), tx);
+
+        let handle = self.app_handle.lock().unwrap().clone();
+        if let Some(app) = handle {
+            let _ = app.emit("agent:topology-discovery-requested", &req);
+        } else {
+            self.pending_topology_discoveries
+                .lock()
+                .unwrap()
+                .remove(&request_id);
+            return TopologyDiscoveryDecision::Deny;
+        }
+
+        match tokio::time::timeout(Duration::from_secs(APPROVAL_TIMEOUT_SECS), rx).await {
+            Ok(Ok(decision)) => decision,
+            _ => {
+                self.pending_topology_discoveries
+                    .lock()
+                    .unwrap()
+                    .remove(&request_id);
+                TopologyDiscoveryDecision::Deny
+            }
+        }
+    }
+
+    pub fn resolve_topology_discovery_approval(
+        &self,
+        request_id: &str,
+        decision: TopologyDiscoveryDecision,
+    ) -> Result<(), String> {
+        let tx = self
+            .pending_topology_discoveries
+            .lock()
+            .unwrap()
+            .remove(request_id)
+            .ok_or_else(|| {
+                format!("Topology discovery request '{request_id}' not found or expired")
+            })?;
+        tx.send(decision)
+            .map_err(|_| "Topology discovery requester is no longer waiting".to_string())
     }
 
     pub async fn propose_file_edit(

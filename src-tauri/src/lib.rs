@@ -12,6 +12,7 @@ pub mod session_logs;
 pub mod sftp;
 pub mod ssh_pool;
 pub mod telemetry;
+pub mod topology_discovery;
 pub mod vault;
 pub mod vps_config;
 pub mod vps_guard;
@@ -1919,6 +1920,17 @@ fn resolve_agent_file_edit(
 }
 
 #[tauri::command]
+fn resolve_topology_discovery(
+    state: State<'_, AppState>,
+    request_id: String,
+    decision: agent_bridge::TopologyDiscoveryDecision,
+) -> Result<(), String> {
+    state
+        .agent_bridge
+        .resolve_topology_discovery_approval(&request_id, decision)
+}
+
+#[tauri::command]
 async fn rollback_agent_file_edit(
     state: State<'_, AppState>,
     backup_id: String,
@@ -2047,6 +2059,7 @@ pub fn run() {
             sync_agent_context,
             resolve_agent_approval,
             resolve_agent_file_edit,
+            resolve_topology_discovery,
             rollback_agent_file_edit,
             update_agent_policy,
             get_agent_audit_log,

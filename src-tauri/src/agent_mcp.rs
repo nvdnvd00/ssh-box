@@ -1,6 +1,7 @@
 use crate::agent_bridge::{
-    redact_secrets, truncate_head_utf8, validate_edit_path, AgentBridge, AgentWorkspaceScope,
-    TopologyAiOp, TopologyAiProposal, MAX_OUTPUT_BYTES,
+    is_prod_host, redact_secrets, truncate_head_utf8, validate_edit_path, AgentAuditEntry,
+    AgentBridge, AgentWorkspaceScope, CommandRisk, TopologyAiOp, TopologyAiProposal,
+    TopologyDiscoveryDecision, TopologyDiscoveryHost, TopologyDiscoveryRequest, MAX_OUTPUT_BYTES,
 };
 use crate::host_store::HostEntry;
 use crate::local_pty::LocalPtyManager;
@@ -29,6 +30,7 @@ const TOPOLOGY_TOOL_NAMES: &[&str] = &[
     "get_topology_diagram",
     "audit_topology_diagram",
     "get_topology_auto_routes",
+    "discover_live_topology",
     "propose_topology_patch",
 ];
 
@@ -612,6 +614,28 @@ pub(crate) fn topology_tool_definitions() -> Value {
             "additionalProperties": false
         }
     });
+    let discover_live = json!({
+        "name": "discover_live_topology",
+        "description": "Run fixed read-only probes (listening TCP ports, ESTABLISHED TCP connections, interface IPs, and Docker snapshot) on up to 5 currently connected SSH hosts (isConnected: true in list_topology_inventory). Always requires explicit user approval via the Discovery Approval Card. Returns redacted <untrusted_topology_discovery> data with inferred host-to-host edges.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "host_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "items": { "type": "string" },
+                    "description": "Up to 5 connected host IDs from list_topology_inventory (where isConnected is true)."
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Brief justification shown on the Discovery Approval Card."
+                }
+            },
+            "required": ["host_ids"],
+            "additionalProperties": false
+        }
+    });
     let op_props = json!({
         "op": {
             "type": "string",
@@ -686,6 +710,7 @@ pub(crate) fn topology_tool_definitions() -> Value {
         get_topology_diagram,
         audit_topology_diagram,
         get_auto_routes,
+        discover_live,
         propose_patch,
     ])
 }
@@ -712,6 +737,7 @@ fn is_loopback_host(raw: &str) -> bool {
 fn build_topology_inventory_json(
     hosts: &[HostEntry],
     store: &ResourcesStoreData,
+    connected_host_ids: &HashSet<String>,
     query: Option<&str>,
     group_filter: Option<&str>,
     tag_filter: Option<&str>,
@@ -775,6 +801,7 @@ fn build_topology_inventory_json(
             "proxyProfileId": h.proxy_profile_id,
             "remark": redacted_remark,
             "hasNote": has_note,
+            "isConnected": connected_host_ids.contains(&h.id),
         });
 
         if include_notes && has_note {
@@ -1485,9 +1512,23 @@ pub(crate) async fn execute_tool(
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
             let include_notes = requested_notes && ctx.topology_share_notes;
+            let mut connected_host_ids: HashSet<String> = HashSet::new();
+            for h in &hosts {
+                if ssh_pool.has_active_session(&h.id).await {
+                    connected_host_ids.insert(h.id.clone());
+                }
+            }
             (
-                build_topology_inventory_json(&hosts, &store, query, group, tag, include_notes)
-                    .to_string(),
+                build_topology_inventory_json(
+                    &hosts,
+                    &store,
+                    &connected_host_ids,
+                    query,
+                    group,
+                    tag,
+                    include_notes,
+                )
+                .to_string(),
                 false,
             )
         }
@@ -1585,6 +1626,148 @@ pub(crate) async fn execute_tool(
             let hosts = crate::host_store::load_all_hosts();
             let store = crate::resources::load_resources();
             (build_topology_auto_routes_json(&hosts, &store).to_string(), false)
+        }
+        "discover_live_topology" => {
+            let ctx = bridge.get_context();
+            if !ctx.context_sharing_enabled {
+                return (
+                    "Context sharing is paused by the user in SSH Box.".to_string(),
+                    true,
+                );
+            }
+            let raw_ids: Vec<String> = args
+                .get("host_ids")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let requested_ids =
+                match crate::topology_discovery::normalize_requested_host_ids(&raw_ids) {
+                    Ok(ids) => ids,
+                    Err(e) => return (e, true),
+                };
+            let reason = args
+                .get("reason")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("Discover live listening ports, Docker containers, and TCP connections")
+                .to_string();
+
+            let all_hosts = crate::host_store::load_all_hosts();
+            let host_by_id: HashMap<&str, &HostEntry> =
+                all_hosts.iter().map(|h| (h.id.as_str(), h)).collect();
+
+            let mut online_hosts: Vec<HostEntry> = Vec::new();
+            let mut offline_host_ids: Vec<String> = Vec::new();
+            let mut unknown_host_ids: Vec<String> = Vec::new();
+            for id in &requested_ids {
+                let Some(entry) = host_by_id.get(id.as_str()).copied() else {
+                    unknown_host_ids.push(id.clone());
+                    continue;
+                };
+                if ssh_pool.has_active_session(&entry.id).await {
+                    online_hosts.push(entry.clone());
+                } else {
+                    offline_host_ids.push(id.clone());
+                }
+            }
+
+            if online_hosts.is_empty() {
+                return (
+                    format!(
+                        "No requested hosts currently have an active SSH session (offline: {:?}, unknown: {:?}). Check `isConnected: true` in `list_topology_inventory` or ask the user to connect first.",
+                        offline_host_ids, unknown_host_ids
+                    ),
+                    true,
+                );
+            }
+
+            let req = TopologyDiscoveryRequest {
+                request_id: format!("topo-disc:{}", uuid::Uuid::new_v4()),
+                hosts: online_hosts
+                    .iter()
+                    .map(|h| TopologyDiscoveryHost {
+                        host_id: h.id.clone(),
+                        alias: h.alias.clone(),
+                        hostname: h.hostname.clone(),
+                        port: h.port,
+                        tags: h.tags.clone(),
+                        is_prod: is_prod_host(&h.tags, &h.alias),
+                    })
+                    .collect(),
+                reason,
+                probes: crate::topology_discovery::DISCOVERY_PROBE_LABELS
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect(),
+                created_at: unix_now_secs(),
+            };
+
+            let decision = bridge.request_topology_discovery_approval(req).await;
+            let approved_ids: HashSet<String> = match decision {
+                TopologyDiscoveryDecision::Deny => HashSet::new(),
+                TopologyDiscoveryDecision::Scan { host_ids } => {
+                    host_ids.into_iter().map(|s| s.trim().to_string()).collect()
+                }
+            };
+            let approved_hosts: Vec<HostEntry> = online_hosts
+                .into_iter()
+                .filter(|h| approved_ids.contains(&h.id))
+                .collect();
+
+            if approved_hosts.is_empty() {
+                bridge.append_audit_entry(AgentAuditEntry {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    timestamp: unix_now_secs(),
+                    host_id: "topology".to_string(),
+                    host_label: format!("{} host(s)", requested_ids.len()),
+                    tool: "discover_live_topology".to_string(),
+                    command: format!("discover [{}]", requested_ids.join(", ")),
+                    risk: CommandRisk::SafeRead,
+                    decision: "denied".to_string(),
+                    outcome: "Denied by user or no hosts selected".to_string(),
+                });
+                return (
+                    json!({
+                        "status": "denied",
+                        "message": "Live topology discovery was denied by the user in SSH Box."
+                    })
+                    .to_string(),
+                    false,
+                );
+            }
+
+            let approved_labels: Vec<String> =
+                approved_hosts.iter().map(|h| h.alias.clone()).collect();
+            let mut report =
+                crate::topology_discovery::run_live_discovery(approved_hosts, &all_hosts, ssh_pool)
+                    .await;
+            report.skipped_offline_host_ids = offline_host_ids;
+            report.unknown_host_ids = unknown_host_ids;
+
+            let (wrapped, redacted_count, truncated) =
+                crate::topology_discovery::format_discovery_report(&report);
+            bridge.append_audit_entry(AgentAuditEntry {
+                id: uuid::Uuid::new_v4().to_string(),
+                timestamp: unix_now_secs(),
+                host_id: "topology".to_string(),
+                host_label: approved_labels.join(", "),
+                tool: "discover_live_topology".to_string(),
+                command: format!("discover [{}]", approved_labels.join(", ")),
+                risk: CommandRisk::SafeRead,
+                decision: "approved".to_string(),
+                outcome: format!(
+                    "scanned={}, edges={}, errors={}, redacted={redacted_count}, truncated={truncated}",
+                    report.scanned_hosts.len(),
+                    report.inferred_edges.len(),
+                    report.errors.len()
+                ),
+            });
+            (wrapped, false)
         }
         "propose_topology_patch" => {
             let ctx = bridge.get_context();
@@ -3027,9 +3210,54 @@ mod tests {
                 "get_topology_diagram",
                 "audit_topology_diagram",
                 "get_topology_auto_routes",
+                "discover_live_topology",
                 "propose_topology_patch",
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn host_scope_rejects_discover_live_topology_and_validates_host_ids() {
+        let bridge = std::sync::Arc::new(AgentBridge::default());
+        let ssh_pool = SshPool::default();
+        let local_pty = LocalPtyManager::default();
+        let (msg, is_err) = execute_tool(
+            "discover_live_topology",
+            &json!({ "host_ids": ["h1"] }),
+            &bridge,
+            &ssh_pool,
+            &local_pty,
+        )
+        .await;
+        assert!(is_err);
+        assert!(msg.contains("Access denied"));
+
+        bridge.set_context(crate::agent_bridge::AgentActiveContext {
+            workspace_scope: AgentWorkspaceScope::Topology,
+            context_sharing_enabled: true,
+            ..Default::default()
+        });
+        let (empty_msg, empty_err) = execute_tool(
+            "discover_live_topology",
+            &json!({ "host_ids": [] }),
+            &bridge,
+            &ssh_pool,
+            &local_pty,
+        )
+        .await;
+        assert!(empty_err);
+        assert!(empty_msg.contains("non-empty"));
+
+        let (too_many_msg, too_many_err) = execute_tool(
+            "discover_live_topology",
+            &json!({ "host_ids": ["1", "2", "3", "4", "5", "6"] }),
+            &bridge,
+            &ssh_pool,
+            &local_pty,
+        )
+        .await;
+        assert!(too_many_err);
+        assert!(too_many_msg.contains("Maximum is 5"));
     }
 
     #[test]
@@ -3159,7 +3387,11 @@ mod tests {
             ..Default::default()
         };
 
-        let with_notes = build_topology_inventory_json(&hosts, &store, None, None, None, true);
+        let mut connected = HashSet::new();
+        connected.insert("h1".to_string());
+        let with_notes =
+            build_topology_inventory_json(&hosts, &store, &connected, None, None, None, true);
+        assert_eq!(with_notes["hosts"][0]["isConnected"], true);
         let raw = with_notes.to_string();
         assert!(!raw.contains("supersecretpassword"));
         assert!(!raw.contains("sk-1234567890abcdef123456"));
@@ -3172,7 +3404,10 @@ mod tests {
             .unwrap()
             .contains("<untrusted_host_note host_id=\"h1\">"));
 
-        let without_notes = build_topology_inventory_json(&hosts, &store, None, None, None, false);
+        let empty_connected = HashSet::new();
+        let without_notes =
+            build_topology_inventory_json(&hosts, &store, &empty_connected, None, None, None, false);
+        assert_eq!(without_notes["hosts"][0]["isConnected"], false);
         assert_eq!(without_notes["notesIncluded"], false);
         assert!(without_notes["hosts"][0].get("note").is_none());
     }

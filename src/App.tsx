@@ -16,6 +16,7 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
+  Network,
   PanelLeft,
   Play,
   Plus,
@@ -100,6 +101,7 @@ import {
 } from "./components/AiDrawer";
 import { ResourcesWorkspace } from "./components/ResourcesWorkspace";
 import { VpsConfigWorkspace } from "./components/VpsConfigWorkspace";
+import { TopologyWorkspace } from "./components/TopologyWorkspace";
 import { DashboardWorkspace } from "./components/DashboardWorkspace";
 import {
   clearPendingUpdateMeta,
@@ -148,6 +150,7 @@ const EMPTY_RESOURCES: ResourcesStoreData = {
   snippets: [],
   snippetHistory: [],
   savedWorkspaces: [],
+  topologies: [],
 };
 
 export default function App() {
@@ -1812,6 +1815,12 @@ export default function App() {
       icon: <Server className="w-4 h-4 text-emerald-400" />,
     },
     {
+      id: "topology",
+      label: t.navTopology,
+      count: (resources.topologies ?? []).length,
+      icon: <Network className="w-4 h-4 text-violet-400" />,
+    },
+    {
       id: "identities",
       tabs: KEYCHAIN_TABS,
       label: t.navKeychain,
@@ -2559,6 +2568,15 @@ export default function App() {
                   onSelectHost={(hostId) => setInspectedHostId(hostId)}
                   onSaveHost={handleSaveHost}
                   onConnectHostTerminal={handleConnectHostTab}
+                />
+              ) : resourceSubTab === "topology" ? (
+                <TopologyWorkspace
+                  hosts={hosts}
+                  resources={resources}
+                  language={appSettings.language}
+                  onUpdateResources={handleUpdateResources}
+                  onSaveHostNote={handleSaveHostNote}
+                  onConnectHost={handleConnectHostTab}
                 />
               ) : (
                 <>

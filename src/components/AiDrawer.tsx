@@ -900,6 +900,9 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
         isOpen ? "flex ai-drawer-enter" : "hidden"
       }`}
     >
+      {/* Ambient glow at the top of the drawer */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-36 ambient-glow-top ambient-glow-violet z-0" />
+
       {/* Traveling light beam along the top edge while AI is thinking/streaming */}
       {isAiBusy && (
         <div className="absolute top-0 left-0 right-0 h-[2px] ai-stream-beam z-40 pointer-events-none" />
@@ -912,7 +915,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       />
 
       {/* 1. Minimal Single-Mode Header */}
-      <div className="px-3 py-2.5 border-b border-border flex items-center justify-between gap-2 shrink-0">
+      <div className="relative z-10 px-3 py-2.5 border-b border-border/80 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <div
             className={`w-6 h-6 rounded-lg bg-primary/15 border border-primary/35 flex items-center justify-center shrink-0 transition-all ${
@@ -935,30 +938,38 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                 <option value="codex">Codex</option>
                 <option value="opencode">OpenCode</option>
               </select>
-              <span
-                title={
-                  sessionInfo
-                    ? `MCP 127.0.0.1:${sessionInfo.mcpPort}`
-                    : "Disconnected"
-                }
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  sessionInfo
-                    ? "bg-emerald-400"
-                    : sessionError
-                      ? "bg-rose-400"
-                      : "bg-muted-foreground/50"
-                }`}
-              />
+              {sessionInfo ? (
+                <span
+                  title={`MCP 127.0.0.1:${sessionInfo.mcpPort}`}
+                  className="hl-token-success rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+                  <span className="hidden sm:inline">MCP 127.0.0.1</span>
+                </span>
+              ) : sessionError ? (
+                <span className="hl-token-danger rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold inline-flex items-center gap-1.5 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-danger" />
+                  <span className="hidden sm:inline">MCP offline</span>
+                </span>
+              ) : null}
             </>
           ) : (
-            <button
-              type="button"
-              onClick={onOpenAiSettings}
-              title={t.aiOpenSettings}
-              className="text-xs font-semibold text-foreground hover:text-primary truncate cursor-pointer text-left"
-            >
-              {activeModeBadge}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onOpenAiSettings}
+                title={t.aiOpenSettings}
+                className="text-xs font-semibold text-foreground hover:text-primary truncate cursor-pointer text-left"
+              >
+                {activeModeBadge}
+              </button>
+              {appSettings.aiAgentEnabled && (
+                <span className="hl-token-success rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold inline-flex items-center gap-1.5 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+                  <span className="hidden sm:inline">MCP 127.0.0.1</span>
+                </span>
+              )}
+            </>
           )}
         </div>
 
@@ -1007,7 +1018,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       </div>
 
       {/* 2. Context Strip */}
-      <div className="px-3 py-1.5 border-b border-border/70 bg-background/50 flex items-center justify-between gap-2 text-[11px] shrink-0">
+      <div className="relative z-10 px-3 py-1.5 border-b border-border/70 bg-background/50 flex items-center justify-between gap-2 text-[11px] shrink-0">
         {isTopology ? (
           <>
             <div className="flex items-center gap-1.5 min-w-0 truncate">
@@ -1119,7 +1130,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
       {/* 2a. TUI Scope Switch Notice */}
       {tuiScopeMismatch && (
-        <div className="px-3 py-1.5 border-b border-amber-500/30 bg-amber-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0">
+        <div className="relative z-10 px-3 py-1.5 border-b border-amber-500/30 bg-amber-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0">
           <span className="text-amber-200/95 leading-snug">
             {t.topoAiTuiRestartHint}
           </span>
@@ -1135,7 +1146,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
       {/* 2b. Explicit pin notice when Terminal AI is locked to another pane */}
       {drawerMode === "tui" && focusedSwitchTarget && onSwitchToFocusedTarget && (
-        <div className="px-3 py-1.5 border-b border-amber-500/30 bg-amber-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0">
+        <div className="relative z-10 px-3 py-1.5 border-b border-amber-500/30 bg-amber-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0">
           <div className="flex items-center gap-1.5 min-w-0 truncate text-amber-200/95">
             <Lock className="w-3 h-3 text-amber-400 shrink-0" />
             <span className="truncate">
@@ -1163,7 +1174,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
       {/* 3. Staged Command Toast */}
       {stagedToast && (
-        <div className="mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[11px] text-emerald-300 flex items-start gap-2 shrink-0 ai-toast-enter">
+        <div className="relative z-10 mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[11px] text-emerald-300 flex items-start gap-2 shrink-0 ai-toast-enter">
           <CornerDownLeft className="w-3.5 h-3.5 mt-0.5 shrink-0" />
           <div className="min-w-0">
             <div className="font-semibold">{t.aiCommandStagedToast}</div>
@@ -1177,7 +1188,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       {/* 3b. 1-Click Rollback Banner for latest applied file edit */}
       {(recentBackup || rollbackNotice) && (
         <div
-          className={`mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 shrink-0 ai-toast-enter ${
+          className={`relative z-10 mx-2.5 mt-2 px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 shrink-0 ai-toast-enter ${
             rollbackNotice?.isError
               ? "bg-rose-500/15 border-rose-500/35 text-rose-300"
               : "bg-sky-500/12 border-sky-500/35 text-sky-200"
@@ -1227,7 +1238,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
       {/* 3e. Topology Live Discovery Approval Queue */}
       {pendingDiscoveries.length > 0 && (
-        <div className="p-2.5 border-b border-cyan-500/40 bg-cyan-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
+        <div className="relative z-10 p-2.5 border-b border-cyan-500/40 bg-cyan-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
           {pendingDiscoveries.map((req, idx) => {
             const selectedIds =
               discoverySelection[req.requestId] ??
@@ -1239,7 +1250,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
             return (
               <div
                 key={req.requestId}
-                className="rounded-xl border border-border border-l-[3px] border-l-cyan-500 bg-card p-2.5 space-y-2 shadow-sm ai-approval-card"
+                className="surface-card card-accent-top card-accent-cyan rounded-xl p-3 space-y-2 ai-approval-card"
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground min-w-0">
@@ -1346,7 +1357,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
       {/* 3d. Topology AI Proposal Approval Queue */}
       {isTopology && pendingTopologyProposals.length > 0 && (
-        <div className="p-2.5 border-b border-violet-500/40 bg-violet-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
+        <div className="relative z-10 p-2.5 border-b border-violet-500/40 bg-violet-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
           {pendingTopologyProposals.map((prop, idx) => {
             const isStale =
               prop.mode === "update_active" &&
@@ -1367,7 +1378,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
             return (
               <div
                 key={prop.proposalId}
-                className="rounded-xl border border-border border-l-[3px] border-l-violet-500 bg-card p-2.5 space-y-2 shadow-sm ai-approval-card"
+                className="surface-card card-accent-top card-accent-violet rounded-xl p-3 space-y-2 ai-approval-card"
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground min-w-0">
@@ -1480,87 +1491,104 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
       {/* 3c. SFTP File Edit Diff-Preview Approval Queue */}
       {pendingFileEdits.length > 0 && (
-        <div className="p-2.5 border-b border-sky-500/40 bg-sky-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
+        <div className="relative z-10 p-2.5 border-b border-sky-500/40 bg-sky-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
           {pendingFileEdits.map((req) => (
             <div
               key={req.requestId}
-              className="rounded-xl border border-border border-l-[3px] border-l-sky-500 bg-card p-2.5 space-y-2 shadow-sm ai-approval-card"
+              className={`surface-card card-accent-top rounded-xl p-3 space-y-2.5 ai-approval-card ${
+                req.isProd
+                  ? "card-accent-rose border-rose-500/45 bg-rose-500/[0.06]"
+                  : "card-accent-cyan"
+              }`}
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground min-w-0">
-                  <FileCode2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  {req.isProd ? (
+                    <ShieldAlert className="w-3.5 h-3.5 text-danger shrink-0" />
+                  ) : (
+                    <FileCode2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  )}
                   <span>{t.aiFileEditTitle}</span>
                   <span className="font-mono text-primary truncate">
                     {req.hostLabel}
                   </span>
                   {req.isProd && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[9px] font-bold">
+                    <span className="hl-token-danger px-1.5 py-0.5 rounded font-mono text-[9px] font-bold tracking-wide shrink-0">
                       PROD
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-1 text-[10px] font-mono shrink-0">
-                  {req.isNewFile ? (
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 font-semibold">
-                      {t.aiFileEditNew}
-                    </span>
-                  ) : (
-                    <>
-                      <span className="text-emerald-400">+{req.addedLines}</span>
-                      <span className="text-rose-400">-{req.removedLines}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-              <div className="text-[11px] font-mono text-foreground/95 bg-background/80 border border-border/70 rounded-md px-2 py-1 truncate select-text">
-                {req.path}
+                {req.isNewFile && (
+                  <span className="hl-token-success px-1.5 py-0.5 rounded font-mono text-[9.5px] font-semibold shrink-0">
+                    {t.aiFileEditNew}
+                  </span>
+                )}
               </div>
               {req.reason && (
                 <p className="text-[11px] text-muted-foreground leading-snug select-text">
                   {req.reason}
                 </p>
               )}
-              <div className="rounded-lg border border-border bg-background overflow-auto max-h-36 font-mono text-[10px] leading-4 select-text">
-                {req.diffLines.map((line, idx) => {
-                  const rowCls =
-                    line.kind === "add"
-                      ? "bg-emerald-500/12 text-emerald-300"
-                      : line.kind === "remove"
-                        ? "bg-rose-500/12 text-rose-300"
-                        : line.kind === "skip"
-                          ? "text-muted-foreground/70 italic bg-secondary/40"
-                          : "text-muted-foreground";
-                  const prefix =
-                    line.kind === "add"
-                      ? "+"
-                      : line.kind === "remove"
-                        ? "-"
-                        : line.kind === "skip"
-                          ? " "
-                          : " ";
-                  return (
-                    <div
-                      key={idx}
-                      className={`px-2 py-0.5 whitespace-pre ${rowCls}`}
-                    >
-                      <span className="inline-block w-3 select-none opacity-70">
-                        {prefix}
+              <div className="surface-recessed rounded-xl overflow-hidden">
+                <div className="px-2.5 py-1.5 border-b border-border/70 bg-card/75 flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
+                  <span className="text-foreground/90 truncate select-text">
+                    {req.path}
+                  </span>
+                  {!req.isNewFile && (
+                    <span className="inline-flex items-center gap-1.5 shrink-0">
+                      <span className="text-success font-semibold">
+                        +{req.addedLines}
                       </span>
-                      {line.text}
+                      <span className="text-danger font-semibold">
+                        -{req.removedLines}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                <div className="overflow-auto max-h-40 font-mono text-[10px] leading-4 select-text">
+                  {req.diffLines.map((line, idx) => {
+                    const rowCls =
+                      line.kind === "add"
+                        ? "bg-[var(--hl-success-bg)] text-[var(--hl-success-fg)] font-medium"
+                        : line.kind === "remove"
+                          ? "bg-[var(--hl-danger-bg)] text-[var(--hl-danger-fg)] font-medium"
+                          : line.kind === "skip"
+                            ? "text-muted-foreground/70 italic bg-secondary/40"
+                            : "text-muted-foreground";
+                    const prefix =
+                      line.kind === "add"
+                        ? "+"
+                        : line.kind === "remove"
+                          ? "-"
+                          : " ";
+                    return (
+                      <div
+                        key={idx}
+                        className={`px-2.5 py-0.5 whitespace-pre ${rowCls}`}
+                      >
+                        <span className="inline-block w-3 select-none opacity-80">
+                          {prefix}
+                        </span>
+                        {line.text}
+                      </div>
+                    );
+                  })}
+                  {req.truncated && (
+                    <div className="px-2.5 py-1 text-[10px] text-[var(--hl-warning-fg)] bg-[var(--hl-warning-bg)] border-t border-border/60">
+                      {t.aiFileEditTruncated}
                     </div>
-                  );
-                })}
-                {req.truncated && (
-                  <div className="px-2 py-1 text-[10px] text-amber-300 bg-amber-500/10 border-t border-border/60">
-                    {t.aiFileEditTruncated}
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
               <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
                 <button
                   type="button"
                   onClick={() => handleResolveFileEdit(req.requestId, "apply")}
-                  className="h-7 px-2.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 cursor-pointer"
+                  className={`h-7 px-2.5 rounded-lg text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    req.isProd
+                      ? "bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-bold"
+                      : "bg-primary text-primary-foreground font-semibold hover:opacity-90"
+                  }`}
                 >
                   <Check className="w-3 h-3" />
                   {t.aiFileEditApply}
@@ -1581,31 +1609,34 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
       {/* 4. Approval Queue Bar */}
       {approvals.length > 0 && (
-        <div className="p-2.5 border-b border-amber-500/40 bg-amber-500/10 space-y-2 max-h-[48%] overflow-y-auto shrink-0">
+        <div className="relative z-10 p-2.5 border-b border-amber-500/40 bg-amber-500/10 space-y-2 max-h-[48%] overflow-y-auto shrink-0">
           {approvals.map((req, idx) => (
             <div
               key={req.requestId}
-              className={`rounded-xl border border-border bg-card p-2.5 space-y-2 shadow-sm ai-approval-card border-l-[3px] ${
-                req.risk === "highRisk"
-                  ? "border-l-rose-500"
+              className={`surface-card card-accent-top rounded-xl p-3 space-y-2 ai-approval-card ${
+                req.isProd || req.risk === "highRisk"
+                  ? "card-accent-rose border-rose-500/45 bg-rose-500/[0.06]"
                   : req.risk === "safeRead"
-                    ? "border-l-emerald-500"
-                    : "border-l-amber-500"
+                    ? "card-accent-emerald"
+                    : "card-accent-amber"
               }`}
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground min-w-0">
+                  {(req.isProd || req.risk === "highRisk") && (
+                    <ShieldAlert className="w-3.5 h-3.5 text-danger shrink-0" />
+                  )}
                   <span>{t.aiApprovalTitle}</span>
                   <span className="font-mono text-primary truncate">
                     {req.hostLabel}
                   </span>
                   {req.isProd && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[9px] font-bold">
+                    <span className="hl-token-danger px-1.5 py-0.5 rounded font-mono text-[9px] font-bold tracking-wide shrink-0">
                       PROD
                     </span>
                   )}
                   {approvals.length > 1 && (
-                    <span className="px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border font-mono text-[9px] shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border font-mono tabular-nums text-[9px] shrink-0">
                       {idx + 1}/{approvals.length}
                     </span>
                   )}
@@ -1617,7 +1648,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                   {req.reason}
                 </p>
               )}
-              <pre className="text-[11px] font-mono bg-background border border-border rounded-lg px-2 py-1.5 max-h-28 overflow-auto text-foreground select-text whitespace-pre-wrap break-all">
+              <pre className="surface-recessed text-[11px] font-mono rounded-lg px-2.5 py-2 max-h-28 overflow-auto text-foreground select-text whitespace-pre-wrap break-all">
                 {req.command}
               </pre>
               {req.riskReasons.length > 0 && (
@@ -1659,7 +1690,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       )}
 
       {/* 5. Body (Phase 2: Sidebar mode OR Phase 1: Embedded TUI mode) */}
-      <div className="flex-1 min-h-0 flex flex-col bg-background/40">
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col bg-background/40">
         {!appSettings.aiAgentEnabled ? (
           <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center">

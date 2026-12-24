@@ -1218,7 +1218,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                       </button>
                     </>
                   )}
-                  <span className="text-[10px] font-mono text-muted-foreground px-1.5 py-0.5 rounded-md bg-background/60">
+                  <span className="text-[10px] font-mono tabular-nums text-muted-foreground px-1.5 py-0.5 rounded-md bg-background/60">
                     {memberCount}
                   </span>
                 </div>
@@ -1313,6 +1313,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
               edge.direction === "both"
                 ? `url(#${markerIdForColor(edge.color, "topo-start")})`
                 : undefined;
+            const isAnimatedFlow =
+              (edge.isAuto && edge.active) || edge.diffKind === "added";
 
             return (
               <g key={edge.id}>
@@ -1342,6 +1344,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                   d={edge.geom.d}
                   fill="none"
                   stroke={edge.color}
+                  className={isAnimatedFlow ? "topo-edge-flow" : undefined}
                   strokeWidth={
                     isSelected
                       ? 3.2
@@ -1535,7 +1538,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                     ? accent
                     : undefined,
               }}
-              className={`topo-anim absolute rounded-2xl bg-card border-2 px-3 py-2.5 flex flex-col justify-between shadow-sm select-none z-10 ${
+              className={`topo-anim surface-card absolute rounded-2xl border-[1.5px] px-3 py-2.5 flex flex-col justify-between select-none z-10 ${
                 isReadOnlyPreview
                   ? "cursor-default"
                   : "cursor-grab active:cursor-grabbing"
@@ -1548,9 +1551,13 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                       ? "ring-2 ring-amber-400/70"
                       : isSelected
                         ? "ring-2 ring-primary/25 shadow-md z-20"
-                        : "border-border hover:border-primary/45"
+                        : "hover:border-primary/45"
               }`}
             >
+              <div
+                className="pointer-events-none absolute inset-0 rounded-[14.5px]"
+                style={{ boxShadow: `inset 0 3px 0 0 ${accent}` }}
+              />
               {isAdded && (
                 <span className="absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-full bg-emerald-500 text-emerald-950 text-[9px] font-bold shadow-sm">
                   + {t.topoAiNewBadge}
@@ -1583,7 +1590,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1 min-w-0">
                     <span
-                      className={`text-xs font-semibold text-foreground truncate flex-1 ${
+                      className={`text-xs font-mono font-bold text-foreground truncate flex-1 ${
                         isRemoved ? "line-through" : ""
                       }`}
                     >
@@ -1614,7 +1621,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="text-[10px] font-mono text-muted-foreground truncate mt-0.5">
+                  <div className="text-[10px] font-mono tabular-nums text-muted-foreground truncate mt-0.5">
                     {host
                       ? `${host.user}@${host.hostname}:${host.port}`
                       : node.subtitle}
@@ -1729,6 +1736,28 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
           </button>
         </div>
       )}
+
+      {/* Compact Bottom-Left Legend Bar */}
+      <div className="absolute bottom-3 left-3 z-25 pointer-events-none hidden xl:inline-flex items-center gap-3 px-3 py-1.5 rounded-xl surface-elevated backdrop-blur-md text-[10px] font-mono text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-4 h-[2px] rounded-full bg-emerald-400" />
+          <span>Confirmed</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-4 border-t-2 border-dashed border-amber-400" />
+          <span>Inferred</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-4 border-t-2 border-dashed border-cyan-400" />
+          <span>ProxyJump</span>
+        </span>
+        {aiPreview && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-4 border-t-2 border-dashed border-violet-400" />
+            <span>AI Diff</span>
+          </span>
+        )}
+      </div>
 
       {/* Unified Floating Bottom-Center Canvas Dock */}
       <div

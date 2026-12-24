@@ -1199,16 +1199,16 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
     <div
       onMouseDown={onFocus}
       style={{ backgroundColor: resolvedXtermTheme.background }}
-      className={`relative flex flex-col h-full w-full overflow-hidden transition-all duration-200 ${
+      className={`relative flex flex-col h-full w-full rounded-xl overflow-hidden border transition-all duration-200 ${
         showFocusBorder
           ? isActive
-            ? "ring-1 ring-inset ring-primary/65"
-            : "ring-1 ring-inset ring-border/80 opacity-92"
-          : ""
+            ? "border-primary/80 shadow-[0_0_0_1px_color-mix(in_srgb,var(--primary)_40%,transparent),0_8px_24px_-12px_rgba(0,0,0,0.45)]"
+            : "border-border/80 opacity-90"
+          : "border-border/90 shadow-xs"
       }`}
     >
       {/* Pane Micro-Header */}
-      <div className="flex items-center justify-between h-7 px-2.5 bg-card/90 backdrop-blur-xs border-b border-border text-[11px] text-muted-foreground shrink-0 transition-colors">
+      <div className="flex items-center justify-between h-8 px-3 bg-card/95 backdrop-blur-xs border-b border-border/80 text-[11px] text-muted-foreground shrink-0 transition-colors">
         <div className="flex items-center gap-2 min-w-0">
           <span className="relative flex h-2 w-2 shrink-0">
             {leaf.status === "connecting" && (
@@ -1227,7 +1227,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
           <TerminalIcon className="w-3 h-3 text-muted-foreground shrink-0" />
           {paneNumber !== undefined && (
             <span
-              className={`px-1.5 py-0.2 rounded font-mono text-[10px] font-semibold shrink-0 border ${
+              className={`px-1.5 py-0.2 rounded font-mono tabular-nums text-[10px] font-semibold shrink-0 border ${
                 isActive
                   ? "bg-primary/15 text-primary border-primary/35"
                   : "bg-secondary text-muted-foreground border-border"
@@ -1236,7 +1236,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
               #{paneNumber}
             </span>
           )}
-          <span className="font-medium text-foreground truncate">
+          <span className="font-mono text-[11px] font-semibold text-foreground truncate">
             {leaf.title}
           </span>
           {isAiTarget && (
@@ -1246,7 +1246,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = ({
                   ? "AI đang kết nối với pane này"
                   : "AI is currently bound to this pane"
               }
-              className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-primary/15 text-primary border border-primary/35 font-semibold text-[10px] shrink-0"
+              className="hl-token-purple inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md font-mono font-bold text-[9.5px] shrink-0"
             >
               <Sparkles className="w-2.5 h-2.5 shrink-0" />
               AI

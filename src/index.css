@@ -783,9 +783,152 @@ input[type="checkbox"][switch]:focus-visible {
   .ai-shimmer,
   .ai-cursor-blink,
   .ai-dot-wave span,
-  .ai-approval-card {
+  .ai-approval-card,
+  .topo-edge-flow {
     animation: none !important;
   }
+}
+
+/* ============================================================================
+   6. DESIGN SYSTEM UTILITIES (Obsidian Dark / Zinc Light)
+   ============================================================================ */
+
+.surface-card {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.03) inset,
+    0 4px 16px -8px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-app-theme="zinc-light"] .surface-card {
+  border-color: color-mix(in srgb, var(--border) 80%, #94a3b8);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 6px 18px -12px rgba(15, 23, 42, 0.12);
+}
+
+.surface-elevated {
+  background-color: var(--popover);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.04) inset,
+    0 10px 28px -12px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-app-theme="zinc-light"] .surface-elevated {
+  box-shadow:
+    0 4px 16px -4px rgba(15, 23, 42, 0.1),
+    0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.surface-recessed {
+  background-color: color-mix(in srgb, var(--header) 80%, var(--background));
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+}
+
+:root[data-app-theme="zinc-light"] .surface-recessed {
+  background-color: var(--secondary);
+}
+
+.card-accent-top {
+  position: relative;
+  overflow: hidden;
+}
+
+.card-accent-top::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--card-accent, var(--primary));
+  pointer-events: none;
+  z-index: 2;
+}
+
+.card-accent-primary {
+  --card-accent: var(--primary);
+}
+.card-accent-cyan {
+  --card-accent: #22d3ee;
+}
+:root[data-app-theme="zinc-light"] .card-accent-cyan {
+  --card-accent: #0891b2;
+}
+.card-accent-emerald {
+  --card-accent: #34d399;
+}
+:root[data-app-theme="zinc-light"] .card-accent-emerald {
+  --card-accent: #059669;
+}
+.card-accent-indigo {
+  --card-accent: #6366f1;
+}
+:root[data-app-theme="zinc-light"] .card-accent-indigo {
+  --card-accent: #4f46e5;
+}
+.card-accent-violet {
+  --card-accent: #a78bfa;
+}
+:root[data-app-theme="zinc-light"] .card-accent-violet {
+  --card-accent: #7c3aed;
+}
+.card-accent-amber {
+  --card-accent: #fbbf24;
+}
+:root[data-app-theme="zinc-light"] .card-accent-amber {
+  --card-accent: #d97706;
+}
+.card-accent-rose {
+  --card-accent: #fb7185;
+}
+:root[data-app-theme="zinc-light"] .card-accent-rose {
+  --card-accent: #e11d48;
+}
+
+.ambient-glow-top {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--glow-color, #6366f1) 14%, transparent) 0%,
+    transparent 100%
+  );
+}
+
+:root[data-app-theme="zinc-light"] .ambient-glow-top {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--glow-color, #4f46e5) 7%, transparent) 0%,
+    transparent 100%
+  );
+}
+
+.ambient-glow-violet {
+  --glow-color: #6366f1;
+}
+
+:root[data-app-theme="zinc-light"] .ambient-glow-violet {
+  --glow-color: #4f46e5;
+}
+
+.dot-grid-bg {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--muted-foreground) 24%, transparent) 1.15px,
+    transparent 1.15px
+  );
+  background-size: 24px 24px;
+}
+
+@keyframes topo-dash-flow {
+  from {
+    stroke-dashoffset: 22;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.topo-edge-flow {
+  animation: topo-dash-flow 1.1s linear infinite;
 }
 
 .topo-anim {

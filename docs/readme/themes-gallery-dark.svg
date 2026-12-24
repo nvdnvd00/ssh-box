@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 370" width="1200" height="370" role="img" aria-label="Gallery of 5 SSH Box app themes, 6 accent colors, and 8 terminal color presets">
+  <defs>
+    <clipPath id="tg_dark_clip">
+      <rect x="1" y="1" width="1198" height="368" rx="16"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tg_dark_clip)">
+    <rect width="1200" height="370" fill="#0b0e14"/>
+
+    <!-- Top Strip: 5 App Themes -->
+    <text x="28" y="34" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700" letter-spacing="1">5 APP THEMES</text>
+    
+        <g transform="translate(28 46)">
+          <rect width="106" height="44" rx="9" fill="#0b0e14" stroke="#334155" stroke-width="1.2"/>
+          <circle cx="18" cy="22" r="5" fill="#38bdf8"/>
+          <text x="31" y="26" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">Obsidian</text>
+        </g>
+        <g transform="translate(144 46)">
+          <rect width="106" height="44" rx="9" fill="#09090b" stroke="#3f3f46" stroke-width="1.2"/>
+          <circle cx="18" cy="22" r="5" fill="#a1a1aa"/>
+          <text x="31" y="26" fill="#fafafa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">Zinc</text>
+        </g>
+        <g transform="translate(260 46)">
+          <rect width="106" height="44" rx="9" fill="#111010" stroke="#44403c" stroke-width="1.2"/>
+          <circle cx="18" cy="22" r="5" fill="#f59e0b"/>
+          <text x="31" y="26" fill="#fafaf9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">Carbon</text>
+        </g>
+        <g transform="translate(376 46)">
+          <rect width="106" height="44" rx="9" fill="#0b0a12" stroke="#3b3260" stroke-width="1.2"/>
+          <circle cx="18" cy="22" r="5" fill="#a78bfa"/>
+          <text x="31" y="26" fill="#f5f3ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">Midnight</text>
+        </g>
+        <g transform="translate(492 46)">
+          <rect width="106" height="44" rx="9" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+          <circle cx="18" cy="22" r="5" fill="#0284c7"/>
+          <text x="31" y="26" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">Daylight</text>
+        </g>
+
+    <!-- Top Strip Right: 6 Accent Colors -->
+    <text x="636" y="34" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700" letter-spacing="1">6 ACCENT COLORS</text>
+    <g transform="translate(636 46)">
+      <rect width="536" height="44" rx="9" fill="#101520" stroke="#232f46" stroke-width="1"/>
+      
+          <rect x="14" y="11" width="78" height="22" rx="11" fill="#10b981" fill-opacity="0.18" stroke="#10b981" stroke-opacity="0.55" stroke-width="0.9"/>
+          <circle cx="26" cy="22" r="4.2" fill="#10b981"/>
+          <text x="36" y="25.5" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">Emerald</text>
+          <rect x="100" y="11" width="78" height="22" rx="11" fill="#06b6d4" fill-opacity="0.18" stroke="#06b6d4" stroke-opacity="0.55" stroke-width="0.9"/>
+          <circle cx="112" cy="22" r="4.2" fill="#06b6d4"/>
+          <text x="122" y="25.5" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">Cyan</text>
+          <rect x="186" y="11" width="78" height="22" rx="11" fill="#8b5cf6" fill-opacity="0.18" stroke="#8b5cf6" stroke-opacity="0.55" stroke-width="0.9"/>
+          <circle cx="198" cy="22" r="4.2" fill="#8b5cf6"/>
+          <text x="208" y="25.5" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">Violet</text>
+          <rect x="272" y="11" width="78" height="22" rx="11" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="0.9"/>
+          <circle cx="284" cy="22" r="4.2" fill="#f59e0b"/>
+          <text x="294" y="25.5" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">Amber</text>
+          <rect x="358" y="11" width="78" height="22" rx="11" fill="#f43f5e" fill-opacity="0.18" stroke="#f43f5e" stroke-opacity="0.55" stroke-width="0.9"/>
+          <circle cx="370" cy="22" r="4.2" fill="#f43f5e"/>
+          <text x="380" y="25.5" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">Rose</text>
+          <rect x="444" y="11" width="78" height="22" rx="11" fill="#a9dc76" fill-opacity="0.18" stroke="#a9dc76" stroke-opacity="0.55" stroke-width="0.9"/>
+          <circle cx="456" cy="22" r="4.2" fill="#a9dc76"/>
+          <text x="466" y="25.5" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">Lime</text>
+    </g>
+
+    <!-- Bottom 4x2 Grid: 8 Terminal Presets -->
+    <text x="28" y="122" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700" letter-spacing="1">8 TERMINAL COLOR PRESETS  &#x00B7;  NERD FONT READY</text>
+    
+        <g transform="translate(28 136)">
+          <rect width="274" height="94" rx="11" fill="#16161e" stroke="#2c3448" stroke-width="1.2"/>
+          <!-- tiny window dots -->
+          <circle cx="14" cy="15" r="3" fill="#f7768e"/>
+          <circle cx="25" cy="15" r="3" fill="#e0af68"/>
+          <circle cx="36" cy="15" r="3" fill="#9ece6a"/>
+          <text x="48" y="19" fill="#c0caf5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700">Tokyo Night</text>
+          <!-- color swatch dots -->
+          <circle cx="210" cy="15" r="3.4" fill="#f7768e"/><circle cx="222" cy="15" r="3.4" fill="#9ece6a"/><circle cx="234" cy="15" r="3.4" fill="#e0af68"/><circle cx="246" cy="15" r="3.4" fill="#bb9af7"/><circle cx="258" cy="15" r="3.4" fill="#7aa2f7"/>
+          <line x1="0" y1="29" x2="274" y2="29" stroke="#2c3448" stroke-width="0.9"/>
+          <text x="14" y="51" fill="#9ece6a" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">&#x276F;</text>
+          <text x="27" y="51" fill="#7aa2f7" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">ssh</text>
+          <text x="53" y="51" fill="#c0caf5" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">deploy@edge-01</text>
+          <text x="14" y="72" fill="#bb9af7" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">status:</text>
+          <text x="64" y="72" fill="#9ece6a" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">connected</text>
+          <text x="132" y="72" fill="#e0af68" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">11ms</text>
+          <rect x="168" y="61" width="6" height="13" rx="1" fill="#7aa2f7"/>
+        </g>
+        <g transform="translate(318 136)">
+          <rect width="274" height="94" rx="11" fill="#19181a" stroke="#2c3448" stroke-width="1.2"/>
+          <!-- tiny window dots -->
+          <circle cx="14" cy="15" r="3" fill="#ff6188"/>
+          <circle cx="25" cy="15" r="3" fill="#ffd866"/>
+          <circle cx="36" cy="15" r="3" fill="#a9dc76"/>
+          <text x="48" y="19" fill="#fcfcfa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700">Monokai Pro</text>
+          <!-- color swatch dots -->
+          <circle cx="210" cy="15" r="3.4" fill="#ff6188"/><circle cx="222" cy="15" r="3.4" fill="#a9dc76"/><circle cx="234" cy="15" r="3.4" fill="#ffd866"/><circle cx="246" cy="15" r="3.4" fill="#ab9df2"/><circle cx="258" cy="15" r="3.4" fill="#78dce8"/>
+          <line x1="0" y1="29" x2="274" y2="29" stroke="#2c3448" stroke-width="0.9"/>
+          <text x="14" y="51" fill="#a9dc76" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">&#x276F;</text>
+          <text x="27" y="51" fill="#78dce8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">ssh</text>
+          <text x="53" y="51" fill="#fcfcfa" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">deploy@edge-01</text>
+          <text x="14" y="72" fill="#ab9df2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">status:</text>
+          <text x="64" y="72" fill="#a9dc76" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">connected</text>
+          <text x="132" y="72" fill="#ffd866" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">11ms</text>
+          <rect x="168" y="61" width="6" height="13" rx="1" fill="#78dce8"/>
+        </g>
+        <g transform="translate(608 136)">
+          <rect width="274" height="94" rx="11" fill="#1e1e2e" stroke="#2c3448" stroke-width="1.2"/>
+          <!-- tiny window dots -->
+          <circle cx="14" cy="15" r="3" fill="#f38ba8"/>
+          <circle cx="25" cy="15" r="3" fill="#f9e2af"/>
+          <circle cx="36" cy="15" r="3" fill="#a6e3a1"/>
+          <text x="48" y="19" fill="#cdd6f4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700">Catppuccin</text>
+          <!-- color swatch dots -->
+          <circle cx="210" cy="15" r="3.4" fill="#f38ba8"/><circle cx="222" cy="15" r="3.4" fill="#a6e3a1"/><circle cx="234" cy="15" r="3.4" fill="#f9e2af"/><circle cx="246" cy="15" r="3.4" fill="#cba6f7"/><circle cx="258" cy="15" r="3.4" fill="#89b4fa"/>
+          <line x1="0" y1="29" x2="274" y2="29" stroke="#2c3448" stroke-width="0.9"/>
+          <text x="14" y="51" fill="#a6e3a1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">&#x276F;</text>
+          <text x="27" y="51" fill="#89b4fa" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">ssh</text>
+          <text x="53" y="51" fill="#cdd6f4" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">deploy@edge-01</text>
+          <text x="14" y="72" fill="#cba6f7" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">status:</text>
+          <text x="64" y="72" fill="#a6e3a1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">connected</text>
+          <text x="132" y="72" fill="#f9e2af" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">11ms</text>
+          <rect x="168" y="61" width="6" height="13" rx="1" fill="#89b4fa"/>
+        </g>
+        <g transform="translate(898 136)">
+          <rect width="274" height="94" rx="11" fill="#1e1f29" stroke="#2c3448" stroke-width="1.2"/>
+          <!-- tiny window dots -->
+          <circle cx="14" cy="15" r="3" fill="#ff5555"/>
+          <circle cx="25" cy="15" r="3" fill="#f1fa8c"/>
+          <circle cx="36" cy="15" r="3" fill="#50fa7b"/>
+          <text x="48" y="19" fill="#f8f8f2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700">Dracula</text>
+          <!-- color swatch dots -->
+          <circle cx="210" cy="15" r="3.4" fill="#ff5555"/><circle cx="222" cy="15" r="3.4" fill="#50fa7b"/><circle cx="234" cy="15" r="3.4" fill="#f1fa8c"/><circle cx="246" cy="15" r="3.4" fill="#ff79c6"/><circle cx="258" cy="15" r="3.4" fill="#8be9fd"/>
+          <line x1="0" y1="29" x2="274" y2="29" stroke="#2c3448" stroke-width="0.9"/>
+          <text x="14" y="51" fill="#50fa7b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">&#x276F;</text>
+          <text x="27" y="51" fill="#8be9fd" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">ssh</text>
+          <text x="53" y="51" fill="#f8f8f2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">deploy@edge-01</text>
+          <text x="14" y="72" fill="#ff79c6" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">status:</text>
+          <text x="64" y="72" fill="#50fa7b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">connected</text>
+          <text x="132" y="72" fill="#f1fa8c" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">11ms</text>
+          <rect x="168" y="61" width="6" height="13" rx="1" fill="#8be9fd"/>
+        </g>
+        <g transform="translate(28 244)">
+          <rect width="274" height="94" rx="11" fill="#1e222a" stroke="#2c3448" stroke-width="1.2"/>
+          <!-- tiny window dots -->
+          <circle cx="14" cy="15" r="3" fill="#e06c75"/>
+          <circle cx="25" cy="15" r="3" fill="#e5c07b"/>
+          <circle cx="36" cy="15" r="3" fill="#98c379"/>
+          <text x="48" y="19" fill="#abb2bf" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700">One Dark Pro</text>
+          <!-- color swatch dots -->
+          <circle cx="210" cy="15" r="3.4" fill="#e06c75"/><circle cx="222" cy="15" r="3.4" fill="#98c379"/><circle cx="234" cy="15" r="3.4" fill="#e5c07b"/><circle cx="246" cy="15" r="3.4" fill="#c678dd"/><circle cx="258" cy="15" r="3.4" fill="#61afef"/>
+          <line x1="0" y1="29" x2="274" y2="29" stroke="#2c3448" stroke-width="0.9"/>
+          <text x="14" y="51" fill="#98c379" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">&#x276F;</text>
+          <text x="27" y="51" fill="#61afef" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">ssh</text>
+          <text x="53" y="51" fill="#abb2bf" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">deploy@edge-01</text>
+          <text x="14" y="72" fill="#c678dd" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">status:</text>
+          <text x="64" y="72" fill="#98c379" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">connected</text>
+          <text x="132" y="72" fill="#e5c07b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">11ms</text>
+          <rect x="168" y="61" width="6" height="13" rx="1" fill="#61afef"/>
+        </g>
+        <g transform="translate(318 244)">
+          <rect width="274" height="94" rx="11" fill="#2e3440" stroke="#2c3448" stroke-width="1.2"/>
+          <!-- tiny window dots -->
+          <circle cx="14" cy="15" r="3" fill="#bf616a"/>
+          <circle cx="25" cy="15" r="3" fill="#ebcb8b"/>
+          <circle cx="36" cy="15" r="3" fill="#a3be8c"/>
+          <text x="48" y="19" fill="#d8dee9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700">Nord Frost</text>
+          <!-- color swatch dots -->
+          <circle cx="210" cy="15" r="3.4" fill="#bf616a"/><circle cx="222" cy="15" r="3.4" fill="#a3be8c"/><circle cx="234" cy="15" r="3.4" fill="#ebcb8b"/><circle cx="246" cy="15" r="3.4" fill="#b48ead"/><circle cx="258" cy="15" r="3.4" fill="#88c0d0"/>
+          <line x1="0" y1="29" x2="274" y2="29" stroke="#2c3448" stroke-width="0.9"/>
+          <text x="14" y="51" fill="#a3be8c" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">&#x276F;</text>
+          <text x="27" y="51" fill="#88c0d0" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">ssh</text>
+          <text x="53" y="51" fill="#d8dee9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">deploy@edge-01</text>
+          <text x="14" y="72" fill="#b48ead" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">status:</text>
+          <text x="64" y="72" fill="#a3be8c" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">connected</text>
+          <text x="132" y="72" fill="#ebcb8b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">11ms</text>
+          <rect x="168" y="61" width="6" height="13" rx="1" fill="#88c0d0"/>
+        </g>
+        <g transform="translate(608 244)">
+          <rect width="274" height="94" rx="11" fill="#0b0e14" stroke="#2c3448" stroke-width="1.2"/>
+          <!-- tiny window dots -->
+          <circle cx="14" cy="15" r="3" fill="#f87171"/>
+          <circle cx="25" cy="15" r="3" fill="#facc15"/>
+          <circle cx="36" cy="15" r="3" fill="#4ade80"/>
+          <text x="48" y="19" fill="#e2e8f0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700">Obsidian Cyber</text>
+          <!-- color swatch dots -->
+          <circle cx="210" cy="15" r="3.4" fill="#f87171"/><circle cx="222" cy="15" r="3.4" fill="#4ade80"/><circle cx="234" cy="15" r="3.4" fill="#facc15"/><circle cx="246" cy="15" r="3.4" fill="#c084fc"/><circle cx="258" cy="15" r="3.4" fill="#38bdf8"/>
+          <line x1="0" y1="29" x2="274" y2="29" stroke="#2c3448" stroke-width="0.9"/>
+          <text x="14" y="51" fill="#4ade80" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">&#x276F;</text>
+          <text x="27" y="51" fill="#38bdf8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">ssh</text>
+          <text x="53" y="51" fill="#e2e8f0" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">deploy@edge-01</text>
+          <text x="14" y="72" fill="#c084fc" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">status:</text>
+          <text x="64" y="72" fill="#4ade80" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">connected</text>
+          <text x="132" y="72" fill="#facc15" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">11ms</text>
+          <rect x="168" y="61" width="6" height="13" rx="1" fill="#38bdf8"/>
+        </g>
+        <g transform="translate(898 244)">
+          <rect width="274" height="94" rx="11" fill="#fdf6e3" stroke="#d6ceb5" stroke-width="1.2"/>
+          <!-- tiny window dots -->
+          <circle cx="14" cy="15" r="3" fill="#dc322f"/>
+          <circle cx="25" cy="15" r="3" fill="#b58900"/>
+          <circle cx="36" cy="15" r="3" fill="#859900"/>
+          <text x="48" y="19" fill="#586e75" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.2" font-weight="700">Solarized Light</text>
+          <!-- color swatch dots -->
+          <circle cx="210" cy="15" r="3.4" fill="#dc322f"/><circle cx="222" cy="15" r="3.4" fill="#859900"/><circle cx="234" cy="15" r="3.4" fill="#b58900"/><circle cx="246" cy="15" r="3.4" fill="#d33682"/><circle cx="258" cy="15" r="3.4" fill="#268bd2"/>
+          <line x1="0" y1="29" x2="274" y2="29" stroke="#d6ceb5" stroke-width="0.9"/>
+          <text x="14" y="51" fill="#859900" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">&#x276F;</text>
+          <text x="27" y="51" fill="#268bd2" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">ssh</text>
+          <text x="53" y="51" fill="#586e75" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">deploy@edge-01</text>
+          <text x="14" y="72" fill="#d33682" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">status:</text>
+          <text x="64" y="72" fill="#859900" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="700">connected</text>
+          <text x="132" y="72" fill="#b58900" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">11ms</text>
+          <rect x="168" y="61" width="6" height="13" rx="1" fill="#268bd2"/>
+        </g>
+  </g>
+  <rect x="0.75" y="0.75" width="1198.5" height="368.5" rx="16" fill="none" stroke="#232f46" stroke-width="1.3"/>
+</svg>

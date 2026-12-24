@@ -80,7 +80,8 @@ Get the latest version from [**GitHub Releases**](https://github.com/nvdnvd00/ss
 ### 📊 Live Server Dashboard & Docker Control
 - **Real-Time Health Monitoring:** Track CPU load per core, RAM & Swap, Disk usage, live Network RX/TX speeds, CPU temperature, and top processes at a glance.
 - **Docker Manager & Live Logs:** Inspect running and stopped containers or images, perform start/stop/restart/remove actions, and stream live container logs (`-f`, timestamps, search, filter, download `.log`).
-- **Organized Host Management:** Group servers into **Nested Folders** and update multiple hosts at once with **Bulk Edit**.
+- **Organized Host Management & Notes:** Group servers into **Nested Folders**, update multiple hosts at once with **Bulk Edit**, and keep **Per-Machine Markdown Notes** (interactive checklists, code copy/paste-to-terminal, and bundle export/import).
+- **Cluster Topology Map:** Visual network & cluster map under **Resources** with sticky clusters, virtual service presets, automatic SSH Jump & Port Forwarding overlays, draggable curved/straight/orthogonal edges, 40-step Undo/Redo, and JSON export/import.
 
 ### 🛡️ Visual Server Config & One-Click Tool Installer
 - **Safe Server Hardening:** Visually configure **SSH settings**, **Firewall rules**, and **Users & SSH Access Keys** across Linux, macOS, and Windows servers.
@@ -94,7 +95,7 @@ Get the latest version from [**GitHub Releases**](https://github.com/nvdnvd00/ss
 
 ### ✨ Built-in AI Assistant & Local MCP Bridge
 - **Two Flexible Modes (Opt-In):** Use the native **AI Sidebar** (Ollama, OpenAI-compatible, Anthropic, MiniMax, or ACP tools like OpenCode / Gemini CLI / Claude Agent / Codex) or the embedded **AI Terminal** (Claude Code, Codex, OpenCode) with full Vietnamese IME support on macOS.
-- **19 Structured MCP Tools:** Session-scoped loopback bridge (`127.0.0.1` + ephemeral Bearer token) covering terminal tail, host diagnostics, Docker & systemd inspection/lifecycle, listening ports, SFTP browse/search/read, **Diff-Preview file edits with auto-backup & 1-click Rollback**, read-only **VPS Security Audit** & **`vps_guard` dry-run**, Snippets, Port Forwarding, and Session Logs.
+- **19 Host + 8 Topology Scoped MCP Tools:** Session-scoped loopback bridge (`127.0.0.1` + ephemeral Bearer token) covering terminal tail, host diagnostics, Docker & systemd inspection/lifecycle, listening ports, SFTP browse/search/read, **Diff-Preview file edits with auto-backup & 1-click Rollback**, read-only **VPS Security Audit** & **`vps_guard` dry-run**, Snippets, Port Forwarding, Session Logs, and **Cluster Topology Map AI** (live ghost/diff preview + gated multi-host `discover_live_topology` with per-host **Discovery Approval Card**).
 - **Safety First:** Strict 1-to-1 split-pane isolation (`#1`/`#2` & `✦ AI` badges), Approval Gate with `PROD` protection, pure-Rust secret redaction, and persistent redacted Audit Logs stored alongside Session Logs.
 
 ### 🔐 Keychain Security & Network Toolbox

@@ -801,6 +801,151 @@ export interface AgentOpenPaneSummary {
   status: string;
 }
 
+export type AgentWorkspaceScope = "host" | "topology";
+
+export interface AgentTopologyDiagramSummary {
+  id: string;
+  name: string;
+  nodeCount: number;
+  groupCount: number;
+  edgeCount: number;
+}
+
+export interface AgentTopologyContext {
+  activeDiagram?: TopologyDiagram | null;
+  existingDiagrams: AgentTopologyDiagramSummary[];
+  selectedNodeIds: string[];
+  selectedGroupId?: string | null;
+  selectedEdgeId?: string | null;
+}
+
+export type TopologyAiLayoutMode = "layered" | "grid";
+
+export type TopologyAiOp =
+  | {
+      op: "update_diagram_meta";
+      name?: string;
+      description?: string;
+      showAutoRoutes?: boolean;
+    }
+  | {
+      op: "add_group";
+      tempId?: string;
+      title: string;
+      color?: string;
+      tier?: number;
+    }
+  | {
+      op: "update_group";
+      groupId: string;
+      title?: string;
+      color?: string;
+    }
+  | {
+      op: "delete_group";
+      groupId: string;
+    }
+  | {
+      op: "add_machine_node";
+      tempId?: string;
+      hostId: string;
+      groupId?: string | null;
+      color?: string;
+      tier?: number;
+    }
+  | {
+      op: "add_service_node";
+      tempId?: string;
+      serviceIcon: TopologyServiceIcon;
+      label: string;
+      subtitle?: string;
+      groupId?: string | null;
+      color?: string;
+      tier?: number;
+    }
+  | {
+      op: "update_node";
+      nodeId: string;
+      label?: string;
+      subtitle?: string;
+      serviceIcon?: TopologyServiceIcon;
+      color?: string | null;
+      groupId?: string | null;
+    }
+  | {
+      op: "delete_node";
+      nodeId: string;
+    }
+  | {
+      op: "add_edge";
+      sourceNodeId: string;
+      targetNodeId: string;
+      label?: string;
+      direction?: TopologyEdgeDirection;
+      style?: TopologyEdgeStyle;
+      color?: string;
+      routing?: TopologyEdgeRouting;
+    }
+  | {
+      op: "update_edge";
+      edgeId: string;
+      label?: string;
+      direction?: TopologyEdgeDirection;
+      style?: TopologyEdgeStyle;
+      color?: string;
+      routing?: TopologyEdgeRouting;
+      swap?: boolean;
+    }
+  | {
+      op: "delete_edge";
+      edgeId: string;
+    }
+  | {
+      op: "auto_arrange";
+      layout?: TopologyAiLayoutMode;
+    };
+
+export interface TopologyAiProposal {
+  proposalId: string;
+  summary: string;
+  mode: "update_active" | "create_diagram";
+  diagramName?: string | null;
+  baseDiagramId?: string | null;
+  operations: TopologyAiOp[];
+  createdAt: number;
+}
+
+export interface TopologyAiDiffStats {
+  groupsAdded: number;
+  groupsUpdated: number;
+  groupsRemoved: number;
+  nodesAdded: number;
+  nodesUpdated: number;
+  nodesRemoved: number;
+  edgesAdded: number;
+  edgesUpdated: number;
+  edgesRemoved: number;
+}
+
+export interface TopologyAiPreview {
+  proposalId: string;
+  mode: "update_active" | "create_diagram";
+  summary: string;
+  baseDiagramId?: string | null;
+  previewDiagram: TopologyDiagram;
+  addedGroupIds: Set<string>;
+  updatedGroupIds: Set<string>;
+  removedGroups: TopologyGroup[];
+  addedNodeIds: Set<string>;
+  updatedNodeIds: Set<string>;
+  removedNodes: TopologyNode[];
+  addedEdgeIds: Set<string>;
+  updatedEdgeIds: Set<string>;
+  removedEdges: TopologyEdge[];
+  warnings: string[];
+  stats: TopologyAiDiffStats;
+}
+
 export interface AgentActiveContext {
   activePaneId?: string | null;
   paneKind?: "ssh" | "local" | null;
@@ -811,6 +956,9 @@ export interface AgentActiveContext {
   activeContainerId?: string | null;
   activeContainerName?: string | null;
   contextSharingEnabled: boolean;
+  workspaceScope?: AgentWorkspaceScope;
+  topologyShareNotes?: boolean;
+  topologyContext?: AgentTopologyContext | null;
   openPanes: AgentOpenPaneSummary[];
   latestMetrics?: ServerMetrics | null;
 }

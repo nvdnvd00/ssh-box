@@ -8,8 +8,10 @@ import {
   HardDrive,
   Layers,
   Maximize2,
+  Minus,
   MousePointer2,
   Network,
+  Plus,
   Router,
   Server,
   Shield,
@@ -23,6 +25,7 @@ import {
 import type {
   ConnectionProxyProfile,
   HostEntry,
+  TopologyAiPreview,
   TopologyDiagram,
   TopologyEdge,
   TopologyServiceIcon,
@@ -99,6 +102,13 @@ interface TopologyCanvasProps {
   onGroupSelection: () => void;
   onDetachNodesFromGroup: (nodeIds: string[]) => void;
   onDeleteSelection: () => void;
+  onAddGroup: () => void;
+  onAddService: () => void;
+  onFitView: () => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onResetZoom: () => void;
+  aiPreview?: TopologyAiPreview | null;
 }
 
 interface HoverConnectAnchor {
@@ -234,7 +244,15 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   onGroupSelection,
   onDetachNodesFromGroup,
   onDeleteSelection,
+  onAddGroup,
+  onAddService,
+  onFitView,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
+  aiPreview = null,
 }) => {
+  const isReadOnlyPreview = Boolean(aiPreview);
   const t = getI18n(language);
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -300,8 +318,9 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     return map;
   }, [hosts, proxyProfiles, language]);
 
-  // Unified list of custom + auto-route edges routed together by Smart Auto-Routing Engine
+  // Unified list of custom + auto-route (+ removed preview) edges routed together by Smart Auto-Routing Engine
   const renderedEdges = useMemo(() => {
+    type DiffKind = "normal" | "added" | "updated" | "removed";
     type MetaEdge =
       | {
           isAuto: false;
@@ -315,6 +334,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
           style: "solid" | "dashed";
           color: string;
           active: boolean;
+          diffKind: DiffKind;
         }
       | {
           isAuto: true;
@@ -327,10 +347,22 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
           style: "dashed";
           color: string;
           active: boolean;
+          diffKind: DiffKind;
         };
 
     const metaList: MetaEdge[] = [];
     for (const e of diagram.edges) {
+      let diffKind: DiffKind = "normal";
+      let color = e.color || TOPOLOGY_COLORS[0];
+      let style = e.style;
+      if (aiPreview?.addedEdgeIds.has(e.id)) {
+        diffKind = "added";
+        color = "#34d399";
+        style = "dashed";
+      } else if (aiPreview?.updatedEdgeIds.has(e.id)) {
+        diffKind = "updated";
+        color = "#fbbf24";
+      }
       metaList.push({
         isAuto: false,
         id: e.id,
@@ -340,10 +372,30 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         routing: e.routing ?? "curved",
         label: e.label,
         direction: e.direction,
-        style: e.style,
-        color: e.color || TOPOLOGY_COLORS[0],
+        style,
+        color,
         active: true,
+        diffKind,
       });
+    }
+
+    if (aiPreview) {
+      for (const e of aiPreview.removedEdges) {
+        metaList.push({
+          isAuto: false,
+          id: `removed:${e.id}`,
+          raw: e,
+          sourceNodeId: e.sourceNodeId,
+          targetNodeId: e.targetNodeId,
+          routing: e.routing ?? "curved",
+          label: e.label,
+          direction: e.direction,
+          style: "dashed",
+          color: "#f87171",
+          active: false,
+          diffKind: "removed",
+        });
+      }
     }
 
     if (diagram.showAutoRoutes) {
@@ -364,6 +416,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 ? "#34d399"
                 : "#94a3b8",
           active: r.active,
+          diffKind: "normal",
         });
       }
     }
@@ -374,7 +427,10 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       targetNodeId: m.targetNodeId,
       routing: m.routing,
     }));
-    const geomMap = computeAllEdgeGeometries(inputs, diagram.nodes);
+    const routingNodes = aiPreview
+      ? [...diagram.nodes, ...aiPreview.removedNodes]
+      : diagram.nodes;
+    const geomMap = computeAllEdgeGeometries(inputs, routingNodes);
 
     return metaList
       .map((m) => {
@@ -382,7 +438,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         return geom ? { ...m, geom } : null;
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [diagram.nodes, diagram.edges, diagram.showAutoRoutes, autoRoutes]);
+  }, [diagram.nodes, diagram.edges, diagram.showAutoRoutes, autoRoutes, aiPreview]);
 
   const edgeInputsRef = useRef<AutoRoutableEdgeInput[]>([]);
   edgeInputsRef.current = renderedEdges.map((e) => ({
@@ -401,7 +457,14 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   }, [renderedEdges]);
 
   const markerColors = useMemo(() => {
-    const set = new Set<string>(["#2dd4bf", "#34d399", "#94a3b8", ...TOPOLOGY_COLORS]);
+    const set = new Set<string>([
+      "#2dd4bf",
+      "#34d399",
+      "#94a3b8",
+      "#fbbf24",
+      "#f87171",
+      ...TOPOLOGY_COLORS,
+    ]);
     for (const e of diagram.edges) {
       if (e.color) set.add(e.color);
     }
@@ -837,7 +900,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   // Imperative border hover dot to quickly drag out a new auto-routed connection (0 React re-renders!)
   const handleCanvasPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (dragRef.current || effectivePanModeRef.current) {
+      if (isReadOnlyPreview || dragRef.current || effectivePanModeRef.current) {
         if (hoverAnchorRef.current) hideHoverDot();
         return;
       }
@@ -874,7 +937,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         dot.style.pointerEvents = "none";
       }
     },
-    [clientToWorld, hideHoverDot],
+    [clientToWorld, hideHoverDot, isReadOnlyPreview],
   );
 
   // Smooth imperative wheel zoom (debounced React sync after scrolling stops)
@@ -907,6 +970,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   );
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (isReadOnlyPreview) return;
     if (
       e.dataTransfer.types.includes("application/x-sshbox-machine") ||
       e.dataTransfer.types.includes("application/x-sshbox-service")
@@ -917,6 +981,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    if (isReadOnlyPreview) return;
     e.preventDefault();
     const world = clientToWorld(e.clientX, e.clientY);
     const x = Math.round(world.x - NODE_WIDTH / 2);
@@ -959,7 +1024,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       onPointerDown={(e) => {
         if (e.button !== 0 && e.button !== 1) return;
         hideHoverDot();
-        if (e.button === 1 || effectivePanMode) {
+        if (e.button === 1 || effectivePanMode || isReadOnlyPreview) {
           startDrag({
             kind: "pan",
             startClientX: e.clientX,
@@ -1010,18 +1075,43 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         }}
       >
         {/* Layer 1: Cluster Groups (interior is pointer-events-none so marquee/deselect works inside!) */}
-        {diagram.groups.map((group) => {
+        {[
+          ...diagram.groups.map((group) => ({
+            group,
+            diffKind: aiPreview?.addedGroupIds.has(group.id)
+              ? ("added" as const)
+              : aiPreview?.updatedGroupIds.has(group.id)
+                ? ("updated" as const)
+                : ("normal" as const),
+          })),
+          ...(aiPreview?.removedGroups ?? []).map((group) => ({
+            group,
+            diffKind: "removed" as const,
+          })),
+        ].map(({ group, diffKind }) => {
+          const isRemoved = diffKind === "removed";
+          const isAdded = diffKind === "added";
+          const isUpdated = diffKind === "updated";
           const isSelected =
-            selection?.kind === "group" && selection.id === group.id;
-          const accent = group.color || TOPOLOGY_COLORS[0];
+            !isRemoved &&
+            selection?.kind === "group" &&
+            selection.id === group.id;
+          const accent = isRemoved
+            ? "#f87171"
+            : isAdded
+              ? "#34d399"
+              : isUpdated
+                ? "#fbbf24"
+                : group.color || TOPOLOGY_COLORS[0];
           const memberCount = diagram.nodes.filter(
             (n) => n.groupId === group.id,
           ).length;
 
           return (
             <div
-              key={group.id}
+              key={isRemoved ? `removed:${group.id}` : group.id}
               ref={(el) => {
+                if (isRemoved) return;
                 if (el) groupElsRef.current.set(group.id, el);
                 else groupElsRef.current.delete(group.id);
               }}
@@ -1031,16 +1121,21 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 transform: `translate3d(${group.x}px, ${group.y}px, 0)`,
                 width: group.width,
                 height: group.height,
-                backgroundColor: colorToRgba(accent, 0.06),
-                borderColor: isSelected ? accent : colorToRgba(accent, 0.42),
+                backgroundColor: colorToRgba(accent, isAdded ? 0.1 : 0.06),
+                borderColor:
+                  isSelected || isAdded || isUpdated || isRemoved
+                    ? accent
+                    : colorToRgba(accent, 0.42),
               }}
               className={`topo-anim pointer-events-none absolute rounded-2xl border-2 border-dashed ${
                 isSelected ? "shadow-lg" : ""
+              } ${isRemoved ? "opacity-45" : ""} ${
+                isUpdated ? "ring-2 ring-amber-400/50" : ""
               }`}
             >
               <div
                 onPointerDown={(e) => {
-                  if (e.button !== 0 || effectivePanMode) return;
+                  if (isReadOnlyPreview || isRemoved || e.button !== 0 || effectivePanMode) return;
                   e.stopPropagation();
                   onSelect({ kind: "group", id: group.id });
                   const memberOrigins = diagramRef.current.nodes
@@ -1058,90 +1153,112 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                     curDy: 0,
                   });
                 }}
-                className="group/hdr pointer-events-auto flex items-center justify-between gap-2 px-3.5 py-2 cursor-move rounded-t-xl"
+                className={`group/hdr flex items-center justify-between gap-2 px-3.5 py-2 rounded-t-xl ${
+                  isReadOnlyPreview ? "pointer-events-none" : "pointer-events-auto cursor-move"
+                }`}
                 style={{ backgroundColor: colorToRgba(accent, 0.14) }}
               >
-                <span className="text-xs font-semibold text-foreground truncate">
+                <span
+                  className={`text-xs font-semibold text-foreground truncate ${
+                    isRemoved ? "line-through" : ""
+                  }`}
+                >
                   {group.title}
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenGroupDetails(group.id);
-                    }}
-                    title={t.topoGroupDetails}
-                    className="opacity-65 hover:opacity-100 p-1 rounded-md hover:bg-background/60 text-foreground/85 cursor-pointer transition-opacity"
-                  >
-                    <SlidersHorizontal className="w-3 h-3" />
-                  </button>
-                  {memberCount > 0 && (
-                    <button
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onFitGroupToMembers(group.id);
-                      }}
-                      title={t.topoFitGroupToMembers}
-                      className="opacity-0 group-hover/hdr:opacity-100 p-1 rounded-md hover:bg-background/60 text-foreground/80 cursor-pointer transition-opacity"
-                    >
-                      <Maximize2 className="w-3 h-3" />
-                    </button>
+                  {isAdded && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold">
+                      + {t.topoAiNewBadge}
+                    </span>
                   )}
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteGroup(group.id);
-                    }}
-                    title={t.topoGroupDelete}
-                    className="opacity-0 group-hover/hdr:opacity-100 p-1 rounded-md hover:bg-rose-500/20 text-foreground/80 hover:text-rose-400 cursor-pointer transition-opacity"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
+                  {isRemoved && (
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[9px] font-bold">
+                      {t.topoAiRemovedBadge}
+                    </span>
+                  )}
+                  {!isReadOnlyPreview && (
+                    <>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenGroupDetails(group.id);
+                        }}
+                        title={t.topoGroupDetails}
+                        className="opacity-65 hover:opacity-100 p-1 rounded-md hover:bg-background/60 text-foreground/85 cursor-pointer transition-opacity"
+                      >
+                        <SlidersHorizontal className="w-3 h-3" />
+                      </button>
+                      {memberCount > 0 && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onFitGroupToMembers(group.id);
+                          }}
+                          title={t.topoFitGroupToMembers}
+                          className="opacity-0 group-hover/hdr:opacity-100 p-1 rounded-md hover:bg-background/60 text-foreground/80 cursor-pointer transition-opacity"
+                        >
+                          <Maximize2 className="w-3 h-3" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteGroup(group.id);
+                        }}
+                        title={t.topoGroupDelete}
+                        className="opacity-0 group-hover/hdr:opacity-100 p-1 rounded-md hover:bg-rose-500/20 text-foreground/80 hover:text-rose-400 cursor-pointer transition-opacity"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </>
+                  )}
                   <span className="text-[10px] font-mono text-muted-foreground px-1.5 py-0.5 rounded-md bg-background/60">
                     {memberCount}
                   </span>
                 </div>
               </div>
 
-              <div
-                onPointerDown={(e) => {
-                  if (e.button !== 0 || effectivePanMode) return;
-                  e.stopPropagation();
-                  onSelect({ kind: "group", id: group.id });
-                  const members = diagramRef.current.nodes.filter(
-                    (n) => n.groupId === group.id,
-                  );
-                  const { minWidth, minHeight } = computeMinGroupSizeForMembers(
-                    group,
-                    members,
-                  );
-                  startDrag({
-                    kind: "resizeGroup",
-                    groupId: group.id,
-                    startClientX: e.clientX,
-                    startClientY: e.clientY,
-                    origW: group.width,
-                    origH: group.height,
-                    minW: minWidth,
-                    minH: minHeight,
-                    curW: group.width,
-                    curH: group.height,
-                  });
-                }}
-                className="pointer-events-auto absolute right-0 bottom-0 w-5 h-5 cursor-nwse-resize rounded-br-xl flex items-end justify-end p-1"
-                title="Resize cluster"
-              >
-                <span
-                  className="w-2.5 h-2.5 border-r-2 border-b-2 rounded-br-xs opacity-75"
-                  style={{ borderColor: accent }}
-                />
-              </div>
+              {!isReadOnlyPreview && (
+                <div
+                  onPointerDown={(e) => {
+                    if (e.button !== 0 || effectivePanMode) return;
+                    e.stopPropagation();
+                    onSelect({ kind: "group", id: group.id });
+                    const members = diagramRef.current.nodes.filter(
+                      (n) => n.groupId === group.id,
+                    );
+                    const { minWidth, minHeight } = computeMinGroupSizeForMembers(
+                      group,
+                      members,
+                    );
+                    startDrag({
+                      kind: "resizeGroup",
+                      groupId: group.id,
+                      startClientX: e.clientX,
+                      startClientY: e.clientY,
+                      origW: group.width,
+                      origH: group.height,
+                      minW: minWidth,
+                      minH: minHeight,
+                      curW: group.width,
+                      curH: group.height,
+                    });
+                  }}
+                  className="pointer-events-auto absolute right-0 bottom-0 w-5 h-5 cursor-nwse-resize rounded-br-xl flex items-end justify-end p-1"
+                  title="Resize cluster"
+                >
+                  <span
+                    className="w-2.5 h-2.5 border-r-2 border-b-2 rounded-br-xs opacity-75"
+                    style={{ borderColor: accent }}
+                  />
+                </div>
+              )}
             </div>
           );
         })}
@@ -1199,7 +1316,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 
             return (
               <g key={edge.id}>
-                {!edge.isAuto && (
+                {!edge.isAuto && !isReadOnlyPreview && (
                   <path
                     ref={(el) => {
                       if (el) edgeHitElsRef.current.set(edge.id, el);
@@ -1225,8 +1342,24 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                   d={edge.geom.d}
                   fill="none"
                   stroke={edge.color}
-                  strokeWidth={isSelected ? 3.2 : edge.isAuto ? 1.8 : 2.2}
-                  strokeOpacity={edge.isAuto ? (edge.active ? 0.85 : 0.45) : 0.94}
+                  strokeWidth={
+                    isSelected
+                      ? 3.2
+                      : edge.diffKind === "added"
+                        ? 2.8
+                        : edge.isAuto
+                          ? 1.8
+                          : 2.2
+                  }
+                  strokeOpacity={
+                    edge.diffKind === "removed"
+                      ? 0.55
+                      : edge.isAuto
+                        ? edge.active
+                          ? 0.85
+                          : 0.45
+                        : 0.94
+                  }
                   strokeDasharray={dash}
                   markerEnd={markerEnd}
                   markerStart={markerStart}
@@ -1265,7 +1398,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
               }}
               type="button"
               onPointerDown={(e) => {
-                if (edge.isAuto) return;
+                if (edge.isAuto || isReadOnlyPreview) return;
                 e.stopPropagation();
                 hideHoverDot();
                 onSelect({ kind: "edge", id: edge.id });
@@ -1274,15 +1407,21 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 left: 0,
                 top: 0,
                 transform: `translate3d(${edge.geom.midX}px, ${edge.geom.midY}px, 0) translate(-50%, -50%)`,
-                borderColor: isSelected
-                  ? edge.color
-                  : edge.isAuto
-                    ? colorToRgba(edge.color, 0.45)
+                borderColor:
+                  isSelected || edge.diffKind !== "normal"
+                    ? edge.color
+                    : edge.isAuto
+                      ? colorToRgba(edge.color, 0.45)
+                      : undefined,
+                color:
+                  edge.isAuto || edge.diffKind !== "normal"
+                    ? edge.color
                     : undefined,
-                color: edge.isAuto ? edge.color : undefined,
               }}
               className={`absolute px-2 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap border shadow-2xs z-15 ${
-                edge.isAuto
+                edge.diffKind === "removed" ? "line-through opacity-65" : ""
+              } ${
+                edge.isAuto || isReadOnlyPreview
                   ? "bg-card/90 pointer-events-none font-mono"
                   : isSelected
                     ? "bg-popover text-foreground cursor-pointer z-25"
@@ -1295,8 +1434,24 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         })}
 
         {/* Layer 3: Nodes */}
-        {diagram.nodes.map((node) => {
-          const isSelected = selectedNodeIds.has(node.id);
+        {[
+          ...diagram.nodes.map((node) => ({
+            node,
+            diffKind: aiPreview?.addedNodeIds.has(node.id)
+              ? ("added" as const)
+              : aiPreview?.updatedNodeIds.has(node.id)
+                ? ("updated" as const)
+                : ("normal" as const),
+          })),
+          ...(aiPreview?.removedNodes ?? []).map((node) => ({
+            node,
+            diffKind: "removed" as const,
+          })),
+        ].map(({ node, diffKind }) => {
+          const isRemoved = diffKind === "removed";
+          const isAdded = diffKind === "added";
+          const isUpdated = diffKind === "updated";
+          const isSelected = !isRemoved && selectedNodeIds.has(node.id);
           const meta =
             node.kind === "machine" && node.hostId
               ? hostMetaById.get(node.hostId) ?? null
@@ -1305,20 +1460,26 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
           const isUnlinked = node.kind === "machine" && !host;
           const hasNote = meta?.hasNote ?? false;
           const routeBadge = meta?.routeBadge ?? "";
-          const accent =
-            node.color ||
-            (node.kind === "machine" ? "#34d399" : TOPOLOGY_COLORS[0]);
+          const accent = isRemoved
+            ? "#f87171"
+            : isAdded
+              ? "#34d399"
+              : isUpdated
+                ? "#fbbf24"
+                : node.color ||
+                  (node.kind === "machine" ? "#34d399" : TOPOLOGY_COLORS[0]);
 
           return (
             <div
-              key={node.id}
+              key={isRemoved ? `removed:${node.id}` : node.id}
               ref={(el) => {
+                if (isRemoved) return;
                 if (el) nodeElsRef.current.set(node.id, el);
                 else nodeElsRef.current.delete(node.id);
               }}
               data-topology-node-id={node.id}
               onPointerDown={(e) => {
-                if (e.button !== 0 || effectivePanMode) return;
+                if (isReadOnlyPreview || isRemoved || e.button !== 0 || effectivePanMode) return;
                 e.stopPropagation();
                 const additive = e.shiftKey || e.metaKey || e.ctrlKey;
                 if (additive) {
@@ -1359,6 +1520,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 });
               }}
               onDoubleClick={(e) => {
+                if (isReadOnlyPreview || isRemoved) return;
                 e.stopPropagation();
                 if (host) onConnectHost(host);
               }}
@@ -1368,14 +1530,42 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 transform: `translate3d(${node.x}px, ${node.y}px, 0)`,
                 width: NODE_WIDTH,
                 height: NODE_HEIGHT,
-                borderColor: isSelected ? accent : undefined,
+                borderColor:
+                  isSelected || isAdded || isUpdated || isRemoved
+                    ? accent
+                    : undefined,
               }}
-              className={`topo-anim absolute rounded-2xl bg-card border-2 px-3 py-2.5 flex flex-col justify-between shadow-sm select-none cursor-grab active:cursor-grabbing z-10 ${
-                isSelected
-                  ? "ring-2 ring-primary/25 shadow-md z-20"
-                  : "border-border hover:border-primary/45"
+              className={`topo-anim absolute rounded-2xl bg-card border-2 px-3 py-2.5 flex flex-col justify-between shadow-sm select-none z-10 ${
+                isReadOnlyPreview
+                  ? "cursor-default"
+                  : "cursor-grab active:cursor-grabbing"
+              } ${
+                isAdded
+                  ? "border-dashed shadow-md"
+                  : isRemoved
+                    ? "border-dashed opacity-45"
+                    : isUpdated
+                      ? "ring-2 ring-amber-400/70"
+                      : isSelected
+                        ? "ring-2 ring-primary/25 shadow-md z-20"
+                        : "border-border hover:border-primary/45"
               }`}
             >
+              {isAdded && (
+                <span className="absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-full bg-emerald-500 text-emerald-950 text-[9px] font-bold shadow-sm">
+                  + {t.topoAiNewBadge}
+                </span>
+              )}
+              {isRemoved && (
+                <span className="absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-bold shadow-sm">
+                  {t.topoAiRemovedBadge}
+                </span>
+              )}
+              {isUpdated && (
+                <span className="absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[9px] font-bold shadow-sm">
+                  {t.topoAiUpdatedBadge}
+                </span>
+              )}
               <div className="flex items-start gap-2.5 min-w-0">
                 <div
                   className="p-2 rounded-xl shrink-0"
@@ -1392,7 +1582,11 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1 min-w-0">
-                    <span className="text-xs font-semibold text-foreground truncate flex-1">
+                    <span
+                      className={`text-xs font-semibold text-foreground truncate flex-1 ${
+                        isRemoved ? "line-through" : ""
+                      }`}
+                    >
                       {host?.alias || node.label}
                     </span>
                     {hasNote && (
@@ -1401,22 +1595,24 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                         aria-label={t.machineNoteBadge}
                       />
                     )}
-                    <button
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenNodeDetails(node.id);
-                      }}
-                      title={t.topoNodeDetails}
-                      className={`shrink-0 w-5 h-5 rounded-md inline-flex items-center justify-center border cursor-pointer transition-colors ${
-                        hasNote
-                          ? "bg-amber-500/12 border-amber-500/35 text-amber-400 hover:bg-amber-500/20"
-                          : "bg-secondary/60 border-border/70 text-muted-foreground hover:text-foreground hover:border-primary/50"
-                      }`}
-                    >
-                      <SlidersHorizontal className="w-2.5 h-2.5" />
-                    </button>
+                    {!isReadOnlyPreview && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenNodeDetails(node.id);
+                        }}
+                        title={t.topoNodeDetails}
+                        className={`shrink-0 w-5 h-5 rounded-md inline-flex items-center justify-center border cursor-pointer transition-colors ${
+                          hasNote
+                            ? "bg-amber-500/12 border-amber-500/35 text-amber-400 hover:bg-amber-500/20"
+                            : "bg-secondary/60 border-border/70 text-muted-foreground hover:text-foreground hover:border-primary/50"
+                        }`}
+                      >
+                        <SlidersHorizontal className="w-2.5 h-2.5" />
+                      </button>
+                    )}
                   </div>
                   <div className="text-[10px] font-mono text-muted-foreground truncate mt-0.5">
                     {host
@@ -1494,7 +1690,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
       </div>
 
       {/* Floating top-center Selection Action Bar */}
-      {activeSelectionCount >= 1 && (
+      {!isReadOnlyPreview && activeSelectionCount >= 1 && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           className="absolute top-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-popover/95 border border-border shadow-lg text-xs z-30"
@@ -1534,37 +1730,95 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         </div>
       )}
 
-      {/* Floating bottom-center Select / Pan Mode Pill */}
+      {/* Unified Floating Bottom-Center Canvas Dock */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className="absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 p-1 rounded-2xl bg-popover/95 border border-border shadow-md z-30"
+        className="absolute bottom-3 left-1/2 -translate-x-1/2 max-w-[calc(100%-24px)] inline-flex items-center gap-1 p-1 rounded-2xl bg-popover/95 border border-border shadow-md z-30"
       >
         <button
           type="button"
           onClick={() => onChangeInteractionMode("select")}
           title={t.topoModeSelect}
-          className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-xl text-[11px] font-medium cursor-pointer transition-colors ${
+          className={`h-7 inline-flex items-center gap-1.5 px-2 sm:px-2.5 rounded-xl text-[11px] font-medium cursor-pointer transition-colors shrink-0 ${
             interactionMode === "select" && !spacePressed
               ? "bg-primary/15 text-primary"
               : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
           }`}
         >
-          <MousePointer2 className="w-3.5 h-3.5" />
-          <span>{t.topoModeSelect}</span>
+          <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden md:inline whitespace-nowrap">{t.topoModeSelect}</span>
         </button>
         <button
           type="button"
           onClick={() => onChangeInteractionMode("pan")}
           title={t.topoModePan}
-          className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-xl text-[11px] font-medium cursor-pointer transition-colors ${
+          className={`h-7 inline-flex items-center gap-1.5 px-2 sm:px-2.5 rounded-xl text-[11px] font-medium cursor-pointer transition-colors shrink-0 ${
             interactionMode === "pan" || spacePressed
               ? "bg-primary/15 text-primary"
               : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
           }`}
         >
-          <Hand className="w-3.5 h-3.5" />
-          <span>{t.topoModePan}</span>
+          <Hand className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden md:inline whitespace-nowrap">{t.topoModePan}</span>
         </button>
+
+        {!isReadOnlyPreview && (
+          <>
+            <span className="w-px h-4 bg-border mx-0.5 shrink-0" />
+            <button
+              type="button"
+              onClick={onAddGroup}
+              title={t.topoAddGroup}
+              className="h-7 inline-flex items-center gap-1 px-2 rounded-xl text-[11px] font-medium text-foreground hover:bg-secondary/70 cursor-pointer transition-colors shrink-0"
+            >
+              <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="hidden lg:inline whitespace-nowrap">{t.topoAddGroup}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onAddService}
+              title={t.topoAddService}
+              className="h-7 inline-flex items-center gap-1 px-2 rounded-xl text-[11px] font-medium text-foreground hover:bg-secondary/70 cursor-pointer transition-colors shrink-0"
+            >
+              <Box className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <span className="hidden lg:inline whitespace-nowrap">{t.topoAddService}</span>
+            </button>
+          </>
+        )}
+
+        <span className="w-px h-4 bg-border mx-0.5 shrink-0" />
+
+        <button
+          type="button"
+          onClick={onFitView}
+          title={t.topoFitView}
+          className="h-7 w-7 inline-flex items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary/70 cursor-pointer transition-colors shrink-0"
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+        </button>
+        <div className="inline-flex items-center h-7 rounded-xl bg-secondary/50 overflow-hidden text-[11px] font-mono shrink-0">
+          <button
+            type="button"
+            onClick={onZoomOut}
+            className="px-1.5 h-full hover:bg-secondary text-muted-foreground hover:text-foreground cursor-pointer"
+          >
+            <Minus className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={onResetZoom}
+            className="px-1.5 h-full hover:bg-secondary text-foreground cursor-pointer tabular-nums"
+          >
+            {Math.round(viewport.zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={onZoomIn}
+            className="px-1.5 h-full hover:bg-secondary text-muted-foreground hover:text-foreground cursor-pointer"
+          >
+            <Plus className="w-3 h-3" />
+          </button>
+        </div>
       </div>
     </div>
   );

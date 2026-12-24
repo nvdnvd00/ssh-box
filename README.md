@@ -212,10 +212,12 @@ Check which essential security and developer tools are missing on your remote se
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/themes-gallery-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/themes-gallery-light.svg" />
-  <img alt="Gallery of 5 SSH Box app themes, 6 accent colors, and 8 terminal color presets" src="docs/readme/themes-gallery-dark.svg" width="100%" />
+  <img alt="Gallery of 6 SSH Box app themes (Dark, Light & System mode), 6 accent colors, and 8 terminal color presets" src="docs/readme/themes-gallery-dark.svg" width="100%" />
 </picture>
 
 <p align="center">
+  <strong>Dark / Light / System Mode</strong>
+  &nbsp;·&nbsp;
   <strong>Nerd Fonts Ready</strong> (<code>SF Mono</code>, <code>JetBrains Mono</code>, <code>Menlo</code>, <code>Fira Code</code>)
   &nbsp;·&nbsp;
   <strong>Customizable Keybindings</strong>
@@ -275,6 +277,7 @@ All shortcuts can be customized in **Settings → Shortcuts**.
 | **Next / Previous Tab** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>]</kbd> &nbsp;/&nbsp; <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>[</kbd> | <kbd>Ctrl</kbd> + <kbd>Tab</kbd> &nbsp;/&nbsp; <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Tab</kbd> |
 | **Switch to Tab 1 – 9** | <kbd>⌘</kbd> <kbd>1</kbd> … <kbd>9</kbd> | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>1</kbd> … <kbd>9</kbd> |
 | **Toggle Server Monitor** | <kbd>⌘</kbd> <kbd>I</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
+| **Toggle Sidebar** | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
 | **Find in Terminal** | <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> |
 | **Open Settings** | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 

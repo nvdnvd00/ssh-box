@@ -212,10 +212,12 @@ Kiểm tra các gói bảo mật & phát triển còn thiếu trên máy chủ t
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/themes-gallery-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/themes-gallery-light.svg" />
-  <img alt="Bộ sưu tập 5 chủ đề ứng dụng, 6 màu nhấn và 8 bảng màu terminal của SSH Box" src="docs/readme/themes-gallery-dark.svg" width="100%" />
+  <img alt="Bộ sưu tập 6 chủ đề ứng dụng (chế độ Tối, Sáng & Hệ thống), 6 màu nhấn và 8 bảng màu terminal của SSH Box" src="docs/readme/themes-gallery-dark.svg" width="100%" />
 </picture>
 
 <p align="center">
+  <strong>Chế độ Tối / Sáng / Hệ thống</strong>
+  &nbsp;·&nbsp;
   <strong>Hỗ trợ sẵn Nerd Fonts</strong> (<code>SF Mono</code>, <code>JetBrains Mono</code>, <code>Menlo</code>, <code>Fira Code</code>)
   &nbsp;·&nbsp;
   <strong>Tuỳ biến mọi phím tắt</strong>
@@ -275,6 +277,7 @@ Bạn có thể tuỳ chỉnh lại toàn bộ phím tắt trong **Cài đặt �
 | **Chuyển tab kế / trước** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>]</kbd> &nbsp;/&nbsp; <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>[</kbd> | <kbd>Ctrl</kbd> + <kbd>Tab</kbd> &nbsp;/&nbsp; <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Tab</kbd> |
 | **Chuyển nhanh tới Tab 1 – 9** | <kbd>⌘</kbd> <kbd>1</kbd> … <kbd>9</kbd> | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>1</kbd> … <kbd>9</kbd> |
 | **Bật/tắt bảng giám sát máy chủ** | <kbd>⌘</kbd> <kbd>I</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
+| **Thu gọn / mở rộng thanh bên** | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
 | **Tìm kiếm trong Terminal** | <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> |
 | **Mở Cài đặt** | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 

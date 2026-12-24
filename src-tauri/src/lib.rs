@@ -163,6 +163,11 @@ fn delete_host(host_id: String) -> Result<Vec<HostEntry>, String> {
 }
 
 #[tauri::command]
+fn update_host_note(host_id: String, note: String) -> Result<Vec<HostEntry>, String> {
+    host_store::update_host_note(&host_id, &note)
+}
+
+#[tauri::command]
 fn bulk_update_hosts(
     host_ids: Vec<String>,
     patch: BulkHostPatch,
@@ -1904,6 +1909,7 @@ pub fn run() {
             save_ui_settings,
             save_host,
             delete_host,
+            update_host_note,
             bulk_update_hosts,
             bulk_delete_hosts,
             export_machines_bundle,

@@ -27,6 +27,7 @@ import {
   Settings,
   Shield,
   Sparkles,
+  StickyNote,
   Terminal as TerminalIcon,
   Trash2,
   Waypoints,
@@ -90,6 +91,8 @@ import {
 import { SplitWorkspace } from "./components/SplitWorkspace";
 import { normalizeTerminalInput } from "./components/TerminalPane";
 import { TelemetryDrawer } from "./components/TelemetryDrawer";
+import { MachineNoteDrawer } from "./components/MachineNoteDrawer";
+import { hasNoteContent } from "./utils/markdownNote";
 import {
   AiDrawer,
   AiSwitchTargetInfo,
@@ -187,6 +190,7 @@ export default function App() {
     typeof window !== "undefined" ? window.innerWidth >= 768 : true,
   );
   const [telemetryDrawerOpen, setTelemetryDrawerOpen] = useState(false);
+  const [noteDrawerOpen, setNoteDrawerOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiPinnedPaneId, setAiPinnedPaneId] = useState<string | null>(null);
   const [aiContextSharingEnabled, setAiContextSharingEnabled] = useState(true);
@@ -861,6 +865,8 @@ export default function App() {
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
       if (appSettings.autoOpenMonitorOnSsh) {
+        setAiDrawerOpen(false);
+        setNoteDrawerOpen(false);
         setTelemetryDrawerOpen(true);
       }
       setWorkspaceView("terminal");
@@ -1087,6 +1093,7 @@ export default function App() {
           if (remainingTabs.length === 0) {
             setActiveTabId("");
             setTelemetryDrawerOpen(false);
+            setNoteDrawerOpen(false);
             setWorkspaceView(lastHomeViewRef.current);
             return [];
           }
@@ -1129,6 +1136,7 @@ export default function App() {
         if (remaining.length === 0) {
           setActiveTabId("");
           setTelemetryDrawerOpen(false);
+          setNoteDrawerOpen(false);
           if (workspaceView === "terminal") {
             setWorkspaceView(lastHomeViewRef.current);
           }
@@ -1230,6 +1238,29 @@ export default function App() {
     setHosts(updated);
   }, []);
 
+  const handleSaveHostNote = useCallback(async (hostId: string, note: string) => {
+    const updated = await invoke<HostEntry[]>("update_host_note", {
+      hostId,
+      note,
+    });
+    setHosts(updated);
+  }, []);
+
+  const handlePasteToActiveTerminal = useCallback(
+    (rawCode: string) => {
+      if (!activeLeaf) return;
+      const stripped = rawCode.replace(/[\r\n]+$/, "");
+      if (!stripped) return;
+      const normalized = normalizeTerminalInput(stripped);
+      const bytes = Array.from(new TextEncoder().encode(normalized));
+      invoke("write_pane_input", {
+        paneId: activeLeaf.paneId,
+        data: bytes,
+      }).catch(() => undefined);
+    },
+    [activeLeaf],
+  );
+
   const broadcastTargetPaneIds = useMemo(() => {
     if (broadcastMode === "off") return undefined;
     if (broadcastMode === "tab") {
@@ -1305,7 +1336,8 @@ export default function App() {
         h.alias.toLowerCase().includes(paletteQueryLower) ||
         h.hostname.toLowerCase().includes(paletteQueryLower) ||
         h.user.toLowerCase().includes(paletteQueryLower) ||
-        h.group.toLowerCase().includes(paletteQueryLower)
+        h.group.toLowerCase().includes(paletteQueryLower) ||
+        (h.note ?? "").toLowerCase().includes(paletteQueryLower)
       );
     });
     if (recentHostIds.length === 0) return filtered;
@@ -1544,7 +1576,14 @@ export default function App() {
           break;
         case "toggleMonitor":
           if (workspaceView === "terminal") {
-            setTelemetryDrawerOpen((prev) => !prev);
+            setTelemetryDrawerOpen((prev) => {
+              const next = !prev;
+              if (next) {
+                setAiDrawerOpen(false);
+                setNoteDrawerOpen(false);
+              }
+              return next;
+            });
           }
           break;
         case "openSettings":
@@ -1575,6 +1614,13 @@ export default function App() {
   ]);
 
   const currentTerminalMetrics = metricsMap[activeTerminalHostId] ?? null;
+  const activeTerminalHost = useMemo(
+    () => hosts.find((h) => h.id === activeTerminalHostId) ?? null,
+    [hosts, activeTerminalHostId],
+  );
+  const noteDrawerEmptyReason: "noHost" | "unsavedHost" = !activeLeaf
+    ? "noHost"
+    : "unsavedHost";
 
   const aiDrawerAllowed =
     (workspaceView === "terminal" && Boolean(activeLeaf)) ||
@@ -2003,7 +2049,10 @@ export default function App() {
                 onClick={() =>
                   setTelemetryDrawerOpen((p) => {
                     const next = !p;
-                    if (next) setAiDrawerOpen(false);
+                    if (next) {
+                      setAiDrawerOpen(false);
+                      setNoteDrawerOpen(false);
+                    }
                     return next;
                   })
                 }
@@ -2016,6 +2065,27 @@ export default function App() {
                 <Activity className="w-3.5 h-3.5" />
               </button>
 
+              <button
+                type="button"
+                onClick={() =>
+                  setNoteDrawerOpen((p) => {
+                    const next = !p;
+                    if (next) {
+                      setTelemetryDrawerOpen(false);
+                      setAiDrawerOpen(false);
+                    }
+                    return next;
+                  })
+                }
+                title={t.machineNoteTitle}
+                className={`relative ${toolBtnClass(noteDrawerOpen)}`}
+              >
+                <StickyNote className="w-3.5 h-3.5" />
+                {hasNoteContent(activeTerminalHost?.note) && (
+                  <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                )}
+              </button>
+
               <span className="w-px h-5 bg-border/80 mx-1" />
             </>
           )}
@@ -2026,7 +2096,10 @@ export default function App() {
               onClick={() =>
                 setAiDrawerOpen((p) => {
                   const next = !p;
-                  if (next) setTelemetryDrawerOpen(false);
+                  if (next) {
+                    setTelemetryDrawerOpen(false);
+                    setNoteDrawerOpen(false);
+                  }
                   return next;
                 })
               }
@@ -2408,6 +2481,7 @@ export default function App() {
                     handleFocusPane(leaf.paneId);
                     setAiPinnedPaneId(leaf.paneId);
                     setTelemetryDrawerOpen(false);
+                    setNoteDrawerOpen(false);
                     setAiDrawerOpen(true);
                     if (snippet) {
                       aiPromptSeqRef.current += 1;
@@ -2522,6 +2596,7 @@ export default function App() {
                       onUpdateResources={handleUpdateResources}
                       onSaveHost={handleSaveHost}
                       onDeleteHost={handleDeleteHost}
+                      onSaveHostNote={handleSaveHostNote}
                       onConnectHost={handleConnectHostTab}
                       onInspectMachine={(hostId) => {
                         setInspectedHostId(hostId);
@@ -2543,6 +2618,7 @@ export default function App() {
                           hostId: payload.hostId,
                         });
                         setTelemetryDrawerOpen(false);
+                        setNoteDrawerOpen(false);
                         setAiDrawerOpen(true);
                         aiPromptSeqRef.current += 1;
                         setAiPendingPrompt({
@@ -2679,22 +2755,33 @@ export default function App() {
 
         {/* On-Demand Side Monitor Drawer (Only when inside Terminal view and explicitly toggled open) */}
         {workspaceView === "terminal" && (
-          <TelemetryDrawer
-            isOpen={telemetryDrawerOpen}
-            hostId={activeTerminalHostId}
-            hostLabel={activeTelemetryLabel}
-            accentColor={themeConfig.accentColor}
-            metrics={currentTerminalMetrics}
-            cpuHistory={cpuHistoryMap[activeTerminalHostId] ?? []}
-            memHistory={memHistoryMap[activeTerminalHostId] ?? []}
-            rxHistory={rxHistoryMap[activeTerminalHostId] ?? []}
-            txHistory={txHistoryMap[activeTerminalHostId] ?? []}
-            onClose={() => setTelemetryDrawerOpen(false)}
-            onOpenDockerPanel={() => {
-              setResourceSubTab("docker");
-              setWorkspaceView("resources");
-            }}
-          />
+          <>
+            <TelemetryDrawer
+              isOpen={telemetryDrawerOpen}
+              hostId={activeTerminalHostId}
+              hostLabel={activeTelemetryLabel}
+              accentColor={themeConfig.accentColor}
+              metrics={currentTerminalMetrics}
+              cpuHistory={cpuHistoryMap[activeTerminalHostId] ?? []}
+              memHistory={memHistoryMap[activeTerminalHostId] ?? []}
+              rxHistory={rxHistoryMap[activeTerminalHostId] ?? []}
+              txHistory={txHistoryMap[activeTerminalHostId] ?? []}
+              onClose={() => setTelemetryDrawerOpen(false)}
+              onOpenDockerPanel={() => {
+                setResourceSubTab("docker");
+                setWorkspaceView("resources");
+              }}
+            />
+            <MachineNoteDrawer
+              isOpen={noteDrawerOpen}
+              host={activeTerminalHost}
+              language={appSettings.language}
+              onSaveNote={handleSaveHostNote}
+              onPasteToTerminal={handlePasteToActiveTerminal}
+              onClose={() => setNoteDrawerOpen(false)}
+              emptyReason={noteDrawerEmptyReason}
+            />
+          </>
         )}
 
         {/* Phase 1+2 AI Agent Drawer (Only on Terminal or Docker views; keeps Sidebar chat history when hidden) */}

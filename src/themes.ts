@@ -6,12 +6,15 @@ import {
   type KeywordHighlightRule,
 } from "./utils/highlightRules.ts";
 
+export type AppThemeMode = "dark" | "light" | "system";
+
 export type AppThemeId =
   | "zinc-dark"
   | "obsidian-dark"
   | "stone-dark"
   | "midnight-dark"
-  | "zinc-light";
+  | "zinc-light"
+  | "paper-light";
 
 export type AccentColorId =
   | "emerald"
@@ -42,6 +45,9 @@ export type TerminalFontFamilyId =
 
 export interface AppThemeConfig {
   appTheme: AppThemeId;
+  themeMode: AppThemeMode;
+  darkTheme: AppThemeId;
+  lightTheme: AppThemeId;
   accentColor: AccentColorId;
 }
 
@@ -251,6 +257,22 @@ export const APP_THEMES: AppThemeMeta[] = [
     mutedFgHex: "#64748b",
     tintHex: "#0284c7",
     swatches: ["#ffffff", "#e2e8f0", "#94a3b8", "#0f172a"],
+  },
+  {
+    id: "paper-light",
+    name: "Paper",
+    subtitle: "Warm Light Surface",
+    mode: "light",
+    bgHex: "#faf8f5",
+    sidebarHex: "#f3efe9",
+    cardHex: "#ffffff",
+    secondaryHex: "#ece7df",
+    accentHex: "#e2dcd2",
+    borderHex: "#dcd5ca",
+    fgHex: "#1c1917",
+    mutedFgHex: "#57534e",
+    tintHex: "#b45309",
+    swatches: ["#ffffff", "#ece7df", "#a8a29e", "#1c1917"],
   },
 ];
 
@@ -541,6 +563,9 @@ const APP_SETTINGS_STORAGE_KEY = "ssh-box:app-settings-v1";
 
 export const DEFAULT_APP_THEME: AppThemeConfig = {
   appTheme: "obsidian-dark",
+  themeMode: "dark",
+  darkTheme: "obsidian-dark",
+  lightTheme: "zinc-light",
   accentColor: "emerald",
 };
 
@@ -591,14 +616,130 @@ export const DEFAULT_THEME_CONFIG: ThemeConfig = {
   ...DEFAULT_TERMINAL_THEME,
 };
 
+export function getAppThemeMeta(id: AppThemeId): AppThemeMeta {
+  return APP_THEMES.find((t) => t.id === id) ?? APP_THEMES[0];
+}
+
+export function isLightAppTheme(id: AppThemeId): boolean {
+  return getAppThemeMeta(id).mode === "light";
+}
+
+export function getSystemPrefersDark(): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return true;
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+export function resolveEffectiveThemeMode(
+  config: Pick<AppThemeConfig, "appTheme" | "themeMode">,
+  systemPrefersDark = getSystemPrefersDark(),
+): "dark" | "light" {
+  if (config.themeMode === "system") {
+    return systemPrefersDark ? "dark" : "light";
+  }
+  if (config.themeMode === "dark" || config.themeMode === "light") {
+    return config.themeMode;
+  }
+  return getAppThemeMeta(config.appTheme).mode;
+}
+
+export function resolveEffectiveAppTheme(
+  config: Pick<
+    AppThemeConfig,
+    "appTheme" | "themeMode" | "darkTheme" | "lightTheme"
+  >,
+  systemPrefersDark = getSystemPrefersDark(),
+): AppThemeId {
+  const effectiveMode = resolveEffectiveThemeMode(config, systemPrefersDark);
+  if (effectiveMode === "light") {
+    if (isLightAppTheme(config.lightTheme)) return config.lightTheme;
+    if (isLightAppTheme(config.appTheme)) return config.appTheme;
+    return DEFAULT_APP_THEME.lightTheme;
+  }
+  if (!isLightAppTheme(config.darkTheme)) return config.darkTheme;
+  if (!isLightAppTheme(config.appTheme)) return config.appTheme;
+  return DEFAULT_APP_THEME.darkTheme;
+}
+
+export function setAppThemeMode<T extends AppThemeConfig>(
+  config: T,
+  mode: AppThemeMode,
+  systemPrefersDark = getSystemPrefersDark(),
+): T {
+  const next = { ...config, themeMode: mode };
+  return {
+    ...next,
+    appTheme: resolveEffectiveAppTheme(next, systemPrefersDark),
+  };
+}
+
+export function toggleAppThemeMode<T extends AppThemeConfig>(
+  config: T,
+  systemPrefersDark = getSystemPrefersDark(),
+): T {
+  const currentMode = resolveEffectiveThemeMode(config, systemPrefersDark);
+  return setAppThemeMode(
+    config,
+    currentMode === "dark" ? "light" : "dark",
+    systemPrefersDark,
+  );
+}
+
+export function selectAppSurfaceTheme<T extends AppThemeConfig>(
+  config: T,
+  themeId: AppThemeId,
+): T {
+  const meta = getAppThemeMeta(themeId);
+  return {
+    ...config,
+    appTheme: themeId,
+    themeMode: meta.mode,
+    darkTheme: meta.mode === "dark" ? themeId : config.darkTheme,
+    lightTheme: meta.mode === "light" ? themeId : config.lightTheme,
+  };
+}
+
 export function parseThemeConfig(
   parsedApp: Partial<AppThemeConfig> = {},
   parsedTerm: Partial<TerminalThemeConfig> = {},
 ): ThemeConfig {
+  const appTheme = APP_THEMES.some((t) => t.id === parsedApp.appTheme)
+    ? (parsedApp.appTheme as AppThemeId)
+    : DEFAULT_APP_THEME.appTheme;
+  const appThemeMode = getAppThemeMeta(appTheme).mode;
+
+  const darkTheme =
+    parsedApp.darkTheme &&
+    APP_THEMES.some((t) => t.id === parsedApp.darkTheme && t.mode === "dark")
+      ? (parsedApp.darkTheme as AppThemeId)
+      : appThemeMode === "dark"
+        ? appTheme
+        : DEFAULT_APP_THEME.darkTheme;
+
+  const lightTheme =
+    parsedApp.lightTheme &&
+    APP_THEMES.some((t) => t.id === parsedApp.lightTheme && t.mode === "light")
+      ? (parsedApp.lightTheme as AppThemeId)
+      : appThemeMode === "light"
+        ? appTheme
+        : DEFAULT_APP_THEME.lightTheme;
+
+  const themeMode: AppThemeMode =
+    parsedApp.themeMode === "dark" ||
+    parsedApp.themeMode === "light" ||
+    parsedApp.themeMode === "system"
+      ? parsedApp.themeMode
+      : appThemeMode;
+
   return {
-    appTheme: APP_THEMES.some((t) => t.id === parsedApp.appTheme)
-      ? (parsedApp.appTheme as AppThemeId)
-      : DEFAULT_APP_THEME.appTheme,
+    appTheme,
+    themeMode,
+    darkTheme,
+    lightTheme,
     accentColor: ACCENT_COLORS.some((a) => a.id === parsedApp.accentColor)
       ? (parsedApp.accentColor as AccentColorId)
       : DEFAULT_APP_THEME.accentColor,
@@ -660,6 +801,9 @@ export function saveThemeConfig(config: ThemeConfig): void {
   try {
     const appCfg: AppThemeConfig = {
       appTheme: config.appTheme,
+      themeMode: config.themeMode,
+      darkTheme: config.darkTheme,
+      lightTheme: config.lightTheme,
       accentColor: config.accentColor,
     };
     const termCfg: TerminalThemeConfig = {
@@ -843,11 +987,21 @@ export function saveAppSettings(settings: AppSettingsConfig): void {
   }
 }
 
-export function applyAppThemeToRoot(config: AppThemeConfig): void {
-  if (typeof document === "undefined") return;
-  const root = document.documentElement;
-  root.setAttribute("data-app-theme", config.appTheme);
-  root.setAttribute("data-accent", config.accentColor);
+export function applyAppThemeToRoot(
+  config: AppThemeConfig,
+  systemPrefersDark = getSystemPrefersDark(),
+): "dark" | "light" {
+  const effectiveMode = resolveEffectiveThemeMode(config, systemPrefersDark);
+  const effectiveTheme = resolveEffectiveAppTheme(config, systemPrefersDark);
+  if (typeof document !== "undefined") {
+    const root = document.documentElement;
+    root.setAttribute("data-app-theme", effectiveTheme);
+    root.setAttribute("data-theme-mode", effectiveMode);
+    root.setAttribute("data-accent", config.accentColor);
+    root.classList.toggle("dark", effectiveMode === "dark");
+    root.style.colorScheme = effectiveMode;
+  }
+  return effectiveMode;
 }
 
 export function resolveXtermTheme(config: TerminalThemeConfig): ITheme {

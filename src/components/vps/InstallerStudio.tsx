@@ -273,9 +273,16 @@ export const InstallerStudio: React.FC<{ vps: VpsCtx; os: HostOs }> = ({ vps, os
 
   const group = (key: string, rows: React.ReactNode[]) =>
     rows.length > 0 && (
-      <section key={key} className="space-y-2">
-        <h2 className="text-sm font-semibold text-foreground px-1">{t.instCat[key] ?? key}</h2>
-        <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60">{rows}</div>
+      <section key={key} className="surface-card card-accent-top card-accent-emerald rounded-2xl">
+        <div className="px-4 py-2.5 border-b border-border/70 bg-header/45 flex items-center justify-between gap-2">
+          <h2 className="text-[11px] font-mono font-bold uppercase tracking-wider text-foreground/90">
+            {t.instCat[key] ?? key}
+          </h2>
+          <span className="font-mono tabular-nums text-[10px] text-muted-foreground">
+            {rows.length}
+          </span>
+        </div>
+        <div className="divide-y divide-border/60">{rows}</div>
       </section>
     );
 
@@ -293,7 +300,7 @@ export const InstallerStudio: React.FC<{ vps: VpsCtx; os: HostOs }> = ({ vps, os
       {hostId === "local" && os === "windows" && <Notice tone="warn">{t.instWindowsPopupNote}</Notice>}
 
       {batch.length > 0 && (
-        <section ref={panelRef} className="rounded-2xl border border-border/80 bg-card/90 overflow-hidden shadow-sm">
+        <section ref={panelRef} className="surface-card card-accent-top card-accent-emerald rounded-2xl">
           <div className="px-4 py-3 border-b border-border/60 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -303,8 +310,8 @@ export const InstallerStudio: React.FC<{ vps: VpsCtx; os: HostOs }> = ({ vps, os
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="font-mono text-xs text-muted-foreground">{fmtTime(elapsed)}</span>
-                <span className="font-mono text-xs font-semibold text-foreground">{pct}%</span>
+                <span className="font-mono tabular-nums text-xs text-muted-foreground">{fmtTime(elapsed)}</span>
+                <span className="font-mono tabular-nums text-xs font-semibold text-foreground">{pct}%</span>
                 <StatusBadge tone={STATUS_TONE[overallStatus]}>{t.instStatus[overallStatus]}</StatusBadge>
                 {!busy && (
                   <button

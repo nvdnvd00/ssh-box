@@ -219,86 +219,92 @@ export const SplitWorkspace: React.FC<SplitWorkspaceProps> = ({
   };
 
   return (
-    <div
-      ref={splitContainerRef}
-      className="relative h-full w-full overflow-hidden"
-    >
-      {leaves.map(({ leaf, x, y, w, h }) => (
-        <div
-          key={leaf.paneId}
-          style={{
-            left: `${(x * 100).toFixed(4)}%`,
-            top: `${(y * 100).toFixed(4)}%`,
-            width: `${(w * 100).toFixed(4)}%`,
-            height: `${(h * 100).toFixed(4)}%`,
-          }}
-          className="absolute min-w-0 min-h-0 overflow-hidden"
-        >
-          <TerminalPane
-            leaf={leaf}
-            isActive={leaf.paneId === activePaneId}
-            showFocusBorder={totalPanes > 1}
-            paneNumber={totalPanes > 1 ? paneNumberById.get(leaf.paneId) : undefined}
-            isAiTarget={Boolean(aiBoundPaneId && leaf.paneId === aiBoundPaneId)}
-            themeConfig={themeConfig}
-            isVisible={isVisible}
-            language={language}
-            copyOnSelect={copyOnSelect}
-            allHosts={allHosts}
-            proxyProfiles={proxyProfiles}
-            autoReconnectEnabled={autoReconnectEnabled}
-            highlightRulesEnabled={highlightRulesEnabled}
-            highlightRules={highlightRules}
-            onToggleHighlights={onToggleHighlights}
-            onOpenSessionLogs={onOpenSessionLogs}
-            onAskAi={onAskAi ? (snippet) => onAskAi(leaf, snippet) : undefined}
-            broadcastTargetPaneIds={broadcastTargetPaneIds}
-            onFocus={() => onFocusPane(leaf.paneId)}
-            onUpdateStatus={(status, extra) =>
-              onUpdateLeafStatus(leaf.paneId, status, extra)
-            }
-            onTriggerReconnect={(pw) => onTriggerReconnect(leaf.paneId, pw)}
-            onSplitVertical={() => onSplitPane(leaf.paneId, "vertical", leaf)}
-            onSplitHorizontal={() =>
-              onSplitPane(leaf.paneId, "horizontal", leaf)
-            }
-            onClosePane={() => onClosePane(leaf.paneId)}
-            onSaveQuickHost={onSaveQuickHost}
-          />
-        </div>
-      ))}
-
-      {dividers.map((div) => {
-        const isVertical = div.direction === "vertical";
-        return (
+    <div className="h-full w-full p-2 bg-background overflow-hidden">
+      <div
+        ref={splitContainerRef}
+        className="relative h-full w-full overflow-hidden"
+      >
+        {leaves.map(({ leaf, x, y, w, h }) => (
           <div
-            key={div.id}
-            onMouseDown={(e) => handleMouseDownDivider(e, div)}
-            style={
-              isVertical
-                ? {
-                    left: `calc(${(div.x * 100).toFixed(4)}% - 2px)`,
-                    top: `${(div.y * 100).toFixed(4)}%`,
-                    height: `${(div.length * 100).toFixed(4)}%`,
-                  }
-                : {
-                    left: `${(div.x * 100).toFixed(4)}%`,
-                    top: `calc(${(div.y * 100).toFixed(4)}% - 2px)`,
-                    width: `${(div.length * 100).toFixed(4)}%`,
-                  }
+            key={leaf.paneId}
+            style={{
+              left: `${(x * 100).toFixed(4)}%`,
+              top: `${(y * 100).toFixed(4)}%`,
+              width: `${(w * 100).toFixed(4)}%`,
+              height: `${(h * 100).toFixed(4)}%`,
+            }}
+            className={
+              totalPanes > 1
+                ? "absolute min-w-0 min-h-0 overflow-hidden p-1"
+                : "absolute min-w-0 min-h-0 overflow-hidden"
             }
-            className={`absolute group shrink-0 bg-border hover:bg-primary/70 active:bg-primary transition-colors duration-150 z-10 flex items-center justify-center ${
-              isVertical ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize"
-            }`}
           >
-            <span
-              className={`rounded-full bg-muted-foreground/40 group-hover:bg-primary group-hover:scale-125 transition-all duration-150 pointer-events-none ${
-                isVertical ? "w-0.5 h-5" : "h-0.5 w-5"
-              }`}
+            <TerminalPane
+              leaf={leaf}
+              isActive={leaf.paneId === activePaneId}
+              showFocusBorder={totalPanes > 1}
+              paneNumber={totalPanes > 1 ? paneNumberById.get(leaf.paneId) : undefined}
+              isAiTarget={Boolean(aiBoundPaneId && leaf.paneId === aiBoundPaneId)}
+              themeConfig={themeConfig}
+              isVisible={isVisible}
+              language={language}
+              copyOnSelect={copyOnSelect}
+              allHosts={allHosts}
+              proxyProfiles={proxyProfiles}
+              autoReconnectEnabled={autoReconnectEnabled}
+              highlightRulesEnabled={highlightRulesEnabled}
+              highlightRules={highlightRules}
+              onToggleHighlights={onToggleHighlights}
+              onOpenSessionLogs={onOpenSessionLogs}
+              onAskAi={onAskAi ? (snippet) => onAskAi(leaf, snippet) : undefined}
+              broadcastTargetPaneIds={broadcastTargetPaneIds}
+              onFocus={() => onFocusPane(leaf.paneId)}
+              onUpdateStatus={(status, extra) =>
+                onUpdateLeafStatus(leaf.paneId, status, extra)
+              }
+              onTriggerReconnect={(pw) => onTriggerReconnect(leaf.paneId, pw)}
+              onSplitVertical={() => onSplitPane(leaf.paneId, "vertical", leaf)}
+              onSplitHorizontal={() =>
+                onSplitPane(leaf.paneId, "horizontal", leaf)
+              }
+              onClosePane={() => onClosePane(leaf.paneId)}
+              onSaveQuickHost={onSaveQuickHost}
             />
           </div>
-        );
-      })}
+        ))}
+
+        {dividers.map((div) => {
+          const isVertical = div.direction === "vertical";
+          return (
+            <div
+              key={div.id}
+              onMouseDown={(e) => handleMouseDownDivider(e, div)}
+              style={
+                isVertical
+                  ? {
+                      left: `calc(${(div.x * 100).toFixed(4)}% - 4px)`,
+                      top: `${(div.y * 100).toFixed(4)}%`,
+                      height: `${(div.length * 100).toFixed(4)}%`,
+                    }
+                  : {
+                      left: `${(div.x * 100).toFixed(4)}%`,
+                      top: `calc(${(div.y * 100).toFixed(4)}% - 4px)`,
+                      width: `${(div.length * 100).toFixed(4)}%`,
+                    }
+              }
+              className={`absolute group shrink-0 bg-transparent hover:bg-primary/20 active:bg-primary/30 rounded-full transition-colors duration-150 z-10 flex items-center justify-center ${
+                isVertical ? "w-2 cursor-col-resize" : "h-2 cursor-row-resize"
+              }`}
+            >
+              <span
+                className={`rounded-full bg-border group-hover:bg-primary group-hover:scale-125 transition-all duration-150 pointer-events-none ${
+                  isVertical ? "w-0.5 h-6" : "h-0.5 w-6"
+                }`}
+              />
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };

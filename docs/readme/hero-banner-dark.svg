@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="SSH Box - Modern Native SSH Client and Server Workspace">
+  <defs>
+    <linearGradient id="hb_dark_brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#4f46e5"/>
+    </linearGradient>
+    <linearGradient id="hb_dark_title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f8fafc"/>
+      <stop offset="0.58" stop-color="#cbd5e1"/>
+      <stop offset="1" stop-color="#93c5fd"/>
+    </linearGradient>
+    <linearGradient id="hb_dark_border" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b82f6" stop-opacity="0.6"/>
+      <stop offset="0.5" stop-color="#232f46"/>
+      <stop offset="1" stop-color="#10b981" stop-opacity="0.5"/>
+    </linearGradient>
+    <linearGradient id="hb_dark_cmdLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6366f1" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#22d3ee" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#34d399" stop-opacity="0.55"/>
+    </linearGradient>
+    <radialGradient id="hb_dark_glowL" cx="0.18" cy="0.22" r="0.55">
+      <stop offset="0" stop-color="#3b82f6" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#3b82f6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hb_dark_glowR" cx="0.86" cy="0.18" r="0.50">
+      <stop offset="0" stop-color="#8b5cf6" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hb_dark_glowB" cx="0.52" cy="1.0" r="0.55">
+      <stop offset="0" stop-color="#10b981" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="hb_dark_dots" x="0" y="0" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.15" fill="#233049" opacity="0.75"/>
+    </pattern>
+    <clipPath id="hb_dark_clip">
+      <rect x="0.75" y="0.75" width="1198.5" height="298.5" rx="22"/>
+    </clipPath>
+    <style>
+      @keyframes blink_hb_dark { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.08; } }
+      @keyframes pulse_hb_dark { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.88); } }
+      @keyframes driftA_hb_dark { 0%, 100% { transform: translateX(0px); } 50% { transform: translateX(-34px); } }
+      @keyframes driftB_hb_dark { 0%, 100% { transform: translateX(0px); } 50% { transform: translateX(28px); } }
+      @keyframes scan_hb_dark { 0% { transform: translateX(-260px); opacity: 0; } 20%, 80% { opacity: 0.7; } 100% { transform: translateX(1260px); opacity: 0; } }
+      .cursor_hb_dark { animation: blink_hb_dark 1.05s steps(1, end) infinite; }
+      .pulse_hb_dark { animation: pulse_hb_dark 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+      .waveA_hb_dark { animation: driftA_hb_dark 11s ease-in-out infinite; }
+      .waveB_hb_dark { animation: driftB_hb_dark 14s ease-in-out infinite; }
+      .scan_hb_dark { animation: scan_hb_dark 6.5s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#hb_dark_clip)">
+    <rect width="1200" height="300" fill="#0b0e14"/>
+    <rect width="1200" height="300" fill="url(#hb_dark_dots)"/>
+    <rect width="1200" height="300" fill="url(#hb_dark_glowL)"/>
+    <rect width="1200" height="300" fill="url(#hb_dark_glowR)"/>
+    <rect width="1200" height="300" fill="url(#hb_dark_glowB)"/>
+
+    <!-- Subtle top specular sweep -->
+    <rect class="scan_hb_dark" x="0" y="0" width="220" height="2.5" fill="url(#hb_dark_cmdLine)"/>
+
+    <!-- Subtle perspective grid lines at sides -->
+    <g stroke="#1a2335" stroke-width="1" opacity="0.55">
+      <line x1="0" y1="60" x2="1200" y2="60"/>
+      <line x1="0" y1="120" x2="1200" y2="120"/>
+      <line x1="0" y1="180" x2="1200" y2="180"/>
+      <line x1="180" y1="0" x2="180" y2="300"/>
+      <line x1="1020" y1="0" x2="1020" y2="300"/>
+    </g>
+
+    <!-- Layered animated cyber waves -->
+    <g class="waveA_hb_dark">
+      <path d="M-80 250 C140 218, 300 278, 520 244 C740 210, 960 274, 1280 232 L1280 310 L-80 310 Z" fill="#1d4ed8" opacity="0.22"/>
+    </g>
+    <g class="waveB_hb_dark">
+      <path d="M-80 264 C180 286, 360 226, 610 258 C860 290, 1020 234, 1280 256 L1280 310 L-80 310 Z" fill="#4f46e5" opacity="0.18"/>
+    </g>
+    <path d="M0 278 C240 254, 480 294, 720 268 C940 246, 1080 284, 1200 266 L1200 300 L0 300 Z" fill="#06b6d4" opacity="0.14"/>
+
+    <!-- Status pill -->
+    <g transform="translate(390 32)">
+      <rect width="420" height="30" rx="15" fill="#0f172a" fill-opacity="0.86" stroke="rgba(52,211,153,0.38)" stroke-width="1"/>
+      <circle class="pulse_hb_dark" cx="22" cy="15" r="4.2" fill="#34d399"/>
+      <text x="220" y="19.5" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11.2" font-weight="600" letter-spacing="0.8">v0.2.10  &#x00B7;  MACOS  &#x00B7;  WINDOWS  &#x00B7;  LINUX</text>
+    </g>
+
+    <!-- Brand mark + Wordmark centered -->
+    
+    <g transform="translate(392 82) scale(0.6250)">
+      <rect width="128" height="128" rx="28" fill="url(#hb_dark_brand)"/>
+      <path d="M56 64C70 64 70 36 82 36M56 64h26M56 64C70 64 70 92 82 92" fill="none" stroke="#93c5fd" stroke-width="4" stroke-linecap="round"/>
+      <path d="M26 40l24 24-24 24" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="82" y="27" width="22" height="18" rx="4" fill="#1e3a8a" stroke="#ffffff" stroke-width="3"/>
+      <rect x="82" y="55" width="22" height="18" rx="4" fill="#ffffff"/>
+      <rect x="82" y="83" width="22" height="18" rx="4" fill="#1e3a8a" stroke="#ffffff" stroke-width="3"/>
+    </g>
+    <text x="494" y="142" fill="url(#hb_dark_title)" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="68" font-weight="800" letter-spacing="-2.5">ssh box</text>
+
+    <!-- Subtitle -->
+    <text x="600" y="186" text-anchor="middle" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="500" letter-spacing="-0.1">The Modern Native SSH Client, Topology Studio &amp; AI Server Workspace</text>
+
+    <!-- Command bar pill -->
+    <g transform="translate(210 212)">
+      <rect width="780" height="44" rx="12" fill="#080b12" stroke="url(#hb_dark_cmdLine)" stroke-width="1.2"/>
+      <text x="22" y="27" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="14" font-weight="700">&#x276F;</text>
+      <text x="42" y="27" fill="#e2e8f0" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="600">ssh ops@prod-api-01</text>
+      <rect class="cursor_hb_dark" x="206" y="14" width="8" height="17" rx="1.5" fill="#38bdf8"/>
+      <line x1="234" y1="12" x2="234" y2="32" stroke="#334155" stroke-width="1"/>
+      <text x="252" y="26.5" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="500">Terminal  &#x00B7;  Topology  &#x00B7;  SFTP  &#x00B7;  Server Config  &#x00B7;  Built-in AI</text>
+    </g>
+
+    <!-- Corner cyber accents -->
+    <g stroke="#22d3ee" stroke-width="1.5" fill="none" opacity="0.45">
+      <path d="M26 42V26h16"/>
+      <path d="M1174 42V26h-16"/>
+    </g>
+  </g>
+  <rect x="0.75" y="0.75" width="1198.5" height="298.5" rx="22" fill="none" stroke="url(#hb_dark_border)" stroke-width="1.5"/>
+</svg>

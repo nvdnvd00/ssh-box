@@ -1,0 +1,411 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-label="SSH Box desktop workspace with split terminal panes, nested host sidebar, and built-in AI assistant diff preview">
+  <defs>
+    <linearGradient id="hw_dark_brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#4f46e5"/>
+    </linearGradient>
+    <linearGradient id="hw_dark_frame" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#334155"/>
+      <stop offset="0.5" stop-color="#232f46"/>
+      <stop offset="1" stop-color="#1e3a5f"/>
+    </linearGradient>
+    <linearGradient id="hw_dark_aiGlow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6366f1" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="hw_dark_clip">
+      <rect x="1" y="1" width="1198" height="678" rx="16"/>
+    </clipPath>
+    <style>
+      @keyframes blink_hw_dark { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.1; } }
+      @keyframes pulse_hw_dark { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+      @keyframes shim_hw_dark { 0%, 100% { opacity: 0.85; } 50% { opacity: 1; } }
+      .cur_hw_dark { animation: blink_hw_dark 1s steps(1, end) infinite; }
+      .dot_hw_dark { animation: pulse_hw_dark 2.1s ease-in-out infinite; }
+      .bar_hw_dark { animation: shim_hw_dark 3s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#hw_dark_clip)">
+    <!-- Base Window -->
+    <rect width="1200" height="680" fill="#0b0e14"/>
+
+    <!-- TOP TITLE / TAB BAR -->
+    <rect x="0" y="0" width="1200" height="44" fill="#080a0f"/>
+    <line x1="0" y1="44" x2="1200" y2="44" stroke="#232f46" stroke-width="1"/>
+
+    <!-- macOS traffic lights -->
+    <circle cx="22" cy="22" r="5.8" fill="#ff5f57"/>
+    <circle cx="42" cy="22" r="5.8" fill="#febc2e"/>
+    <circle cx="62" cy="22" r="5.8" fill="#28c840"/>
+
+    <!-- Mini brand mark -->
+    
+    <g transform="translate(82 11) scale(0.1719)">
+      <rect width="128" height="128" rx="28" fill="url(#hw_dark_brand)"/>
+      <path d="M56 64C70 64 70 36 82 36M56 64h26M56 64C70 64 70 92 82 92" fill="none" stroke="#93c5fd" stroke-width="4" stroke-linecap="round"/>
+      <path d="M26 40l24 24-24 24" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="82" y="27" width="22" height="18" rx="4" fill="#1e3a8a" stroke="#ffffff" stroke-width="3"/>
+      <rect x="82" y="55" width="22" height="18" rx="4" fill="#ffffff"/>
+      <rect x="82" y="83" width="22" height="18" rx="4" fill="#1e3a8a" stroke="#ffffff" stroke-width="3"/>
+    </g>
+
+    <!-- Tab 1 (Active) -->
+    <rect x="116" y="8" width="186" height="30" rx="8" fill="#101520" stroke="#232f46" stroke-width="1"/>
+    <rect x="116" y="34" width="186" height="3" rx="1.5" fill="#6366f1"/>
+    <circle class="dot_hw_dark" cx="132" cy="23" r="3.8" fill="#34d399"/>
+    <text x="144" y="27" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">prod-api-01</text>
+    <rect x="228" y="15" width="44" height="16" rx="4" fill="rgba(244,63,94,0.15)" stroke="rgba(251,113,133,0.42)" stroke-width="0.8"/>
+    <text x="250" y="26.5" text-anchor="middle" fill="#fb7185" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9" font-weight="700">PROD</text>
+    <text x="287" y="26.5" fill="#64748b" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12">&#x00D7;</text>
+
+    <!-- Tab 2 -->
+    <rect x="310" y="8" width="164" height="30" rx="8" fill="#171f30" opacity="0.65"/>
+    <g transform="translate(323 16) scale(0.5417)">
+    <path d="M3 6a2 2 0 012-2h5l2 2h7a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z" fill="#fbbf24"/>
+  </g>
+    <text x="342" y="27" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="500">SFTP &#x00B7; prod-api-01</text>
+
+    <!-- Tab 3 -->
+    <rect x="482" y="8" width="136" height="30" rx="8" fill="#171f30" opacity="0.65"/>
+    <circle cx="497" cy="23" r="4.5" fill="none" stroke="#22d3ee" stroke-width="1.6"/>
+    <text x="508" y="27" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="500">Topology Map</text>
+
+    <!-- New tab + -->
+    <rect x="626" y="10" width="26" height="26" rx="7" fill="#171f30" opacity="0.7"/>
+    <text x="639" y="28" text-anchor="middle" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400">+</text>
+
+    <!-- Right Quick Connect & Drawer toggles -->
+    <rect x="916" y="9" width="174" height="26" rx="7" fill="#101520" stroke="#232f46" stroke-width="1"/>
+    <circle cx="932" cy="22" r="4.5" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+    <line x1="935.5" y1="25.5" x2="938.5" y2="28.5" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round"/>
+    <text x="945" y="26" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5">Quick Connect</text>
+    <rect x="1050" y="13" width="32" height="18" rx="4" fill="#1c2538"/>
+    <text x="1066" y="25.5" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="600">&#x2318;K</text>
+
+    <rect x="1100" y="9" width="84" height="26" rx="7" fill="rgba(139,92,246,0.15)" stroke="rgba(167,139,250,0.40)" stroke-width="1"/>
+    <g transform="translate(1110 15.5) scale(0.5417)">
+    <path d="M12 2l2.1 6.9L21 11l-6.9 2.1L12 20l-2.1-6.9L3 11l6.9-2.1L12 2z" fill="#a78bfa"/>
+  </g>
+    <text x="1128" y="26" fill="#a78bfa" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700">AI Active</text>
+
+    <!-- ================================================================ -->
+    <!-- LEFT HOST SIDEBAR                                                -->
+    <!-- ================================================================ -->
+    <rect x="0" y="44" width="228" height="606" fill="#080a0f"/>
+    <line x1="228" y1="44" x2="228" y2="650" stroke="#232f46" stroke-width="1"/>
+
+    <!-- Search hosts -->
+    <rect x="12" y="56" width="204" height="30" rx="8" fill="#101520" stroke="#232f46" stroke-width="1"/>
+    <text x="24" y="75" fill="#64748b" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5">Search hosts or notes...</text>
+
+    <!-- Quick Nav Pills -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="600">
+      <rect x="12" y="96" width="64" height="24" rx="6" fill="rgba(59,130,246,0.15)" stroke="rgba(96,165,250,0.40)" stroke-width="0.9"/>
+      <text x="44" y="112" text-anchor="middle" fill="#93c5fd">Hosts</text>
+      <rect x="82" y="96" width="66" height="24" rx="6" fill="#171f30"/>
+      <text x="115" y="112" text-anchor="middle" fill="#94a3b8">Snippets</text>
+      <rect x="154" y="96" width="62" height="24" rx="6" fill="#171f30"/>
+      <text x="185" y="112" text-anchor="middle" fill="#94a3b8">Logs</text>
+    </g>
+
+    <!-- Section: Nested Folder Production -->
+    <text x="16" y="146" fill="#64748b" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="0.9">SERVERS (6)</text>
+    <text x="16" y="170" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">&#x25BE;</text>
+    <g transform="translate(28 159) scale(0.5417)">
+    <path d="M3 6a2 2 0 012-2h5l2 2h7a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z" fill="#60a5fa"/>
+  </g>
+    <text x="46" y="170" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Production</text>
+    <text x="206" y="170" text-anchor="end" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">3</text>
+
+    <!-- Selected Host: prod-api-01 -->
+    <rect x="12" y="180" width="204" height="52" rx="9" fill="#171f30" stroke="rgba(52,211,153,0.38)" stroke-width="1"/>
+    <circle class="dot_hw_dark" cx="26" cy="198" r="3.8" fill="#34d399"/>
+    <text x="36" y="202" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="700">prod-api-01</text>
+    <!-- Amber note indicator dot -->
+    <circle cx="200" cy="198" r="3.5" fill="#fbbf24"/>
+    <text x="36" y="220" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.4">ops@10.24.0.11</text>
+    <rect x="132" y="209" width="72" height="16" rx="4" fill="rgba(6,182,212,0.13)" stroke="rgba(34,211,238,0.36)" stroke-width="0.7"/>
+    <text x="168" y="220" text-anchor="middle" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="8.4" font-weight="700">via Bastion</text>
+
+    <!-- Host: prod-api-02 -->
+    <rect x="12" y="238" width="204" height="46" rx="9" fill="#101520" opacity="0.65"/>
+    <circle cx="26" cy="255" r="3.4" fill="#34d399"/>
+    <text x="36" y="259" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600">prod-api-02</text>
+    <text x="36" y="275" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">ops@10.24.0.12</text>
+
+    <!-- Host: pg-primary -->
+    <rect x="12" y="290" width="204" height="46" rx="9" fill="#101520" opacity="0.65"/>
+    <circle cx="26" cy="307" r="3.4" fill="#34d399"/>
+    <text x="36" y="311" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600">pg-primary</text>
+    <circle cx="200" cy="307" r="3" fill="#fbbf24"/>
+    <text x="36" y="327" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">dba@10.24.1.10</text>
+
+    <!-- Nested Folder: Edge Mesh -->
+    <text x="16" y="362" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">&#x25BE;</text>
+    <g transform="translate(28 351) scale(0.5417)">
+    <path d="M3 6a2 2 0 012-2h5l2 2h7a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z" fill="#a78bfa"/>
+  </g>
+    <text x="46" y="362" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600">Edge Mesh</text>
+    <text x="206" y="362" text-anchor="end" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">2</text>
+
+    <rect x="12" y="372" width="204" height="46" rx="9" fill="#101520" opacity="0.65"/>
+    <circle cx="26" cy="389" r="3.4" fill="#22d3ee"/>
+    <text x="36" y="393" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600">bastion-eu</text>
+    <rect x="144" y="382" width="62" height="15" rx="4" fill="rgba(139,92,246,0.15)"/>
+    <text x="175" y="393" text-anchor="middle" fill="#a78bfa" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="8.5" font-weight="700">Jump</text>
+    <text x="36" y="409" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">ops@198.51.100.4</text>
+
+    <rect x="12" y="424" width="204" height="46" rx="9" fill="#101520" opacity="0.65"/>
+    <circle cx="26" cy="441" r="3.4" fill="#64748b"/>
+    <text x="36" y="445" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600">edge-gw-01</text>
+    <text x="36" y="461" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">deploy@10.24.0.2</text>
+
+    <!-- Bottom Sidebar Card: Active Port Forward -->
+    <rect x="12" y="530" width="204" height="106" rx="10" fill="#101520" stroke="#232f46" stroke-width="1"/>
+    <text x="24" y="550" fill="#64748b" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.8">ACTIVE TUNNELS</text>
+    <circle class="dot_hw_dark" cx="198" cy="546" r="3.2" fill="#34d399"/>
+    <text x="24" y="572" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">L :5432 &#x2192; pg-primary</text>
+    <text x="24" y="589" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">SOCKS5 &#x00B7; healthy 18ms</text>
+    <line x1="24" y1="602" x2="204" y2="602" stroke="#232f46" stroke-width="1"/>
+    <text x="24" y="621" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="600">~/.ssh/config synced</text>
+
+    <!-- ================================================================ -->
+    <!-- CENTER SPLIT WORKSPACE (PANE #1 & PANE #2)                       -->
+    <!-- ================================================================ -->
+    <rect x="228" y="44" width="660" height="606" fill="#0b0e14"/>
+
+    <!-- PANE #1: Remote SSH -->
+    <g transform="translate(240 56)">
+      <rect width="314" height="582" rx="11" fill="#0d111a" stroke="#6366f1" stroke-width="1.3"/>
+      <rect width="314" height="32" rx="11" fill="#111726"/>
+      <rect y="20" width="314" height="12" fill="#111726"/>
+      <line x1="0" y1="32" x2="314" y2="32" stroke="#1e293b" stroke-width="1"/>
+      <circle cx="15" cy="16" r="3.5" fill="#34d399"/>
+      <text x="26" y="20" fill="#e2e8f0" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">ops@prod-api-01</text>
+      <rect x="200" y="8" width="26" height="16" rx="4" fill="#1e293b"/>
+      <text x="213" y="19.5" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">#1</text>
+      <rect x="232" y="8" width="70" height="16" rx="4" fill="rgba(139,92,246,0.22)" stroke="rgba(167,139,250,0.45)" stroke-width="0.8"/>
+      <text x="267" y="19.5" text-anchor="middle" fill="#c4b5fd" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9" font-weight="700">&#x2726; AI</text>
+
+      <!-- Terminal Lines -->
+      <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2">
+        <text x="14" y="56" fill="#38bdf8">ops@prod-api-01</text>
+        <text x="111" y="56" fill="#64748b">:</text>
+        <text x="118" y="56" fill="#a78bfa">/srv/acme-api</text>
+        <text x="14" y="73" fill="#34d399">$</text>
+        <text x="26" y="73" fill="#f1f5f9">docker ps --format "table {{.Names}}"</text>
+
+        <text x="14" y="96" fill="#64748b">NAMES</text>
+        <text x="122" y="96" fill="#64748b">STATUS</text>
+        <text x="196" y="96" fill="#64748b">PORTS</text>
+        <text x="14" y="114" fill="#e2e8f0">api-gateway</text>
+        <text x="122" y="114" fill="#34d399">Up 6d (ok)</text>
+        <text x="196" y="114" fill="#94a3b8">:443</text>
+        <text x="14" y="132" fill="#e2e8f0">worker-queue</text>
+        <text x="122" y="132" fill="#34d399">Up 6d (ok)</text>
+        <text x="196" y="132" fill="#94a3b8">:8081</text>
+        <text x="14" y="150" fill="#e2e8f0">nginx-edge</text>
+        <text x="122" y="150" fill="#34d399">Up 14d (ok)</text>
+        <text x="196" y="150" fill="#94a3b8">:80</text>
+
+        <line x1="14" y1="168" x2="300" y2="168" stroke="#1e293b" stroke-width="1"/>
+        <text x="14" y="190" fill="#34d399">$</text>
+        <text x="26" y="190" fill="#f1f5f9">journalctl -u nginx -n 6 --no-pager</text>
+
+        <!-- Highlighted log lines -->
+        <rect x="12" y="204" width="38" height="15" rx="3" fill="rgba(244,63,94,0.22)" stroke="rgba(251,113,133,0.45)" stroke-width="0.7"/>
+        <text x="31" y="215" text-anchor="middle" fill="#fda4af" font-size="8.7" font-weight="700">PROD</text>
+        <text x="56" y="215" fill="#cbd5e1">upstream pool=v2 active=4</text>
+
+        <rect x="12" y="226" width="38" height="15" rx="3" fill="rgba(245,158,11,0.22)" stroke="rgba(251,191,36,0.45)" stroke-width="0.7"/>
+        <text x="31" y="237" text-anchor="middle" fill="#fde68a" font-size="8.7" font-weight="700">WARN</text>
+        <text x="56" y="237" fill="#cbd5e1">worker_connections near 1024</text>
+
+        <rect x="12" y="248" width="38" height="15" rx="3" fill="rgba(16,185,129,0.20)" stroke="rgba(52,211,153,0.45)" stroke-width="0.7"/>
+        <text x="31" y="259" text-anchor="middle" fill="#6ee7b7" font-size="8.7" font-weight="700">INFO</text>
+        <text x="56" y="259" fill="#cbd5e1">tls cert valid (68d left)</text>
+
+        <rect x="12" y="270" width="38" height="15" rx="3" fill="rgba(16,185,129,0.20)" stroke="rgba(52,211,153,0.45)" stroke-width="0.7"/>
+        <text x="31" y="281" text-anchor="middle" fill="#6ee7b7" font-size="8.7" font-weight="700">OK</text>
+        <text x="56" y="281" fill="#cbd5e1">healthcheck /readyz 200 (11ms)</text>
+
+        <text x="14" y="310" fill="#34d399">$</text>
+        <text x="26" y="310" fill="#94a3b8">ssh-agent: key ed25519 loaded</text>
+
+        <text x="14" y="334" fill="#38bdf8">ops@prod-api-01</text>
+        <text x="111" y="334" fill="#64748b">:</text>
+        <text x="118" y="334" fill="#a78bfa">/srv/acme-api</text>
+        <text x="14" y="352" fill="#34d399">$</text>
+        <text x="26" y="352" fill="#f1f5f9">nginx -t &amp;&amp; systemctl reload</text>
+        <rect class="cur_hw_dark" x="206" y="340" width="7" height="14" rx="1" fill="#38bdf8"/>
+      </g>
+
+      <!-- Auto-reconnect / tmux footer badge inside pane -->
+      <rect x="12" y="534" width="290" height="34" rx="8" fill="#131a29" stroke="#232f46" stroke-width="1"/>
+      <text x="24" y="555" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">tmux: main  &#x00B7;  Session log: on</text>
+      <text x="292" y="555" text-anchor="end" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="600">12ms RTT</text>
+    </g>
+
+    <!-- PANE #2: Local Shell & Health Monitor -->
+    <g transform="translate(562 56)">
+      <rect width="314" height="582" rx="11" fill="#0d111a" stroke="#1e293b" stroke-width="1"/>
+      <rect width="314" height="32" rx="11" fill="#111726"/>
+      <rect y="20" width="314" height="12" fill="#111726"/>
+      <line x1="0" y1="32" x2="314" y2="32" stroke="#1e293b" stroke-width="1"/>
+      <circle cx="15" cy="16" r="3.5" fill="#38bdf8"/>
+      <text x="26" y="20" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">Local zsh (acme-cloud)</text>
+      <rect x="276" y="8" width="26" height="16" rx="4" fill="#1e293b"/>
+      <text x="289" y="19.5" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">#2</text>
+
+      <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2">
+        <text x="14" y="56" fill="#34d399">$</text>
+        <text x="26" y="56" fill="#f1f5f9">curl -s localhost:8080/health</text>
+        <text x="14" y="76" fill="#9ece6a">{"status":"healthy","db":"ok"}</text>
+
+        <text x="14" y="106" fill="#34d399">$</text>
+        <text x="26" y="106" fill="#f1f5f9">acme-cli cluster status</text>
+
+        <text x="14" y="132" fill="#94a3b8">CPU</text>
+        <rect class="bar_hw_dark" x="56" y="122" width="68" height="10" rx="3" fill="#22d3ee"/>
+        <rect x="124" y="122" width="106" height="10" rx="3" fill="#1e293b"/>
+        <text x="238" y="132" fill="#22d3ee" font-weight="700">24%</text>
+
+        <text x="14" y="154" fill="#94a3b8">RAM</text>
+        <rect class="bar_hw_dark" x="56" y="144" width="84" height="10" rx="3" fill="#a78bfa"/>
+        <rect x="140" y="144" width="90" height="10" rx="3" fill="#1e293b"/>
+        <text x="238" y="154" fill="#a78bfa" font-weight="700">39%</text>
+
+        <text x="14" y="176" fill="#94a3b8">DISK</text>
+        <rect x="56" y="166" width="102" height="10" rx="3" fill="#34d399"/>
+        <rect x="158" y="166" width="72" height="10" rx="3" fill="#1e293b"/>
+        <text x="238" y="176" fill="#34d399" font-weight="700">58%</text>
+
+        <line x1="14" y1="198" x2="300" y2="198" stroke="#1e293b" stroke-width="1"/>
+        <text x="14" y="220" fill="#64748b">NODE</text>
+        <text x="122" y="220" fill="#64748b">ROLE</text>
+        <text x="210" y="220" fill="#64748b">LAT</text>
+        <text x="14" y="240" fill="#e2e8f0">bastion-eu</text>
+        <text x="122" y="240" fill="#22d3ee">jump</text>
+        <text x="210" y="240" fill="#34d399">9ms</text>
+        <text x="14" y="259" fill="#e2e8f0">prod-api-01</text>
+        <text x="122" y="259" fill="#a78bfa">api</text>
+        <text x="210" y="259" fill="#34d399">12ms</text>
+        <text x="14" y="278" fill="#e2e8f0">prod-api-02</text>
+        <text x="122" y="278" fill="#a78bfa">api</text>
+        <text x="210" y="278" fill="#34d399">13ms</text>
+        <text x="14" y="297" fill="#e2e8f0">pg-primary</text>
+        <text x="122" y="297" fill="#fbbf24">db</text>
+        <text x="210" y="297" fill="#34d399">18ms</text>
+
+        <!-- Sparkline inside pane #2 -->
+        <text x="14" y="330" fill="#64748b" font-size="9.5">NETWORK RX/TX (LIVE)</text>
+        <rect x="14" y="340" width="286" height="86" rx="8" fill="#090d16" stroke="#1e293b" stroke-width="1"/>
+        <path d="M22 410 L54 398 L86 402 L118 378 L150 385 L182 364 L214 374 L246 356 L278 368 L286 362" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M22 410 L54 398 L86 402 L118 378 L150 385 L182 364 L214 374 L246 356 L278 368 L286 362 L286 418 L22 418 Z" fill="#22d3ee" opacity="0.14"/>
+        <path d="M22 414 L54 410 L86 408 L118 400 L150 403 L182 396 L214 398 L246 390 L278 395 L286 391" fill="none" stroke="#34d399" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="24" y="357" fill="#22d3ee" font-size="9">RX 14.8 MB/s</text>
+        <text x="116" y="357" fill="#34d399" font-size="9">TX 3.2 MB/s</text>
+      </g>
+
+      <!-- Bottom workspace badge -->
+      <rect x="12" y="534" width="290" height="34" rx="8" fill="#131a29" stroke="#232f46" stroke-width="1"/>
+      <text x="24" y="555" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">Split Workspace  &#x00B7;  Search: Aa / \b / .*</text>
+    </g>
+
+    <!-- ================================================================ -->
+    <!-- RIGHT AI ASSISTANT DRAWER                                        -->
+    <!-- ================================================================ -->
+    <rect x="888" y="44" width="312" height="606" fill="#101520"/>
+    <rect x="888" y="44" width="312" height="150" fill="url(#hw_dark_aiGlow)"/>
+    <line x1="888" y1="44" x2="888" y2="650" stroke="#232f46" stroke-width="1"/>
+
+    <!-- Drawer Header -->
+    <g transform="translate(904 59) scale(0.6667)">
+    <path d="M12 2l2.1 6.9L21 11l-6.9 2.1L12 20l-2.1-6.9L3 11l6.9-2.1L12 2z" fill="#a78bfa"/>
+  </g>
+    <text x="926" y="72" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">AI Assistant</text>
+    <rect x="1108" y="57" width="76" height="22" rx="11" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.38)" stroke-width="0.9"/>
+    <circle class="dot_hw_dark" cx="1122" cy="68" r="3" fill="#34d399"/>
+    <text x="1132" y="72" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">Ready</text>
+    <line x1="888" y1="90" x2="1200" y2="90" stroke="#232f46" stroke-width="1"/>
+
+    <!-- User prompt bubble -->
+    <rect x="904" y="104" width="280" height="52" rx="10" fill="#171f30" stroke="#232f46" stroke-width="0.8"/>
+    <text x="916" y="126" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Raise nginx worker_connections</text>
+    <text x="916" y="143" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">to fix the WARN on prod-api-01.</text>
+
+    <!-- Suggested edit pill -->
+    <rect x="904" y="170" width="280" height="34" rx="8" fill="rgba(6,182,212,0.13)" stroke="rgba(34,211,238,0.36)" stroke-width="0.9"/>
+    <text x="916" y="191" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700">Suggested Edit &#x00B7; nginx.conf</text>
+    <text x="1174" y="191" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">Diff</text>
+
+    <!-- Diff Preview Card -->
+    <rect x="904" y="216" width="280" height="156" rx="10" fill="#0b0f18" stroke="#232f46" stroke-width="1"/>
+    <text x="916" y="237" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8" font-weight="600">/srv/acme-api/nginx.conf</text>
+    <line x1="904" y1="247" x2="1184" y2="247" stroke="#232f46" stroke-width="0.9"/>
+    <text x="916" y="269" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">events {</text>
+    <rect x="905" y="278" width="278" height="24" fill="rgba(244,63,94,0.16)"/>
+    <text x="916" y="294" fill="#fda4af" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="600">- worker_connections 1024;</text>
+    <rect x="905" y="304" width="278" height="24" fill="rgba(16,185,129,0.16)"/>
+    <text x="916" y="320" fill="#6ee7b7" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10" font-weight="600">+ worker_connections 4096;</text>
+    <text x="916" y="346" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">  multi_accept on;</text>
+    <text x="916" y="362" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10">}</text>
+
+    <!-- Production Confirmation Card -->
+    <rect x="904" y="388" width="280" height="128" rx="10" fill="rgba(244,63,94,0.15)" stroke="rgba(251,113,133,0.42)" stroke-width="1.1"/>
+    <g transform="translate(916 402) scale(0.6667)">
+    <path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z" fill="none" stroke="#fb7185" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M9 12l2 2 4-4" fill="none" stroke="#fb7185" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+    <text x="938" y="414" fill="#fb7185" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="800">Production Confirmation</text>
+    <text x="916" y="436" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8">Review changes with automatic</text>
+    <text x="916" y="452" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.8">backup before applying.</text>
+
+    <!-- Action Buttons -->
+    <rect x="916" y="468" width="136" height="32" rx="7" fill="#10b981"/>
+    <text x="984" y="488" text-anchor="middle" fill="#022c22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="800">Apply &amp; Backup</text>
+    <rect x="1060" y="468" width="112" height="32" rx="7" fill="#101520" stroke="#334155" stroke-width="0.9"/>
+    <text x="1116" y="488" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="600">Rollback</text>
+
+    <!-- Privacy badge -->
+    <rect x="904" y="532" width="280" height="44" rx="9" fill="#171f30" stroke="#232f46" stroke-width="0.9"/>
+    <g transform="translate(916 546) scale(0.6250)">
+    <rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="#fbbf24" stroke-width="2"/>
+    <path d="M8 11V8a4 4 0 118 0v3" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round"/>
+  </g>
+    <text x="938" y="551" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Privacy First</text>
+    <text x="938" y="566" fill="#fbbf24" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5">Sensitive values stay masked</text>
+
+    <!-- Input Box -->
+    <rect x="904" y="590" width="280" height="44" rx="10" fill="#0b0e14" stroke="#232f46" stroke-width="1"/>
+    <text x="916" y="616" fill="#64748b" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.2">Ask about prod-api-01...</text>
+    <rect x="1152" y="600" width="24" height="24" rx="6" fill="#6366f1"/>
+    <path d="M1164 617v-10M1160 611l4-4 4 4" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- ================================================================ -->
+    <!-- BOTTOM STATUS BAR                                                -->
+    <!-- ================================================================ -->
+    <rect x="0" y="650" width="1200" height="30" fill="#080a0f"/>
+    <line x1="0" y1="650" x2="1200" y2="650" stroke="#232f46" stroke-width="1"/>
+    <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" fill="#94a3b8">
+      <circle cx="18" cy="665" r="3.2" fill="#34d399"/>
+      <text x="28" y="668.5">Connected</text>
+      <text x="108" y="668.5">&#x00B7;</text>
+      <text x="124" y="668.5">CPU 24%</text>
+      <text x="194" y="668.5">&#x00B7;</text>
+      <text x="210" y="668.5">RAM 6.2 / 16 GB</text>
+      <text x="334" y="668.5">&#x00B7;</text>
+      <text x="350" y="668.5" fill="#22d3ee">RX 14.8 MB/s</text>
+      <text x="448" y="668.5" fill="#34d399">TX 3.2 MB/s</text>
+    </g>
+    <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2">
+      <g transform="translate(994 658) scale(0.5417)">
+    <rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="#34d399" stroke-width="2"/>
+    <path d="M8 11V8a4 4 0 118 0v3" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round"/>
+  </g>
+      <text x="1014" y="668.5" fill="#cbd5e1">System Keychain</text>
+    </g>
+  </g>
+  <rect x="0.75" y="0.75" width="1198.5" height="678.5" rx="16" fill="none" stroke="url(#hw_dark_frame)" stroke-width="1.5"/>
+</svg>

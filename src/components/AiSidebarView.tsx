@@ -320,7 +320,7 @@ const CommandCard: React.FC<{
         </div>
       )}
       {cmdOutput !== null && (
-        <div className="border-t border-border/70 bg-black/30 ai-msg-enter">
+        <div className="border-t border-border/70 bg-secondary/75 ai-msg-enter">
           <div className="px-2.5 py-1 text-[10px] text-muted-foreground border-b border-border/40 flex items-center justify-between">
             <span>{t.aiCommandOutputLabel}</span>
             <button
@@ -331,7 +331,7 @@ const CommandCard: React.FC<{
               ×
             </button>
           </div>
-          <pre className="p-2.5 text-[10px] font-mono text-emerald-200/90 max-h-48 overflow-auto whitespace-pre-wrap break-all select-text">
+          <pre className="p-2.5 text-[10px] font-mono text-foreground max-h-48 overflow-auto whitespace-pre-wrap break-all select-text">
             {cmdOutput}
           </pre>
         </div>

@@ -10,6 +10,7 @@ import {
   KeyRound,
   LayoutGrid,
   Minus,
+  Monitor,
   Moon,
   Plus,
   RotateCcw,
@@ -31,9 +32,14 @@ import {
   AppLanguage,
   AppSettingsConfig,
   AppThemeId,
+  AppThemeMode,
   DEFAULT_APP_SETTINGS,
   DEFAULT_THEME_CONFIG,
+  getSystemPrefersDark,
+  resolveEffectiveAppTheme,
   resolveTerminalFontCss,
+  selectAppSurfaceTheme,
+  setAppThemeMode,
   TERMINAL_FONT_FAMILIES,
   TERMINAL_PRESETS,
   TerminalCursorStyle,
@@ -430,24 +436,101 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
 
                 <section className="space-y-2.5">
                   <h2 className="text-[13px] font-semibold text-foreground px-1">
-                    Application Surface Theme
+                    {i18n.settingsAppearanceModeTitle}
+                  </h2>
+                  <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60 overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                          {themeConfig.themeMode === "light" ? (
+                            <Sun className="w-4 h-4" />
+                          ) : themeConfig.themeMode === "dark" ? (
+                            <Moon className="w-4 h-4" />
+                          ) : (
+                            <Monitor className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-[13px] font-medium text-foreground">
+                            {i18n.settingsAppearanceModeTitle}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {i18n.settingsAppearanceModeDesc}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 bg-secondary/70 p-1 rounded-xl border border-border/70">
+                        {(
+                          [
+                            {
+                              id: "dark" as AppThemeMode,
+                              label: i18n.settingsThemeModeDark,
+                              icon: <Moon className="w-3.5 h-3.5" />,
+                            },
+                            {
+                              id: "light" as AppThemeMode,
+                              label: i18n.settingsThemeModeLight,
+                              icon: <Sun className="w-3.5 h-3.5" />,
+                            },
+                            {
+                              id: "system" as AppThemeMode,
+                              label: i18n.settingsThemeModeSystem,
+                              icon: <Monitor className="w-3.5 h-3.5" />,
+                            },
+                          ] as const
+                        ).map((modeOpt) => {
+                          const active = themeConfig.themeMode === modeOpt.id;
+                          return (
+                            <button
+                              key={modeOpt.id}
+                              type="button"
+                              onClick={() =>
+                                onChangeTheme((prev) =>
+                                  setAppThemeMode(
+                                    prev,
+                                    modeOpt.id,
+                                    getSystemPrefersDark(),
+                                  ),
+                                )
+                              }
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                active
+                                  ? "bg-primary text-primary-foreground shadow-xs"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {modeOpt.icon}
+                              <span>{modeOpt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="space-y-2.5">
+                  <h2 className="text-[13px] font-semibold text-foreground px-1">
+                    {i18n.settingsSurfaceThemeTitle}
                   </h2>
                   <p className="text-xs text-muted-foreground px-1">
-                    Controls the application window, sidebar, cards, and modals
-                    independently of the SSH/Local terminal canvas.
+                    {i18n.settingsSurfaceThemeDesc}
                   </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
                     {APP_THEMES.map((t) => {
-                      const active = themeConfig.appTheme === t.id;
+                      const active =
+                        resolveEffectiveAppTheme(
+                          themeConfig,
+                          getSystemPrefersDark(),
+                        ) === t.id;
                       return (
                         <button
                           key={t.id}
                           type="button"
                           onClick={() =>
-                            onChangeTheme((prev) => ({
-                              ...prev,
-                              appTheme: t.id as AppThemeId,
-                            }))
+                            onChangeTheme((prev) =>
+                              selectAppSurfaceTheme(prev, t.id as AppThemeId),
+                            )
                           }
                           className={`group flex flex-col gap-2.5 p-3 rounded-2xl border text-left transition-all duration-200 cursor-pointer ${
                             active
@@ -484,7 +567,11 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                                 {t.swatches.map((hex, i) => (
                                   <span
                                     key={i}
-                                    className="w-2 h-2 rounded-full border border-white/15"
+                                    className={`w-2 h-2 rounded-full border ${
+                                      t.mode === "light"
+                                        ? "border-black/15"
+                                        : "border-white/15"
+                                    }`}
                                     style={{ backgroundColor: hex }}
                                   />
                                 ))}
@@ -547,11 +634,24 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                           {/* Theme Title + Active Checkmark */}
                           <div className="flex items-center justify-between gap-2 w-full px-0.5">
                             <div className="min-w-0">
-                              <div
-                                className="text-[13px] font-semibold truncate"
-                                style={{ color: t.fgHex }}
-                              >
-                                {t.name}
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="text-[13px] font-semibold truncate"
+                                  style={{ color: t.fgHex }}
+                                >
+                                  {t.name}
+                                </span>
+                                <span
+                                  className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wide shrink-0"
+                                  style={{
+                                    backgroundColor: t.secondaryHex,
+                                    color: t.mutedFgHex,
+                                  }}
+                                >
+                                  {t.mode === "light"
+                                    ? i18n.settingsThemeModeLight
+                                    : i18n.settingsThemeModeDark}
+                                </span>
                               </div>
                               <div
                                 className="text-[11px] truncate"
@@ -579,17 +679,16 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
 
                 <section className="space-y-2.5">
                   <h2 className="text-[13px] font-semibold text-foreground px-1">
-                    Interface Accent Color
+                    {i18n.settingsAccentColorTitle}
                   </h2>
                   <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60 overflow-hidden">
                     <div className="flex items-center justify-between px-4 py-3.5">
                       <div>
                         <div className="text-[13px] font-medium text-foreground">
-                          Primary Highlight & Telemetry Accent
+                          {i18n.settingsAccentColorLabel}
                         </div>
                         <div className="text-[11px] text-muted-foreground">
-                          Applied to active navigation pills, switches, and
-                          primary action buttons
+                          {i18n.settingsAccentColorDesc}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -614,7 +713,13 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                               style={{ backgroundColor: acc.swatchHex }}
                             >
                               {active && (
-                                <Check className="w-3.5 h-3.5 text-black stroke-[2.5]" />
+                                <Check
+                                  className={`w-3.5 h-3.5 stroke-[2.5] ${
+                                    acc.id === "amber" || acc.id === "monokai"
+                                      ? "text-black"
+                                      : "text-white"
+                                  }`}
+                                />
                               )}
                             </button>
                           );

@@ -2,6 +2,13 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.2.10] - 2026-12-24
+
+### Added
+- **Cluster Topology Map**: Visual network & cluster map workspace under **Resources** with sticky clusters/groups, machine & virtual service presets (`Internet`, `Load Balancer`, `Firewall`, `Gateway`, `Database`, `Cache`, `Storage`, `Service`), smart auto-route overlays from SSH Jump (`ProxyJump`) & Port Forwarding rules, customizable curved/straight/orthogonal edges with draggable anchors, Inspector panel, 40-step Undo/Redo (`⌘Z`/`⌘⇧Z`), and JSON export/import bundles.
+- **Topology AI Assistant (8 Scoped MCP Tools & Live Diff Preview)**: Dedicated `topology` workspace scope inside the AI Drawer (isolated from the 19 host tools) exposing `get_topology_context`, `list_topology_inventory` (with `isConnected` status & redacted host notes toggle), `get_host_notes`, `get_topology_diagram`, `audit_topology_diagram`, `get_topology_auto_routes`, and `propose_topology_patch` with deterministic incremental/layered layout and live ghost/diff preview on `TopologyCanvas` before clicking **Apply**.
+- **Live Multi-Host Topology Discovery (`discover_live_topology`)**: Fixed read-only POSIX probes (`ss`/`lsof`/`netstat` listening & `ESTABLISHED` TCP, interface IPs filtering loopback/Docker/macOS VM bridges, and compact Docker published ports) restricted strictly to active SSH sessions (max 5 hosts, concurrency 3, 15s/host, 45s total), gated by a dedicated **Discovery Approval Card** with per-host checkboxes and `PROD` badges/warnings, bidirectional edge inference (`confirmed` solid vs `inferred` dashed), secret redaction, `<untrusted_topology_discovery>` wrapping, and persistent Audit Log entries.
+
 ## [0.2.9] - 2026-12-24
 
 ### Added

@@ -583,6 +583,112 @@ export interface AppI18nStrings {
   machineNoteToolbarCode: string;
   machineNoteToolbarCodeBlock: string;
   machineNoteToolbarChecklist: string;
+  navTopology: string;
+  topoTitle: string;
+  topoNewDiagram: string;
+  topoDefaultName: string;
+  topoRename: string;
+  topoDeleteDiagram: string;
+  topoDeleteConfirm: string;
+  topoAddGroup: string;
+  topoAddService: string;
+  topoAutoRoutes: string;
+  topoAutoArrange: string;
+  topoFitView: string;
+  topoImportJson: string;
+  topoExportJson: string;
+  topoImportSuccess: string;
+  topoExportSuccess: string;
+  topoPaletteMachines: string;
+  topoPaletteServices: string;
+  topoPaletteSearch: string;
+  topoAddFolderCluster: string;
+  topoAlreadyOnMap: string;
+  topoEmptyTitle: string;
+  topoEmptyDesc: string;
+  topoCreateFirst: string;
+  topoCanvasHint: string;
+  topoConnectDragHint: string;
+  topoUnlinkedHost: string;
+  topoRelinkHost: string;
+  topoSelectHostPlaceholder: string;
+  topoRemoveFromMap: string;
+  topoNodeLabel: string;
+  topoNodeSubtitle: string;
+  topoNodeIcon: string;
+  topoColor: string;
+  topoEdgeTitle: string;
+  topoEdgeLabel: string;
+  topoEdgeLabelPlaceholder: string;
+  topoEdgeDirection: string;
+  topoEdgeForward: string;
+  topoEdgeBoth: string;
+  topoEdgeNone: string;
+  topoEdgeStyle: string;
+  topoEdgeSolid: string;
+  topoEdgeDashed: string;
+  topoEdgeSwap: string;
+  topoEdgeDelete: string;
+  topoGroupTitle: string;
+  topoGroupName: string;
+  topoGroupMembers: string;
+  topoGroupDelete: string;
+  topoGroupDeleteHint: string;
+  topoNodeDetails: string;
+  topoGroupDetails: string;
+  topoConnectSsh: string;
+  topoSaving: string;
+  topoSaved: string;
+  topoModeSelect: string;
+  topoModePan: string;
+  topoSelectedCount: string;
+  topoGroupSelection: string;
+  topoUngroupSelection: string;
+  topoDetachFromGroup: string;
+  topoFitGroupToMembers: string;
+  topoEdgeRouting: string;
+  topoEdgeCurved: string;
+  topoEdgeStraight: string;
+  topoEdgeOrthogonal: string;
+  topoEdgeResetShape: string;
+  topoEdgeDragHandleHint: string;
+  topoBorderConnectHint: string;
+  topoUndo: string;
+  topoRedo: string;
+  topoAiButton: string;
+  topoAiShareNotes: string;
+  topoAiShareNotesHint: string;
+  topoAiNoDiagram: string;
+  topoAiProposalCreate: string;
+  topoAiProposalUpdate: string;
+  topoAiProposalApply: string;
+  topoAiProposalReject: string;
+  topoAiProposalOps: string;
+  topoAiPreviewBanner: string;
+  topoAiStaleDiagram: string;
+  topoAiNewBadge: string;
+  topoAiRemovedBadge: string;
+  topoAiUpdatedBadge: string;
+  topoAiWarnings: string;
+  topoAiTuiRestartHint: string;
+  topoAiScopeNotice: string;
+  topoAiStarterBuildTitle: string;
+  topoAiStarterBuildDesc: string;
+  topoAiStarterNotesTitle: string;
+  topoAiStarterNotesDesc: string;
+  topoAiStarterFrontTitle: string;
+  topoAiStarterFrontDesc: string;
+  topoAiStarterLayoutTitle: string;
+  topoAiStarterLayoutDesc: string;
+  topoAiQuickBuild: string;
+  topoAiQuickNotes: string;
+  topoAiQuickFront: string;
+  topoAiQuickLayout: string;
+  topoAiDiscoverTitle: string;
+  topoAiDiscoverDesc: string;
+  topoAiDiscoverProdWarn: string;
+  topoAiDiscoverScan: string;
+  topoAiDiscoverDeny: string;
 }
 
 const VI_STRINGS: AppI18nStrings = {
@@ -1215,6 +1321,112 @@ const VI_STRINGS: AppI18nStrings = {
   machineNoteToolbarCode: "Mã nội dòng",
   machineNoteToolbarCodeBlock: "Khối mã",
   machineNoteToolbarChecklist: "Checklist",
+  navTopology: "Topology",
+  topoTitle: "Sơ đồ cụm (Topology)",
+  topoNewDiagram: "Sơ đồ mới",
+  topoDefaultName: "Cụm mới",
+  topoRename: "Đổi tên",
+  topoDeleteDiagram: "Xoá sơ đồ",
+  topoDeleteConfirm: "Xoá sơ đồ \"{name}\"?",
+  topoAddGroup: "Thêm cụm",
+  topoAddService: "Thêm dịch vụ",
+  topoAutoRoutes: "Đường đi thật",
+  topoAutoArrange: "Sắp xếp",
+  topoFitView: "Vừa khung",
+  topoImportJson: "Import",
+  topoExportJson: "Export",
+  topoImportSuccess: "Đã nhập sơ đồ \"{name}\".",
+  topoExportSuccess: "Đã xuất sơ đồ thành công.",
+  topoPaletteMachines: "Máy chủ",
+  topoPaletteServices: "Thành phần ảo / ngoài",
+  topoPaletteSearch: "Tìm máy chủ...",
+  topoAddFolderCluster: "Thả cả thư mục thành cụm",
+  topoAlreadyOnMap: "Đã có trên sơ đồ",
+  topoEmptyTitle: "Chưa có sơ đồ Topology",
+  topoEmptyDesc: "Tạo sơ đồ để gom nhóm các máy chủ thành cụm, vẽ mũi tên kết nối và theo dõi đường đi SSH / Tunnel.",
+  topoCreateFirst: "Tạo sơ đồ đầu tiên",
+  topoCanvasHint: "Kéo nền để di chuyển · Cuộn để zoom · Kéo từ chấm neo trên node để vẽ mũi tên · Double-click máy để SSH",
+  topoConnectDragHint: "Thả vào một node khác để nối mũi tên",
+  topoUnlinkedHost: "Chưa liên kết host trên máy này",
+  topoRelinkHost: "Liên kết lại machine",
+  topoSelectHostPlaceholder: "Chọn machine...",
+  topoRemoveFromMap: "Gỡ khỏi sơ đồ",
+  topoNodeLabel: "Nhãn",
+  topoNodeSubtitle: "Mô tả phụ",
+  topoNodeIcon: "Biểu tượng",
+  topoColor: "Màu sắc",
+  topoEdgeTitle: "Liên kết",
+  topoEdgeLabel: "Nhãn đường nối",
+  topoEdgeLabelPlaceholder: "VD: HTTPS :443, Replication...",
+  topoEdgeDirection: "Hướng mũi tên",
+  topoEdgeForward: "1 chiều",
+  topoEdgeBoth: "2 chiều",
+  topoEdgeNone: "Không",
+  topoEdgeStyle: "Kiểu nét",
+  topoEdgeSolid: "Liền",
+  topoEdgeDashed: "Đứt",
+  topoEdgeSwap: "Đảo chiều",
+  topoEdgeDelete: "Xoá liên kết",
+  topoGroupTitle: "Cụm (Cluster Group)",
+  topoGroupName: "Tên cụm",
+  topoGroupMembers: "{n} node trong cụm",
+  topoGroupDelete: "Xoá khung cụm",
+  topoGroupDeleteHint: "Chỉ xoá khung bao — các node bên trong vẫn giữ nguyên trên sơ đồ.",
+  topoNodeDetails: "Chi tiết & Ghi chú",
+  topoGroupDetails: "Chi tiết cụm",
+  topoConnectSsh: "Kết nối SSH",
+  topoSaving: "Đang lưu...",
+  topoSaved: "Đã lưu",
+  topoModeSelect: "Chọn (V)",
+  topoModePan: "Di chuyển (H)",
+  topoSelectedCount: "Đã chọn {n} node",
+  topoGroupSelection: "Gom thành cụm",
+  topoUngroupSelection: "Tách cụm",
+  topoDetachFromGroup: "Tách khỏi cụm",
+  topoFitGroupToMembers: "Vừa khít các node",
+  topoEdgeRouting: "Kiểu đường",
+  topoEdgeCurved: "Cong",
+  topoEdgeStraight: "Thẳng",
+  topoEdgeOrthogonal: "Góc vuông",
+  topoEdgeResetShape: "Reset neo & độ cong",
+  topoUndo: "Hoàn tác",
+  topoRedo: "Làm lại",
+  topoAiButton: "AI",
+  topoAiShareNotes: "Đọc Note",
+  topoAiShareNotesHint: "Cho phép AI đọc ghi chú của máy (tự động che bí mật trước khi gửi).",
+  topoAiNoDiagram: "Chưa có sơ đồ",
+  topoAiProposalCreate: "Tạo sơ đồ mới",
+  topoAiProposalUpdate: "Cập nhật sơ đồ",
+  topoAiProposalApply: "Áp dụng",
+  topoAiProposalReject: "Từ chối",
+  topoAiProposalOps: "Chi tiết thao tác ({n})",
+  topoAiPreviewBanner: "Đang xem trước đề xuất AI",
+  topoAiStaleDiagram: "Sơ đồ đã chuyển — quay lại sơ đồ gốc hoặc từ chối đề xuất này.",
+  topoAiNewBadge: "Mới",
+  topoAiRemovedBadge: "Xoá",
+  topoAiUpdatedBadge: "Sửa",
+  topoAiWarnings: "Cảnh báo",
+  topoAiTuiRestartHint: "Bạn vừa đổi phạm vi (Terminal ↔ Topology). Hãy bấm Restart để CLI tải lại bộ tool MCP mới.",
+  topoAiScopeNotice: "Đọc kho máy local & ghi chú (đã che bí mật). Mọi thay đổi chỉ xem trước trên sơ đồ cho tới khi bạn bấm Áp dụng.",
+  topoAiStarterBuildTitle: "Dựng sơ đồ từ kho máy",
+  topoAiStarterBuildDesc: "Gom theo folder/tag + nối SSH Jump & Port Forward",
+  topoAiStarterNotesTitle: "Đọc Note gợi ý kết nối",
+  topoAiStarterNotesDesc: "Suy luận luồng dịch vụ từ ghi chú các máy",
+  topoAiStarterFrontTitle: "Thêm LB / Firewall phía trước",
+  topoAiStarterFrontDesc: "Chèn Internet, WAF hoặc Load Balancer",
+  topoAiStarterLayoutTitle: "Sắp xếp lại cho gọn",
+  topoAiStarterLayoutDesc: "Căn luồng trái → phải theo tầng",
+  topoAiQuickBuild: "Dựng từ kho máy",
+  topoAiQuickNotes: "Đọc Note",
+  topoAiQuickFront: "Thêm LB",
+  topoAiQuickLayout: "Sắp xếp lại",
+  topoAiDiscoverTitle: "Quét kết nối thực tế",
+  topoAiDiscoverDesc: "Chạy probe chỉ-đọc cố định (TCP listening, ESTABLISHED, IP interface, Docker) trên các máy đã chọn:",
+  topoAiDiscoverProdWarn: "Danh sách chọn có máy PROD — chỉ chạy lệnh chỉ-đọc, bạn có thể bỏ tick trước khi quét.",
+  topoAiDiscoverScan: "Quét {n} máy",
+  topoAiDiscoverDeny: "Từ chối",
+  topoEdgeDragHandleHint: "Kéo chấm đầu/cuối quanh viền node để đổi neo hoặc node đích; kéo chấm giữa để uốn cong (double-click để reset).",
+  topoBorderConnectHint: "Kéo từ viền node để nối mũi tên tự do",
 };
 
 const EN_STRINGS: AppI18nStrings = {
@@ -1847,6 +2059,112 @@ const EN_STRINGS: AppI18nStrings = {
   machineNoteToolbarCode: "Inline code",
   machineNoteToolbarCodeBlock: "Code block",
   machineNoteToolbarChecklist: "Checklist",
+  navTopology: "Topology",
+  topoTitle: "Cluster Topology",
+  topoNewDiagram: "New diagram",
+  topoDefaultName: "New Cluster",
+  topoRename: "Rename",
+  topoDeleteDiagram: "Delete diagram",
+  topoDeleteConfirm: "Delete diagram \"{name}\"?",
+  topoAddGroup: "Add cluster",
+  topoAddService: "Add service",
+  topoAutoRoutes: "Auto routes",
+  topoAutoArrange: "Auto arrange",
+  topoFitView: "Fit view",
+  topoImportJson: "Import",
+  topoExportJson: "Export",
+  topoImportSuccess: "Imported diagram \"{name}\".",
+  topoExportSuccess: "Topology exported.",
+  topoPaletteMachines: "Machines",
+  topoPaletteServices: "Virtual / External",
+  topoPaletteSearch: "Filter machines...",
+  topoAddFolderCluster: "Add folder as cluster",
+  topoAlreadyOnMap: "On map",
+  topoEmptyTitle: "No topology diagrams yet",
+  topoEmptyDesc: "Group machines into logical clusters, draw custom connections, and toggle live SSH Jump & Port Forward routes.",
+  topoCreateFirst: "Create first diagram",
+  topoCanvasHint: "Drag background to pan · Scroll to zoom · Drag a node handle to connect · Double-click machine to SSH",
+  topoConnectDragHint: "Drop on another node to connect",
+  topoUnlinkedHost: "Unlinked host on this device",
+  topoRelinkHost: "Re-link machine",
+  topoSelectHostPlaceholder: "Select machine...",
+  topoRemoveFromMap: "Remove from map",
+  topoNodeLabel: "Label",
+  topoNodeSubtitle: "Subtitle",
+  topoNodeIcon: "Icon",
+  topoColor: "Color",
+  topoEdgeTitle: "Connection",
+  topoEdgeLabel: "Label",
+  topoEdgeLabelPlaceholder: "e.g. HTTPS :443, Replication...",
+  topoEdgeDirection: "Direction",
+  topoEdgeForward: "One-way",
+  topoEdgeBoth: "Two-way",
+  topoEdgeNone: "None",
+  topoEdgeStyle: "Line style",
+  topoEdgeSolid: "Solid",
+  topoEdgeDashed: "Dashed",
+  topoEdgeSwap: "Swap",
+  topoEdgeDelete: "Delete connection",
+  topoGroupTitle: "Cluster Group",
+  topoGroupName: "Cluster name",
+  topoGroupMembers: "{n} nodes in cluster",
+  topoGroupDelete: "Delete cluster frame",
+  topoGroupDeleteHint: "Only removes the frame — member nodes stay on the map.",
+  topoNodeDetails: "Details & Note",
+  topoGroupDetails: "Cluster details",
+  topoConnectSsh: "Connect SSH",
+  topoSaving: "Saving...",
+  topoSaved: "Saved",
+  topoModeSelect: "Select (V)",
+  topoModePan: "Pan (H)",
+  topoSelectedCount: "{n} nodes selected",
+  topoGroupSelection: "Group into cluster",
+  topoUngroupSelection: "Ungroup",
+  topoDetachFromGroup: "Detach from cluster",
+  topoFitGroupToMembers: "Fit area to members",
+  topoEdgeRouting: "Routing",
+  topoEdgeCurved: "Curved",
+  topoEdgeStraight: "Straight",
+  topoEdgeOrthogonal: "Orthogonal",
+  topoEdgeResetShape: "Reset anchor & bend",
+  topoUndo: "Undo",
+  topoRedo: "Redo",
+  topoAiButton: "AI",
+  topoAiShareNotes: "Read Notes",
+  topoAiShareNotesHint: "Allow AI to read host notes (secrets are automatically redacted).",
+  topoAiNoDiagram: "No diagram",
+  topoAiProposalCreate: "New diagram",
+  topoAiProposalUpdate: "Update diagram",
+  topoAiProposalApply: "Apply",
+  topoAiProposalReject: "Reject",
+  topoAiProposalOps: "Operations ({n})",
+  topoAiPreviewBanner: "Previewing AI proposal",
+  topoAiStaleDiagram: "Active diagram changed — switch back or reject this proposal.",
+  topoAiNewBadge: "New",
+  topoAiRemovedBadge: "Remove",
+  topoAiUpdatedBadge: "Edit",
+  topoAiWarnings: "Warnings",
+  topoAiTuiRestartHint: "Scope switched (Terminal ↔ Topology). Restart the CLI session to reload MCP tools.",
+  topoAiScopeNotice: "Reads local inventory & redacted notes. Changes stay in preview until you click Apply.",
+  topoAiStarterBuildTitle: "Build from host inventory",
+  topoAiStarterBuildDesc: "Group by folder/tag + wire SSH Jump & Port Forwards",
+  topoAiStarterNotesTitle: "Infer links from Notes",
+  topoAiStarterNotesDesc: "Suggest service connections from host notes",
+  topoAiStarterFrontTitle: "Add LB / Firewall in front",
+  topoAiStarterFrontDesc: "Place Internet, WAF, or Load Balancer",
+  topoAiStarterLayoutTitle: "Tidy layered layout",
+  topoAiStarterLayoutDesc: "Arrange cleanly left → right by tier",
+  topoAiQuickBuild: "Build map",
+  topoAiQuickNotes: "Read Notes",
+  topoAiQuickFront: "Add LB",
+  topoAiQuickLayout: "Auto layout",
+  topoAiDiscoverTitle: "Live Topology Discovery",
+  topoAiDiscoverDesc: "Run fixed read-only probes (TCP listening, ESTABLISHED, interface IPs, Docker) on selected hosts:",
+  topoAiDiscoverProdWarn: "Selection includes PROD host(s) — probes are read-only, and you can uncheck hosts before scanning.",
+  topoAiDiscoverScan: "Scan {n} host(s)",
+  topoAiDiscoverDeny: "Deny",
+  topoEdgeDragHandleHint: "Drag start/end dots around node borders to adjust or reconnect; drag center dot to bend (double-click to reset).",
+  topoBorderConnectHint: "Drag from node border to draw a freeform arrow",
 };
 
 export function getI18n(lang?: AppLanguage): AppI18nStrings {

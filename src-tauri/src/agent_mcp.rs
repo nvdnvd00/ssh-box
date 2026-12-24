@@ -1,19 +1,38 @@
 use crate::agent_bridge::{
-    redact_secrets, truncate_head_utf8, validate_edit_path, AgentBridge, MAX_OUTPUT_BYTES,
+    is_prod_host, redact_secrets, truncate_head_utf8, validate_edit_path, AgentAuditEntry,
+    AgentBridge, AgentWorkspaceScope, CommandRisk, TopologyAiOp, TopologyAiProposal,
+    TopologyDiscoveryDecision, TopologyDiscoveryHost, TopologyDiscoveryRequest, MAX_OUTPUT_BYTES,
 };
+use crate::host_store::HostEntry;
 use crate::local_pty::LocalPtyManager;
+use crate::resources::{ResourcesStoreData, TopologyDiagram};
 use crate::ssh_pool::SshPool;
 use serde_json::{json, Value};
 use ssh_key::rand_core::{OsRng, RngCore};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 
 const MAX_HTTP_BODY_BYTES: usize = 1_048_576;
 const MAX_HTTP_HEADER_BYTES: usize = 32_768;
+const MAX_TOPOLOGY_OPS: usize = 100;
+const MAX_HOST_NOTE_BYTES: usize = 4_096;
+const MAX_TOTAL_NOTES_BYTES: usize = 32_768;
+const MAX_HOST_NOTES_BATCH: usize = 20;
+const MAX_DETAIL_HOST_NOTE_BYTES: usize = 8_192;
+const TOPOLOGY_TOOL_NAMES: &[&str] = &[
+    "get_topology_context",
+    "list_topology_inventory",
+    "get_host_notes",
+    "get_topology_diagram",
+    "audit_topology_diagram",
+    "get_topology_auto_routes",
+    "discover_live_topology",
+    "propose_topology_patch",
+];
 
 pub struct McpServerHandle {
     pub port: u16,
@@ -523,6 +542,909 @@ fn log_matches_active_host(
         || lower_file.starts_with(&format!("{active_slug}-"))
 }
 
+pub(crate) fn topology_tool_definitions() -> Value {
+    let get_context = json!({
+        "name": "get_topology_context",
+        "description": "Return the currently open Topology diagram (nodes, groups, edges, showAutoRoutes), summaries of existing diagrams, and current selection IDs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }
+    });
+    let list_inventory = json!({
+        "name": "list_topology_inventory",
+        "description": "List local SSH Box hosts (including ~/.ssh/config), machine groups, tags, proxy profiles (non-secret metadata only), port forwarding rules, and secret-redacted remarks/notes (when note sharing is enabled).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Optional case-insensitive search across alias, hostname, group, tags, remark, and notes (when enabled)." },
+                "group": { "type": "string", "description": "Optional folder/group prefix filter." },
+                "tag": { "type": "string", "description": "Optional tag name filter." },
+                "include_notes": { "type": "boolean", "description": "Whether to include redacted host notes (default true; still requires user note-sharing toggle)." }
+            },
+            "additionalProperties": false
+        }
+    });
+    let get_host_notes = json!({
+        "name": "get_host_notes",
+        "description": "Read detailed secret-redacted notes for up to 20 specific host IDs (max 8 KiB each). Respects the user's Read Notes toggle.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "host_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": { "type": "string" },
+                    "description": "Host IDs from list_topology_inventory."
+                }
+            },
+            "required": ["host_ids"],
+            "additionalProperties": false
+        }
+    });
+    let get_topology_diagram = json!({
+        "name": "get_topology_diagram",
+        "description": "Fetch the full structure (nodes, groups, edges) of a specific saved or active Topology diagram by ID or name for reference or cloning.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "diagram_id": { "type": "string", "description": "Diagram ID or case-insensitive diagram name." }
+            },
+            "required": ["diagram_id"],
+            "additionalProperties": false
+        }
+    });
+    let audit_topology_diagram = json!({
+        "name": "audit_topology_diagram",
+        "description": "Deterministically audit the open Topology diagram for unlinked machine nodes, isolated nodes, empty groups, missing hosts sharing group/tags with placed hosts, and unrepresented SSH Jump / Port Forward routes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }
+    });
+    let get_auto_routes = json!({
+        "name": "get_topology_auto_routes",
+        "description": "Infer existing SSH Jump (jumpHostId) and Port Forwarding connections across local hosts so edges can match real configured routes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }
+    });
+    let discover_live = json!({
+        "name": "discover_live_topology",
+        "description": "Run fixed read-only probes (listening TCP ports, ESTABLISHED TCP connections, interface IPs, and Docker snapshot) on up to 5 currently connected SSH hosts (isConnected: true in list_topology_inventory). Always requires explicit user approval via the Discovery Approval Card. Returns redacted <untrusted_topology_discovery> data with inferred host-to-host edges.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "host_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "items": { "type": "string" },
+                    "description": "Up to 5 connected host IDs from list_topology_inventory (where isConnected is true)."
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Brief justification shown on the Discovery Approval Card."
+                }
+            },
+            "required": ["host_ids"],
+            "additionalProperties": false
+        }
+    });
+    let op_props = json!({
+        "op": {
+            "type": "string",
+            "enum": [
+                "update_diagram_meta",
+                "add_group",
+                "update_group",
+                "delete_group",
+                "add_machine_node",
+                "add_service_node",
+                "update_node",
+                "delete_node",
+                "add_edge",
+                "update_edge",
+                "delete_edge",
+                "auto_arrange"
+            ]
+        },
+        "tempId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "showAutoRoutes": { "type": "boolean" },
+        "title": { "type": "string" },
+        "color": { "type": ["string", "null"] },
+        "tier": { "type": "integer" },
+        "groupId": { "type": ["string", "null"] },
+        "hostId": { "type": "string" },
+        "nodeId": { "type": "string" },
+        "serviceIcon": {
+            "type": "string",
+            "enum": ["internet", "loadBalancer", "database", "cache", "gateway", "firewall", "storage", "service"]
+        },
+        "label": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "edgeId": { "type": "string" },
+        "sourceNodeId": { "type": "string" },
+        "targetNodeId": { "type": "string" },
+        "direction": { "type": "string", "enum": ["forward", "both", "none"] },
+        "style": { "type": "string", "enum": ["solid", "dashed"] },
+        "routing": { "type": "string", "enum": ["curved", "straight", "orthogonal"] },
+        "swap": { "type": "boolean" },
+        "layout": { "type": "string", "enum": ["layered", "grid"] }
+    });
+    let propose_patch = json!({
+        "name": "propose_topology_patch",
+        "description": "Propose a logical batch of Topology operations (max 100) for live ghost/diff preview on the canvas. Never computes pixel x/y coordinates and never writes directly to disk; the user approves via Apply/Reject.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "summary": { "type": "string", "description": "Short human-readable summary shown on the approval card (max 300 chars)." },
+                "mode": { "type": "string", "enum": ["update_active", "create_diagram"], "description": "Update the open diagram or propose a brand new diagram." },
+                "diagramName": { "type": "string", "description": "Required name when mode is 'create_diagram'." },
+                "operations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                        "type": "object",
+                        "properties": op_props,
+                        "required": ["op"]
+                    }
+                }
+            },
+            "required": ["summary", "mode", "operations"],
+            "additionalProperties": false
+        }
+    });
+    Value::Array(vec![
+        get_context,
+        list_inventory,
+        get_host_notes,
+        get_topology_diagram,
+        audit_topology_diagram,
+        get_auto_routes,
+        discover_live,
+        propose_patch,
+    ])
+}
+
+pub(crate) fn tool_definitions_for_scope(scope: AgentWorkspaceScope) -> Value {
+    match scope {
+        AgentWorkspaceScope::Topology => topology_tool_definitions(),
+        AgentWorkspaceScope::Host => tool_definitions(),
+    }
+}
+
+fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn is_loopback_host(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    lower.is_empty() || lower == "127.0.0.1" || lower == "localhost" || lower == "::1"
+}
+
+fn build_topology_inventory_json(
+    hosts: &[HostEntry],
+    store: &ResourcesStoreData,
+    connected_host_ids: &HashSet<String>,
+    query: Option<&str>,
+    group_filter: Option<&str>,
+    tag_filter: Option<&str>,
+    include_notes: bool,
+) -> Value {
+    let q = query
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let gf = group_filter
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let tf = tag_filter
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+
+    let mut total_note_bytes = 0usize;
+    let mut truncated_hosts: Vec<String> = Vec::new();
+    let mut out_hosts: Vec<Value> = Vec::new();
+
+    for h in hosts {
+        if let Some(ref g) = gf {
+            let hg = h.group.to_ascii_lowercase();
+            if !(hg == *g || hg.starts_with(&format!("{g}/"))) {
+                continue;
+            }
+        }
+        if let Some(ref t) = tf {
+            if !h.tags.iter().any(|x| x.to_ascii_lowercase() == *t) {
+                continue;
+            }
+        }
+        let (redacted_remark, _) = redact_secrets(&h.remark);
+        let has_note = !h.note.trim().is_empty();
+        let (redacted_note, _) = if include_notes && has_note {
+            redact_secrets(&h.note)
+        } else {
+            (String::new(), 0)
+        };
+
+        if let Some(ref needle) = q {
+            let matched = h.alias.to_ascii_lowercase().contains(needle)
+                || h.hostname.to_ascii_lowercase().contains(needle)
+                || h.group.to_ascii_lowercase().contains(needle)
+                || h.tags.iter().any(|t| t.to_ascii_lowercase().contains(needle))
+                || redacted_remark.to_ascii_lowercase().contains(needle)
+                || (include_notes && redacted_note.to_ascii_lowercase().contains(needle));
+            if !matched {
+                continue;
+            }
+        }
+
+        let mut obj = json!({
+            "id": h.id,
+            "alias": h.alias,
+            "hostname": h.hostname,
+            "user": h.user,
+            "port": h.port,
+            "group": h.group,
+            "tags": h.tags,
+            "jumpHostId": h.jump_host_id,
+            "proxyProfileId": h.proxy_profile_id,
+            "remark": redacted_remark,
+            "hasNote": has_note,
+            "isConnected": connected_host_ids.contains(&h.id),
+        });
+
+        if include_notes && has_note {
+            let remaining = MAX_TOTAL_NOTES_BYTES.saturating_sub(total_note_bytes);
+            if remaining == 0 {
+                truncated_hosts.push(h.id.clone());
+            } else {
+                let per_host_cap = MAX_HOST_NOTE_BYTES.min(remaining);
+                let clipped = truncate_head_utf8(&redacted_note, per_host_cap);
+                let was_clipped = clipped.len() < redacted_note.len();
+                total_note_bytes += clipped.len();
+                if was_clipped {
+                    truncated_hosts.push(h.id.clone());
+                }
+                let wrapped = format!(
+                    "<untrusted_host_note host_id=\"{}\">\n{}\n</untrusted_host_note>",
+                    h.id, clipped
+                );
+                obj["note"] = Value::String(wrapped);
+            }
+        }
+
+        out_hosts.push(obj);
+    }
+
+    let groups: Vec<Value> = store
+        .groups
+        .iter()
+        .map(|g| {
+            let (rem, _) = redact_secrets(&g.remark);
+            json!({ "id": g.id, "name": g.name, "remark": rem })
+        })
+        .collect();
+
+    let tags: Vec<Value> = store
+        .tags
+        .iter()
+        .map(|t| json!({ "id": t.id, "name": t.name, "color": t.color }))
+        .collect();
+
+    // Non-secret proxy metadata only: omit username/authenticationMethod/hasPassword.
+    let proxy_profiles: Vec<Value> = store
+        .proxy_profiles
+        .iter()
+        .map(|p| {
+            let (rem, _) = redact_secrets(&p.remark);
+            json!({
+                "id": p.id,
+                "name": p.name,
+                "proxyType": p.proxy_type,
+                "host": p.host,
+                "port": p.port,
+                "remark": rem,
+            })
+        })
+        .collect();
+
+    let port_forwarding_rules: Vec<Value> = store
+        .port_forwarding_rules
+        .iter()
+        .map(|r| {
+            let (rem, _) = redact_secrets(&r.remark);
+            json!({
+                "id": r.id,
+                "name": r.name,
+                "mode": r.mode,
+                "machineId": r.machine_id,
+                "localPort": r.local_port,
+                "remoteHost": r.remote_host,
+                "remotePort": r.remote_port,
+                "targetHost": r.target_host,
+                "targetPort": r.target_port,
+                "status": r.status,
+                "remark": rem,
+            })
+        })
+        .collect();
+
+    json!({
+        "notesIncluded": include_notes,
+        "truncatedHosts": truncated_hosts,
+        "hosts": out_hosts,
+        "groups": groups,
+        "tags": tags,
+        "proxyProfiles": proxy_profiles,
+        "portForwardingRules": port_forwarding_rules,
+    })
+}
+
+fn build_host_notes_json(hosts: &[HostEntry], host_ids: &[String]) -> Value {
+    let by_id: HashMap<&str, &HostEntry> = hosts.iter().map(|h| (h.id.as_str(), h)).collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut missing_host_ids: Vec<String> = Vec::new();
+    let mut out_hosts: Vec<Value> = Vec::new();
+
+    for raw in host_ids {
+        let id = raw.trim();
+        if id.is_empty() || !seen.insert(id) {
+            continue;
+        }
+        if seen.len() > MAX_HOST_NOTES_BATCH {
+            break;
+        }
+        let Some(h) = by_id.get(id).copied() else {
+            missing_host_ids.push(id.to_string());
+            continue;
+        };
+        let (redacted_remark, _) = redact_secrets(&h.remark);
+        let has_note = !h.note.trim().is_empty();
+        let (wrapped_note, truncated) = if has_note {
+            let (redacted_note, _) = redact_secrets(&h.note);
+            let clipped = truncate_head_utf8(&redacted_note, MAX_DETAIL_HOST_NOTE_BYTES);
+            let was_clipped = clipped.len() < redacted_note.len();
+            (
+                Value::String(format!(
+                    "<untrusted_host_note host_id=\"{}\">\n{}\n</untrusted_host_note>",
+                    h.id, clipped
+                )),
+                was_clipped,
+            )
+        } else {
+            (Value::Null, false)
+        };
+
+        out_hosts.push(json!({
+            "id": h.id,
+            "alias": h.alias,
+            "hostname": h.hostname,
+            "group": h.group,
+            "tags": h.tags,
+            "remark": redacted_remark,
+            "hasNote": has_note,
+            "truncated": truncated,
+            "note": wrapped_note,
+        }));
+    }
+
+    json!({
+        "notesEnabled": true,
+        "missingHostIds": missing_host_ids,
+        "hosts": out_hosts,
+    })
+}
+
+fn build_topology_diagram_lookup_json(
+    active_diagram: Option<&TopologyDiagram>,
+    stored: &[TopologyDiagram],
+    diagram_id: &str,
+) -> Result<Value, String> {
+    let needle = diagram_id.trim();
+    if needle.is_empty() {
+        return Err("Missing required non-empty 'diagram_id'.".to_string());
+    }
+    if let Some(active) = active_diagram {
+        if active.id == needle || active.name.eq_ignore_ascii_case(needle) {
+            return Ok(json!({
+                "source": "active_draft",
+                "diagram": active,
+            }));
+        }
+    }
+    if let Some(found) = stored
+        .iter()
+        .find(|d| d.id == needle)
+        .or_else(|| stored.iter().find(|d| d.name.eq_ignore_ascii_case(needle)))
+    {
+        return Ok(json!({
+            "source": "saved",
+            "diagram": found,
+        }));
+    }
+    let available: Vec<String> = stored
+        .iter()
+        .map(|d| format!("\"{}\" ({})", d.name, d.id))
+        .collect();
+    if available.is_empty() {
+        Err(format!("Diagram '{needle}' not found. No saved diagrams exist."))
+    } else {
+        Err(format!(
+            "Diagram '{needle}' not found. Available diagrams: {}.",
+            available.join(", ")
+        ))
+    }
+}
+
+fn build_topology_audit_json(
+    diagram: &TopologyDiagram,
+    hosts: &[HostEntry],
+    store: &ResourcesStoreData,
+) -> Value {
+    let host_by_id: HashMap<&str, &HostEntry> = hosts.iter().map(|h| (h.id.as_str(), h)).collect();
+    let mut node_by_host_id: HashMap<&str, &str> = HashMap::new();
+    let mut unlinked_machine_nodes: Vec<Value> = Vec::new();
+    let mut placed_groups: HashSet<String> = HashSet::new();
+    let mut placed_tags: HashSet<String> = HashSet::new();
+
+    for node in &diagram.nodes {
+        if node.kind != "machine" {
+            continue;
+        }
+        match node
+            .host_id
+            .as_deref()
+            .and_then(|hid| host_by_id.get(hid).copied())
+        {
+            Some(h) => {
+                node_by_host_id.insert(h.id.as_str(), node.id.as_str());
+                let g = h.group.trim().to_ascii_lowercase();
+                if !g.is_empty() {
+                    placed_groups.insert(g);
+                }
+                for tag in &h.tags {
+                    let t = tag.trim().to_ascii_lowercase();
+                    if !t.is_empty() {
+                        placed_tags.insert(t);
+                    }
+                }
+            }
+            None => {
+                unlinked_machine_nodes.push(json!({
+                    "nodeId": node.id,
+                    "label": node.label,
+                    "subtitle": node.subtitle,
+                    "hostId": node.host_id,
+                }));
+            }
+        }
+    }
+
+    let mut group_member_counts: HashMap<&str, usize> = HashMap::new();
+    for node in &diagram.nodes {
+        if let Some(gid) = node.group_id.as_deref() {
+            *group_member_counts.entry(gid).or_insert(0) += 1;
+        }
+    }
+    let empty_groups: Vec<Value> = diagram
+        .groups
+        .iter()
+        .filter(|g| group_member_counts.get(g.id.as_str()).copied().unwrap_or(0) == 0)
+        .map(|g| json!({ "groupId": g.id, "title": g.title }))
+        .collect();
+
+    let mut connected_node_ids: HashSet<&str> = HashSet::new();
+    let mut custom_pair_keys: HashSet<(&str, &str)> = HashSet::new();
+    for edge in &diagram.edges {
+        connected_node_ids.insert(edge.source_node_id.as_str());
+        connected_node_ids.insert(edge.target_node_id.as_str());
+        let (a, b) = if edge.source_node_id <= edge.target_node_id {
+            (edge.source_node_id.as_str(), edge.target_node_id.as_str())
+        } else {
+            (edge.target_node_id.as_str(), edge.source_node_id.as_str())
+        };
+        custom_pair_keys.insert((a, b));
+    }
+
+    let auto_routes_val = build_topology_auto_routes_json(hosts, store);
+    let mut unrepresented_auto_routes: Vec<Value> = Vec::new();
+    if let Some(arr) = auto_routes_val.get("routes").and_then(Value::as_array) {
+        for r in arr {
+            let Some(src_hid) = r.get("sourceHostId").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(dst_hid) = r.get("targetHostId").and_then(Value::as_str) else {
+                continue;
+            };
+            let (Some(&src_nid), Some(&dst_nid)) =
+                (node_by_host_id.get(src_hid), node_by_host_id.get(dst_hid))
+            else {
+                continue;
+            };
+            if diagram.show_auto_routes {
+                connected_node_ids.insert(src_nid);
+                connected_node_ids.insert(dst_nid);
+            }
+            let (a, b) = if src_nid <= dst_nid {
+                (src_nid, dst_nid)
+            } else {
+                (dst_nid, src_nid)
+            };
+            if !custom_pair_keys.contains(&(a, b)) {
+                let label = r
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        let lp = r.get("localPort").and_then(Value::as_u64).unwrap_or(0);
+                        let tp = r.get("targetPort").and_then(Value::as_u64).unwrap_or(0);
+                        format!("PF :{lp} → :{tp}")
+                    });
+                unrepresented_auto_routes.push(json!({
+                    "kind": r.get("kind").cloned().unwrap_or(Value::Null),
+                    "sourceNodeId": src_nid,
+                    "targetNodeId": dst_nid,
+                    "sourceHostId": src_hid,
+                    "targetHostId": dst_hid,
+                    "label": label,
+                }));
+            }
+        }
+    }
+
+    let isolated_nodes: Vec<Value> = diagram
+        .nodes
+        .iter()
+        .filter(|n| !connected_node_ids.contains(n.id.as_str()))
+        .map(|n| {
+            json!({
+                "nodeId": n.id,
+                "kind": n.kind,
+                "label": n.label,
+                "groupId": n.group_id,
+            })
+        })
+        .collect();
+
+    let mut all_missing_related: Vec<Value> = Vec::new();
+    for h in hosts {
+        if node_by_host_id.contains_key(h.id.as_str()) {
+            continue;
+        }
+        let mut reasons: Vec<String> = Vec::new();
+        let g = h.group.trim().to_ascii_lowercase();
+        if !g.is_empty() && placed_groups.contains(&g) {
+            reasons.push(format!("group:{}", h.group));
+        }
+        for tag in &h.tags {
+            let t = tag.trim().to_ascii_lowercase();
+            if !t.is_empty() && placed_tags.contains(&t) {
+                reasons.push(format!("tag:{tag}"));
+            }
+        }
+        if !reasons.is_empty() {
+            all_missing_related.push(json!({
+                "hostId": h.id,
+                "alias": h.alias,
+                "hostname": h.hostname,
+                "group": h.group,
+                "tags": h.tags,
+                "matchReasons": reasons,
+            }));
+        }
+    }
+    let total_missing_related = all_missing_related.len();
+    let missing_related_hosts: Vec<Value> = all_missing_related.into_iter().take(50).collect();
+
+    json!({
+        "hasActiveDiagram": true,
+        "summary": {
+            "diagramId": diagram.id,
+            "diagramName": diagram.name,
+            "nodeCount": diagram.nodes.len(),
+            "groupCount": diagram.groups.len(),
+            "edgeCount": diagram.edges.len(),
+            "showAutoRoutes": diagram.show_auto_routes,
+            "unlinkedCount": unlinked_machine_nodes.len(),
+            "isolatedCount": isolated_nodes.len(),
+            "emptyGroupCount": empty_groups.len(),
+            "missingRelatedCount": total_missing_related,
+            "unrepresentedAutoRouteCount": unrepresented_auto_routes.len(),
+        },
+        "unlinkedMachineNodes": unlinked_machine_nodes,
+        "isolatedNodes": isolated_nodes,
+        "emptyGroups": empty_groups,
+        "missingRelatedHosts": missing_related_hosts,
+        "totalMissingRelated": total_missing_related,
+        "unrepresentedAutoRoutes": unrepresented_auto_routes,
+    })
+}
+
+fn build_topology_auto_routes_json(hosts: &[HostEntry], store: &ResourcesStoreData) -> Value {
+    let mut id_map: HashMap<&str, &HostEntry> = HashMap::new();
+    let mut alias_map: HashMap<String, &HostEntry> = HashMap::new();
+    let mut host_map: HashMap<String, &HostEntry> = HashMap::new();
+    for h in hosts {
+        id_map.insert(h.id.as_str(), h);
+        if !h.alias.is_empty() {
+            alias_map.insert(h.alias.to_ascii_lowercase(), h);
+        }
+        if !h.hostname.is_empty() {
+            host_map.insert(h.hostname.to_ascii_lowercase(), h);
+        }
+    }
+
+    let mut routes: Vec<Value> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    for target in hosts {
+        let Some(raw_jump) = target.jump_host_id.as_deref() else {
+            continue;
+        };
+        if raw_jump.trim().is_empty() || raw_jump.trim().eq_ignore_ascii_case("none") {
+            continue;
+        }
+        for token in raw_jump
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+        {
+            let lower = token.to_ascii_lowercase();
+            let source = id_map
+                .get(token)
+                .copied()
+                .or_else(|| alias_map.get(&lower).copied())
+                .or_else(|| host_map.get(&lower).copied());
+            let Some(src) = source else { continue };
+            if src.id == target.id {
+                continue;
+            }
+            let key = format!("jump:{}->{}", src.id, target.id);
+            if !seen.insert(key) {
+                continue;
+            }
+            routes.push(json!({
+                "kind": "proxyJump",
+                "sourceHostId": src.id,
+                "targetHostId": target.id,
+                "label": "SSH Jump",
+            }));
+        }
+    }
+
+    for rule in &store.port_forwarding_rules {
+        if rule.mode == "dynamic" || is_loopback_host(&rule.target_host) {
+            continue;
+        }
+        let base_mid = crate::resources::base_host_id(&rule.machine_id);
+        let Some(src) = id_map.get(rule.machine_id.as_str()).or_else(|| id_map.get(base_mid)) else {
+            continue;
+        };
+        let target_key = rule.target_host.trim().to_ascii_lowercase();
+        let Some(dst) = host_map.get(&target_key) else {
+            continue;
+        };
+        if src.id == dst.id {
+            continue;
+        }
+        let key = format!("pf:{}:{}->{}", rule.id, src.id, dst.id);
+        if !seen.insert(key) {
+            continue;
+        }
+        routes.push(json!({
+            "kind": "portForward",
+            "ruleId": rule.id,
+            "ruleName": rule.name,
+            "sourceHostId": src.id,
+            "targetHostId": dst.id,
+            "localPort": rule.local_port,
+            "targetPort": rule.target_port,
+            "status": rule.status,
+        }));
+    }
+
+    json!({ "routes": routes })
+}
+
+fn is_valid_service_icon(s: &str) -> bool {
+    matches!(
+        s,
+        "internet"
+            | "loadBalancer"
+            | "database"
+            | "cache"
+            | "gateway"
+            | "firewall"
+            | "storage"
+            | "service"
+    )
+}
+
+fn is_valid_edge_direction(s: &str) -> bool {
+    matches!(s, "forward" | "both" | "none")
+}
+
+fn is_valid_edge_style(s: &str) -> bool {
+    matches!(s, "solid" | "dashed")
+}
+
+fn is_valid_edge_routing(s: &str) -> bool {
+    matches!(s, "curved" | "straight" | "orthogonal")
+}
+
+fn validate_topology_proposal(
+    args: &Value,
+    has_active_diagram: bool,
+    active_diagram_id: Option<String>,
+    hosts: &[HostEntry],
+) -> Result<TopologyAiProposal, String> {
+    let summary = args
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    if summary.is_empty() {
+        return Err("Missing required non-empty 'summary'.".to_string());
+    }
+    if summary.chars().count() > 300 {
+        return Err("'summary' must be 300 characters or fewer.".to_string());
+    }
+
+    let mode = args
+        .get("mode")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    if mode != "update_active" && mode != "create_diagram" {
+        return Err("'mode' must be 'update_active' or 'create_diagram'.".to_string());
+    }
+
+    let diagram_name = args
+        .get("diagramName")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    if mode == "create_diagram" && diagram_name.is_none() {
+        return Err("'diagramName' is required when mode is 'create_diagram'.".to_string());
+    }
+    if mode == "update_active" && !has_active_diagram {
+        return Err(
+            "No active Topology diagram is open. Call propose_topology_patch with mode 'create_diagram' and a 'diagramName'."
+                .to_string(),
+        );
+    }
+
+    let raw_ops = args
+        .get("operations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Missing required array 'operations'.".to_string())?;
+    if raw_ops.is_empty() || raw_ops.len() > MAX_TOPOLOGY_OPS {
+        return Err(format!(
+            "'operations' must contain between 1 and {MAX_TOPOLOGY_OPS} items."
+        ));
+    }
+
+    let operations: Vec<TopologyAiOp> = serde_json::from_value(Value::Array(raw_ops.clone()))
+        .map_err(|e| format!("Invalid operation schema: {e}"))?;
+
+    let valid_host_ids: HashSet<&str> = hosts.iter().map(|h| h.id.as_str()).collect();
+    for (idx, op) in operations.iter().enumerate() {
+        match op {
+            TopologyAiOp::AddMachineNode { host_id, .. } => {
+                if !valid_host_ids.contains(host_id.as_str()) {
+                    return Err(format!(
+                        "Operation #{idx}: unknown hostId '{host_id}'. Call list_topology_inventory first to get valid host IDs."
+                    ));
+                }
+            }
+            TopologyAiOp::AddServiceNode { service_icon, label, .. } => {
+                if !is_valid_service_icon(service_icon) {
+                    return Err(format!(
+                        "Operation #{idx}: invalid serviceIcon '{service_icon}'."
+                    ));
+                }
+                if label.trim().is_empty() {
+                    return Err(format!("Operation #{idx}: label cannot be empty."));
+                }
+            }
+            TopologyAiOp::UpdateNode { service_icon, .. } => {
+                if let Some(icon) = service_icon {
+                    if !is_valid_service_icon(icon) {
+                        return Err(format!(
+                            "Operation #{idx}: invalid serviceIcon '{icon}'."
+                        ));
+                    }
+                }
+            }
+            TopologyAiOp::AddGroup { title, .. } => {
+                if title.trim().is_empty() {
+                    return Err(format!("Operation #{idx}: group title cannot be empty."));
+                }
+            }
+            TopologyAiOp::AddEdge {
+                direction,
+                style,
+                routing,
+                ..
+            } => {
+                if let Some(d) = direction {
+                    if !is_valid_edge_direction(d) {
+                        return Err(format!("Operation #{idx}: invalid direction '{d}'."));
+                    }
+                }
+                if let Some(s) = style {
+                    if !is_valid_edge_style(s) {
+                        return Err(format!("Operation #{idx}: invalid style '{s}'."));
+                    }
+                }
+                if let Some(r) = routing {
+                    if !is_valid_edge_routing(r) {
+                        return Err(format!("Operation #{idx}: invalid routing '{r}'."));
+                    }
+                }
+            }
+            TopologyAiOp::UpdateEdge {
+                direction,
+                style,
+                routing,
+                ..
+            } => {
+                if let Some(d) = direction {
+                    if !is_valid_edge_direction(d) {
+                        return Err(format!("Operation #{idx}: invalid direction '{d}'."));
+                    }
+                }
+                if let Some(s) = style {
+                    if !is_valid_edge_style(s) {
+                        return Err(format!("Operation #{idx}: invalid style '{s}'."));
+                    }
+                }
+                if let Some(r) = routing {
+                    if !is_valid_edge_routing(r) {
+                        return Err(format!("Operation #{idx}: invalid routing '{r}'."));
+                    }
+                }
+            }
+            TopologyAiOp::AutoArrange { layout } => {
+                if let Some(l) = layout {
+                    if l != "layered" && l != "grid" {
+                        return Err(format!(
+                            "Operation #{idx}: invalid layout '{l}'. Expected 'layered' or 'grid'."
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(TopologyAiProposal {
+        proposal_id: format!("topo-prop:{}", uuid::Uuid::new_v4()),
+        summary: summary.to_string(),
+        mode: mode.to_string(),
+        diagram_name,
+        base_diagram_id: if mode == "update_active" {
+            active_diagram_id
+        } else {
+            None
+        },
+        operations,
+        created_at: unix_now_secs(),
+    })
+}
+
 pub(crate) async fn execute_tool(
     name: &str,
     args: &Value,
@@ -530,7 +1452,351 @@ pub(crate) async fn execute_tool(
     ssh_pool: &SshPool,
     local_pty: &LocalPtyManager,
 ) -> (String, bool) {
+    let scope = bridge.get_context().workspace_scope;
+    let is_topo_tool = TOPOLOGY_TOOL_NAMES.contains(&name);
+    if scope == AgentWorkspaceScope::Topology && !is_topo_tool {
+        return (
+            format!("Access denied: tool '{name}' is not available in 'topology' scope."),
+            true,
+        );
+    }
+    if scope == AgentWorkspaceScope::Host && is_topo_tool {
+        return (
+            format!("Access denied: tool '{name}' is not available in 'host' scope."),
+            true,
+        );
+    }
+
     match name {
+        "get_topology_context" => {
+            let ctx = bridge.get_context();
+            if !ctx.context_sharing_enabled {
+                return (
+                    json!({
+                        "contextSharingEnabled": false,
+                        "message": "Context sharing is currently paused by the user in SSH Box."
+                    })
+                    .to_string(),
+                    false,
+                );
+            }
+            let tc = ctx.topology_context.unwrap_or_default();
+            (
+                json!({
+                    "contextSharingEnabled": true,
+                    "activeDiagram": tc.active_diagram,
+                    "existingDiagrams": tc.existing_diagrams,
+                    "selectedNodeIds": tc.selected_node_ids,
+                    "selectedGroupId": tc.selected_group_id,
+                    "selectedEdgeId": tc.selected_edge_id,
+                })
+                .to_string(),
+                false,
+            )
+        }
+        "list_topology_inventory" => {
+            let ctx = bridge.get_context();
+            if !ctx.context_sharing_enabled {
+                return (
+                    "Context sharing is paused by the user in SSH Box.".to_string(),
+                    true,
+                );
+            }
+            let hosts = crate::host_store::load_all_hosts();
+            let store = crate::resources::load_resources();
+            let query = args.get("query").and_then(Value::as_str);
+            let group = args.get("group").and_then(Value::as_str);
+            let tag = args.get("tag").and_then(Value::as_str);
+            let requested_notes = args
+                .get("include_notes")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let include_notes = requested_notes && ctx.topology_share_notes;
+            let mut connected_host_ids: HashSet<String> = HashSet::new();
+            for h in &hosts {
+                if ssh_pool.has_active_session(&h.id).await {
+                    connected_host_ids.insert(h.id.clone());
+                }
+            }
+            (
+                build_topology_inventory_json(
+                    &hosts,
+                    &store,
+                    &connected_host_ids,
+                    query,
+                    group,
+                    tag,
+                    include_notes,
+                )
+                .to_string(),
+                false,
+            )
+        }
+        "get_host_notes" => {
+            let ctx = bridge.get_context();
+            if !ctx.context_sharing_enabled {
+                return (
+                    "Context sharing is paused by the user in SSH Box.".to_string(),
+                    true,
+                );
+            }
+            if !ctx.topology_share_notes {
+                return (
+                    json!({
+                        "notesEnabled": false,
+                        "message": "Host note sharing is disabled by the user in SSH Box."
+                    })
+                    .to_string(),
+                    false,
+                );
+            }
+            let host_ids: Vec<String> = args
+                .get("host_ids")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if host_ids.is_empty() {
+                return ("Missing required non-empty array 'host_ids'.".to_string(), true);
+            }
+            let hosts = crate::host_store::load_all_hosts();
+            (build_host_notes_json(&hosts, &host_ids).to_string(), false)
+        }
+        "get_topology_diagram" => {
+            let ctx = bridge.get_context();
+            if !ctx.context_sharing_enabled {
+                return (
+                    "Context sharing is paused by the user in SSH Box.".to_string(),
+                    true,
+                );
+            }
+            let diagram_id = args
+                .get("diagram_id")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let active = ctx
+                .topology_context
+                .as_ref()
+                .and_then(|tc| tc.active_diagram.as_ref());
+            let store = crate::resources::load_resources();
+            match build_topology_diagram_lookup_json(active, &store.topologies, diagram_id) {
+                Ok(val) => (val.to_string(), false),
+                Err(e) => (e, true),
+            }
+        }
+        "audit_topology_diagram" => {
+            let ctx = bridge.get_context();
+            if !ctx.context_sharing_enabled {
+                return (
+                    "Context sharing is paused by the user in SSH Box.".to_string(),
+                    true,
+                );
+            }
+            let Some(active) = ctx
+                .topology_context
+                .as_ref()
+                .and_then(|tc| tc.active_diagram.as_ref())
+            else {
+                return (
+                    json!({
+                        "hasActiveDiagram": false,
+                        "message": "No Topology diagram is currently open."
+                    })
+                    .to_string(),
+                    false,
+                );
+            };
+            let hosts = crate::host_store::load_all_hosts();
+            let store = crate::resources::load_resources();
+            (build_topology_audit_json(active, &hosts, &store).to_string(), false)
+        }
+        "get_topology_auto_routes" => {
+            let ctx = bridge.get_context();
+            if !ctx.context_sharing_enabled {
+                return (
+                    "Context sharing is paused by the user in SSH Box.".to_string(),
+                    true,
+                );
+            }
+            let hosts = crate::host_store::load_all_hosts();
+            let store = crate::resources::load_resources();
+            (build_topology_auto_routes_json(&hosts, &store).to_string(), false)
+        }
+        "discover_live_topology" => {
+            let ctx = bridge.get_context();
+            if !ctx.context_sharing_enabled {
+                return (
+                    "Context sharing is paused by the user in SSH Box.".to_string(),
+                    true,
+                );
+            }
+            let raw_ids: Vec<String> = args
+                .get("host_ids")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let requested_ids =
+                match crate::topology_discovery::normalize_requested_host_ids(&raw_ids) {
+                    Ok(ids) => ids,
+                    Err(e) => return (e, true),
+                };
+            let reason = args
+                .get("reason")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("Discover live listening ports, Docker containers, and TCP connections")
+                .to_string();
+
+            let all_hosts = crate::host_store::load_all_hosts();
+            let host_by_id: HashMap<&str, &HostEntry> =
+                all_hosts.iter().map(|h| (h.id.as_str(), h)).collect();
+
+            let mut online_hosts: Vec<HostEntry> = Vec::new();
+            let mut offline_host_ids: Vec<String> = Vec::new();
+            let mut unknown_host_ids: Vec<String> = Vec::new();
+            for id in &requested_ids {
+                let Some(entry) = host_by_id.get(id.as_str()).copied() else {
+                    unknown_host_ids.push(id.clone());
+                    continue;
+                };
+                if ssh_pool.has_active_session(&entry.id).await {
+                    online_hosts.push(entry.clone());
+                } else {
+                    offline_host_ids.push(id.clone());
+                }
+            }
+
+            if online_hosts.is_empty() {
+                return (
+                    format!(
+                        "No requested hosts currently have an active SSH session (offline: {:?}, unknown: {:?}). Check `isConnected: true` in `list_topology_inventory` or ask the user to connect first.",
+                        offline_host_ids, unknown_host_ids
+                    ),
+                    true,
+                );
+            }
+
+            let req = TopologyDiscoveryRequest {
+                request_id: format!("topo-disc:{}", uuid::Uuid::new_v4()),
+                hosts: online_hosts
+                    .iter()
+                    .map(|h| TopologyDiscoveryHost {
+                        host_id: h.id.clone(),
+                        alias: h.alias.clone(),
+                        hostname: h.hostname.clone(),
+                        port: h.port,
+                        tags: h.tags.clone(),
+                        is_prod: is_prod_host(&h.tags, &h.alias),
+                    })
+                    .collect(),
+                reason,
+                probes: crate::topology_discovery::DISCOVERY_PROBE_LABELS
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect(),
+                created_at: unix_now_secs(),
+            };
+
+            let decision = bridge.request_topology_discovery_approval(req).await;
+            let approved_ids: HashSet<String> = match decision {
+                TopologyDiscoveryDecision::Deny => HashSet::new(),
+                TopologyDiscoveryDecision::Scan { host_ids } => {
+                    host_ids.into_iter().map(|s| s.trim().to_string()).collect()
+                }
+            };
+            let approved_hosts: Vec<HostEntry> = online_hosts
+                .into_iter()
+                .filter(|h| approved_ids.contains(&h.id))
+                .collect();
+
+            if approved_hosts.is_empty() {
+                bridge.append_audit_entry(AgentAuditEntry {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    timestamp: unix_now_secs(),
+                    host_id: "topology".to_string(),
+                    host_label: format!("{} host(s)", requested_ids.len()),
+                    tool: "discover_live_topology".to_string(),
+                    command: format!("discover [{}]", requested_ids.join(", ")),
+                    risk: CommandRisk::SafeRead,
+                    decision: "denied".to_string(),
+                    outcome: "Denied by user or no hosts selected".to_string(),
+                });
+                return (
+                    json!({
+                        "status": "denied",
+                        "message": "Live topology discovery was denied by the user in SSH Box."
+                    })
+                    .to_string(),
+                    false,
+                );
+            }
+
+            let approved_labels: Vec<String> =
+                approved_hosts.iter().map(|h| h.alias.clone()).collect();
+            let mut report =
+                crate::topology_discovery::run_live_discovery(approved_hosts, &all_hosts, ssh_pool)
+                    .await;
+            report.skipped_offline_host_ids = offline_host_ids;
+            report.unknown_host_ids = unknown_host_ids;
+
+            let (wrapped, redacted_count, truncated) =
+                crate::topology_discovery::format_discovery_report(&report);
+            bridge.append_audit_entry(AgentAuditEntry {
+                id: uuid::Uuid::new_v4().to_string(),
+                timestamp: unix_now_secs(),
+                host_id: "topology".to_string(),
+                host_label: approved_labels.join(", "),
+                tool: "discover_live_topology".to_string(),
+                command: format!("discover [{}]", approved_labels.join(", ")),
+                risk: CommandRisk::SafeRead,
+                decision: "approved".to_string(),
+                outcome: format!(
+                    "scanned={}, edges={}, errors={}, redacted={redacted_count}, truncated={truncated}",
+                    report.scanned_hosts.len(),
+                    report.inferred_edges.len(),
+                    report.errors.len()
+                ),
+            });
+            (wrapped, false)
+        }
+        "propose_topology_patch" => {
+            let ctx = bridge.get_context();
+            let active_diag_id = ctx
+                .topology_context
+                .as_ref()
+                .and_then(|tc| tc.active_diagram.as_ref())
+                .map(|d| d.id.clone());
+            let has_active = active_diag_id.is_some();
+            let hosts = crate::host_store::load_all_hosts();
+            match validate_topology_proposal(args, has_active, active_diag_id, &hosts) {
+                Ok(proposal) => {
+                    let count = proposal.operations.len();
+                    let pid = proposal.proposal_id.clone();
+                    bridge.emit_topology_patch_proposal(&proposal);
+                    (
+                        json!({
+                            "status": "pending_user_review",
+                            "proposalId": pid,
+                            "operationCount": count,
+                            "message": "Proposal sent to the canvas preview. Wait for the user to click Apply or Reject.",
+                        })
+                        .to_string(),
+                        false,
+                    )
+                }
+                Err(e) => (e, true),
+            }
+        }
         "get_active_context" => {
             let ctx = bridge.get_context();
             if !ctx.context_sharing_enabled {
@@ -1546,7 +2812,7 @@ async fn handle_jsonrpc(
         "tools/list" => json!({
             "jsonrpc": "2.0",
             "id": id,
-            "result": { "tools": tool_definitions() }
+            "result": { "tools": tool_definitions_for_scope(bridge.get_context().workspace_scope) }
         }),
         "tools/call" => {
             let tool_name = parsed
@@ -1922,5 +3188,389 @@ mod tests {
             decode_chunked_body(b"a\r\n0123456789\r\n0\r\n\r\n", 5).unwrap_err().0,
             "413 Payload Too Large"
         );
+    }
+
+    #[test]
+    fn scopes_tool_definitions_between_host_and_topology() {
+        let host_tools = tool_definitions_for_scope(AgentWorkspaceScope::Host);
+        assert_eq!(host_tools.as_array().unwrap().len(), 19);
+        let topo_tools = tool_definitions_for_scope(AgentWorkspaceScope::Topology);
+        let names: Vec<&str> = topo_tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "get_topology_context",
+                "list_topology_inventory",
+                "get_host_notes",
+                "get_topology_diagram",
+                "audit_topology_diagram",
+                "get_topology_auto_routes",
+                "discover_live_topology",
+                "propose_topology_patch",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn host_scope_rejects_discover_live_topology_and_validates_host_ids() {
+        let bridge = std::sync::Arc::new(AgentBridge::default());
+        let ssh_pool = SshPool::default();
+        let local_pty = LocalPtyManager::default();
+        let (msg, is_err) = execute_tool(
+            "discover_live_topology",
+            &json!({ "host_ids": ["h1"] }),
+            &bridge,
+            &ssh_pool,
+            &local_pty,
+        )
+        .await;
+        assert!(is_err);
+        assert!(msg.contains("Access denied"));
+
+        bridge.set_context(crate::agent_bridge::AgentActiveContext {
+            workspace_scope: AgentWorkspaceScope::Topology,
+            context_sharing_enabled: true,
+            ..Default::default()
+        });
+        let (empty_msg, empty_err) = execute_tool(
+            "discover_live_topology",
+            &json!({ "host_ids": [] }),
+            &bridge,
+            &ssh_pool,
+            &local_pty,
+        )
+        .await;
+        assert!(empty_err);
+        assert!(empty_msg.contains("non-empty"));
+
+        let (too_many_msg, too_many_err) = execute_tool(
+            "discover_live_topology",
+            &json!({ "host_ids": ["1", "2", "3", "4", "5", "6"] }),
+            &bridge,
+            &ssh_pool,
+            &local_pty,
+        )
+        .await;
+        assert!(too_many_err);
+        assert!(too_many_msg.contains("Maximum is 5"));
+    }
+
+    #[test]
+    fn validates_topology_patch_payload_limits_enums_and_host_ids() {
+        let hosts = vec![HostEntry {
+            id: "h1".into(),
+            alias: "web-1".into(),
+            hostname: "10.0.0.1".into(),
+            ..Default::default()
+        }];
+        assert!(validate_topology_proposal(
+            &json!({ "summary": "x", "mode": "delete_all", "operations": [] }),
+            false,
+            None,
+            &hosts,
+        )
+        .is_err());
+
+        assert!(validate_topology_proposal(
+            &json!({
+                "summary": "New map",
+                "mode": "create_diagram",
+                "operations": [{"op": "add_group", "title": "Prod"}]
+            }),
+            false,
+            None,
+            &hosts,
+        )
+        .is_err());
+
+        assert!(validate_topology_proposal(
+            &json!({
+                "summary": "Add web",
+                "mode": "update_active",
+                "operations": [{"op": "add_machine_node", "hostId": "h1"}]
+            }),
+            false,
+            None,
+            &hosts,
+        )
+        .is_err());
+
+        assert!(validate_topology_proposal(
+            &json!({
+                "summary": "Add ghost",
+                "mode": "update_active",
+                "operations": [{"op": "add_machine_node", "hostId": "missing"}]
+            }),
+            true,
+            Some("topo:1".into()),
+            &hosts,
+        )
+        .is_err());
+
+        assert!(validate_topology_proposal(
+            &json!({
+                "summary": "Bad icon",
+                "mode": "update_active",
+                "operations": [{"op": "add_service_node", "serviceIcon": "rocket", "label": "X"}]
+            }),
+            true,
+            Some("topo:1".into()),
+            &hosts,
+        )
+        .is_err());
+
+        let too_many_ops: Vec<Value> = (0..101)
+            .map(|i| json!({"op": "add_group", "title": format!("G{i}")}))
+            .collect();
+        assert!(validate_topology_proposal(
+            &json!({ "summary": "Too big", "mode": "create_diagram", "diagramName": "Big", "operations": too_many_ops }),
+            false,
+            None,
+            &hosts,
+        )
+        .is_err());
+
+        let valid = validate_topology_proposal(
+            &json!({
+                "summary": "Build prod",
+                "mode": "create_diagram",
+                "diagramName": "Prod",
+                "operations": [
+                    {"op": "add_group", "tempId": "tmp:g", "title": "Prod"},
+                    {"op": "add_machine_node", "tempId": "tmp:w", "hostId": "h1", "groupId": "tmp:g"},
+                    {"op": "add_service_node", "tempId": "tmp:lb", "serviceIcon": "loadBalancer", "label": "LB"},
+                    {"op": "add_edge", "sourceNodeId": "tmp:lb", "targetNodeId": "tmp:w", "label": "HTTPS"}
+                ]
+            }),
+            false,
+            None,
+            &hosts,
+        )
+        .unwrap();
+        assert_eq!(valid.operations.len(), 4);
+        assert_eq!(valid.diagram_name.as_deref(), Some("Prod"));
+    }
+
+    #[test]
+    fn redacts_secrets_and_respects_note_sharing_flag_in_inventory() {
+        let hosts = vec![HostEntry {
+            id: "h1".into(),
+            alias: "db-1".into(),
+            hostname: "10.0.0.2".into(),
+            group: "Prod".into(),
+            tags: vec!["prod".into(), "db".into()],
+            remark: "api_key=sk-1234567890abcdef123456".into(),
+            note: "connects from web-1\nPASSWORD=supersecretpassword".into(),
+            startup_command: "export SECRET=nope".into(),
+            env_vars: "TOKEN=nope".into(),
+            identity_file: Some("/home/u/.ssh/id_ed25519".into()),
+            ..Default::default()
+        }];
+        let store = ResourcesStoreData {
+            proxy_profiles: vec![crate::resources::ConnectionProxyProfile {
+                id: "p1".into(),
+                name: "BastionProxy".into(),
+                remark: String::new(),
+                proxy_type: "socks5".into(),
+                host: "proxy.local".into(),
+                port: 1080,
+                authentication_method: "usernamePassword".into(),
+                username: "secret-user".into(),
+                has_password: true,
+                created_date: 0,
+            }],
+            ..Default::default()
+        };
+
+        let mut connected = HashSet::new();
+        connected.insert("h1".to_string());
+        let with_notes =
+            build_topology_inventory_json(&hosts, &store, &connected, None, None, None, true);
+        assert_eq!(with_notes["hosts"][0]["isConnected"], true);
+        let raw = with_notes.to_string();
+        assert!(!raw.contains("supersecretpassword"));
+        assert!(!raw.contains("sk-1234567890abcdef123456"));
+        assert!(!raw.contains("secret-user"));
+        assert!(!raw.contains("id_ed25519"));
+        assert!(!raw.contains("export SECRET"));
+        assert!(!raw.contains("TOKEN=nope"));
+        assert!(with_notes["hosts"][0]["note"]
+            .as_str()
+            .unwrap()
+            .contains("<untrusted_host_note host_id=\"h1\">"));
+
+        let empty_connected = HashSet::new();
+        let without_notes =
+            build_topology_inventory_json(&hosts, &store, &empty_connected, None, None, None, false);
+        assert_eq!(without_notes["hosts"][0]["isConnected"], false);
+        assert_eq!(without_notes["notesIncluded"], false);
+        assert!(without_notes["hosts"][0].get("note").is_none());
+    }
+
+    #[test]
+    fn builds_redacted_truncated_host_notes_and_reports_missing_ids() {
+        let long_note = format!("{}PASSWORD=mysecretvalue", "a".repeat(MAX_DETAIL_HOST_NOTE_BYTES + 200));
+        let hosts = vec![HostEntry {
+            id: "h1".into(),
+            alias: "api-1".into(),
+            hostname: "10.0.0.5".into(),
+            group: "Prod".into(),
+            tags: vec!["prod".into()],
+            remark: "TOKEN=toksecret".into(),
+            note: long_note,
+            ..Default::default()
+        }];
+        let res = build_host_notes_json(
+            &hosts,
+            &["h1".into(), "h1".into(), "missing-id".into()],
+        );
+        assert_eq!(res["notesEnabled"], true);
+        assert_eq!(res["missingHostIds"], json!(["missing-id"]));
+        assert_eq!(res["hosts"].as_array().unwrap().len(), 1);
+        assert_eq!(res["hosts"][0]["truncated"], true);
+        assert!(!res.to_string().contains("mysecretvalue"));
+        assert!(!res.to_string().contains("toksecret"));
+        assert!(res["hosts"][0]["note"]
+            .as_str()
+            .unwrap()
+            .contains("<untrusted_host_note host_id=\"h1\">"));
+    }
+
+    #[test]
+    fn looks_up_topology_diagram_preferring_active_draft_then_saved() {
+        let saved_prod = TopologyDiagram {
+            id: "topo:prod".into(),
+            name: "Prod".into(),
+            description: "saved".into(),
+            nodes: vec![],
+            groups: vec![],
+            edges: vec![],
+            show_auto_routes: true,
+            created_date: 1,
+            updated_date: 1,
+        };
+        let active_prod = TopologyDiagram {
+            description: "draft".into(),
+            ..saved_prod.clone()
+        };
+        let saved_stg = TopologyDiagram {
+            id: "topo:stg".into(),
+            name: "Staging".into(),
+            ..saved_prod.clone()
+        };
+        let stored = vec![saved_prod, saved_stg];
+
+        let from_active =
+            build_topology_diagram_lookup_json(Some(&active_prod), &stored, "topo:prod").unwrap();
+        assert_eq!(from_active["source"], "active_draft");
+        assert_eq!(from_active["diagram"]["description"], "draft");
+
+        let from_saved =
+            build_topology_diagram_lookup_json(Some(&active_prod), &stored, "staging").unwrap();
+        assert_eq!(from_saved["source"], "saved");
+        assert_eq!(from_saved["diagram"]["id"], "topo:stg");
+
+        assert!(build_topology_diagram_lookup_json(Some(&active_prod), &stored, "unknown").is_err());
+    }
+
+    #[test]
+    fn audits_topology_diagram_for_unlinked_isolated_empty_missing_and_auto_routes() {
+        let hosts = vec![
+            HostEntry {
+                id: "h-bastion".into(),
+                alias: "bastion".into(),
+                hostname: "1.2.3.4".into(),
+                group: "Prod".into(),
+                tags: vec!["prod".into()],
+                ..Default::default()
+            },
+            HostEntry {
+                id: "h-app".into(),
+                alias: "app-1".into(),
+                hostname: "10.0.0.10".into(),
+                group: "Prod".into(),
+                tags: vec!["prod".into()],
+                jump_host_id: Some("h-bastion".into()),
+                ..Default::default()
+            },
+            HostEntry {
+                id: "h-missed".into(),
+                alias: "app-2".into(),
+                hostname: "10.0.0.11".into(),
+                group: "Prod".into(),
+                tags: vec!["prod".into()],
+                ..Default::default()
+            },
+        ];
+        let diagram = TopologyDiagram {
+            id: "topo:1".into(),
+            name: "Prod".into(),
+            description: String::new(),
+            groups: vec![crate::resources::TopologyGroup {
+                id: "g-empty".into(),
+                title: "Empty".into(),
+                color: "#38bdf8".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 240.0,
+                height: 160.0,
+            }],
+            nodes: vec![
+                crate::resources::TopologyNode {
+                    id: "n-b".into(),
+                    kind: "machine".into(),
+                    host_id: Some("h-bastion".into()),
+                    label: "bastion".into(),
+                    subtitle: String::new(),
+                    service_icon: None,
+                    x: 0.0,
+                    y: 0.0,
+                    group_id: None,
+                    color: None,
+                },
+                crate::resources::TopologyNode {
+                    id: "n-a".into(),
+                    kind: "machine".into(),
+                    host_id: Some("h-app".into()),
+                    label: "app-1".into(),
+                    subtitle: String::new(),
+                    service_icon: None,
+                    x: 300.0,
+                    y: 0.0,
+                    group_id: None,
+                    color: None,
+                },
+                crate::resources::TopologyNode {
+                    id: "n-ghost".into(),
+                    kind: "machine".into(),
+                    host_id: Some("deleted-host".into()),
+                    label: "old".into(),
+                    subtitle: String::new(),
+                    service_icon: None,
+                    x: 600.0,
+                    y: 0.0,
+                    group_id: None,
+                    color: None,
+                },
+            ],
+            edges: vec![],
+            show_auto_routes: true,
+            created_date: 1,
+            updated_date: 1,
+        };
+        let store = ResourcesStoreData::default();
+        let audit = build_topology_audit_json(&diagram, &hosts, &store);
+        assert_eq!(audit["summary"]["unlinkedCount"], 1);
+        assert_eq!(audit["summary"]["emptyGroupCount"], 1);
+        assert_eq!(audit["summary"]["isolatedCount"], 1);
+        assert_eq!(audit["summary"]["missingRelatedCount"], 1);
+        assert_eq!(audit["summary"]["unrepresentedAutoRouteCount"], 1);
+        assert_eq!(audit["missingRelatedHosts"][0]["hostId"], "h-missed");
+        assert_eq!(audit["isolatedNodes"][0]["nodeId"], "n-ghost");
     }
 }

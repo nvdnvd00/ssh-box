@@ -80,7 +80,8 @@ Tải bản cài đặt mới nhất tại [**GitHub Releases**](https://github.
 ### 📊 Giám sát máy chủ thời gian thực & Quản lý Docker
 - **Theo dõi sức khoẻ máy chủ:** Quan sát trực quan mức tải CPU từng nhân, RAM & Swap, dung lượng ổ đĩa, biểu đồ tốc độ mạng RX/TX, nhiệt độ CPU và các tiến trình tiêu thụ nhiều tài nguyên nhất.
 - **Quản lý Docker & Live Logs:** Xem danh sách container/image, bật/tắt/khởi động lại/xoá nhanh và xem stream log container trực tiếp (`-f`, timestamps, lọc/tìm kiếm, tải `.log`).
-- **Tổ chức máy chủ gọn gàng:** Sắp xếp máy chủ theo **Thư mục lồng nhau (Nested Folders)** và chỉnh sửa hàng loạt với **Bulk Edit**.
+- **Tổ chức máy chủ & Ghi chú:** Sắp xếp máy chủ theo **Thư mục lồng nhau (Nested Folders)**, chỉnh sửa hàng loạt với **Bulk Edit** và lưu **Ghi chú Markdown theo từng máy** (checklist tương tác, sao chép/dán lệnh vào terminal, hỗ trợ export/import bundle).
+- **Sơ đồ cụm mạng (Cluster Topology Map):** Bản đồ mạng & cụm trực quan trong **Tài nguyên** với cụm nhóm dính kết, preset dịch vụ ảo, lớp đường đi tự động từ SSH Jump & Port Forwarding, mũi tên cong/thẳng/vuông góc kéo neo tự do, Undo/Redo 40 bước và export/import JSON.
 
 ### 🛡️ Cấu hình bảo mật VPS & Cài đặt công cụ 1 chạm
 - **Quản trị máy chủ không cần nhớ lệnh:** Cấu hình trực quan **SSH**, **Tường lửa (Firewall)** và **Người dùng & Khoá truy cập** trên cả máy chủ Linux, macOS và Windows.
@@ -94,7 +95,7 @@ Tải bản cài đặt mới nhất tại [**GitHub Releases**](https://github.
 
 ### ✨ Trợ lý AI tích hợp & Cầu nối MCP cục bộ
 - **Hai chế độ linh hoạt (tùy chọn bật/tắt):** Dùng **AI Sidebar** trực tiếp (Ollama, OpenAI-compatible, Anthropic, MiniMax hoặc ACP tool như OpenCode / Gemini CLI / Claude Agent / Codex) hoặc nhúng **Terminal AI** (Claude Code, Codex, OpenCode) có hỗ trợ đầy đủ bộ gõ tiếng Việt trên macOS.
-- **19 công cụ MCP có cấu trúc:** Cầu nối loopback cô lập theo phiên (`127.0.0.1` + Bearer token tạm thời) gồm đọc terminal, chẩn đoán host, quản lý/xem log Docker & systemd, cổng mạng đang lắng nghe, duyệt/tìm/đọc file SFTP, **xem trước Diff khi sửa file kèm backup tự động & Hoàn tác 1 chạm**, **Kiểm tra bảo mật VPS** & **dry-run `vps_guard`**, Snippets, Port Forwarding và Session Logs.
+- **19 công cụ Host + 8 công cụ Topology MCP:** Cầu nối loopback cô lập theo phiên (`127.0.0.1` + Bearer token tạm thời) gồm đọc terminal, chẩn đoán host, quản lý/xem log Docker & systemd, cổng mạng đang lắng nghe, duyệt/tìm/đọc file SFTP, **xem trước Diff khi sửa file kèm backup tự động & Hoàn tác 1 chạm**, **Kiểm tra bảo mật VPS** & **dry-run `vps_guard`**, Snippets, Port Forwarding, Session Logs và **AI cho Cluster Topology Map** (xem trước diff trực tiếp + `discover_live_topology` đa máy qua **Discovery Approval Card**).
 - **Ưu tiên an toàn:** Cô lập 1-1 theo từng split pane (badge `#1`/`#2` & `✦ AI`), cổng duyệt lệnh bảo vệ máy chủ `PROD`, tự động che bí mật và lưu vết Audit Log bền vững trong Session Logs.
 
 ### 🔐 Bảo mật Keychain & Bộ công cụ mạng chuyên sâu

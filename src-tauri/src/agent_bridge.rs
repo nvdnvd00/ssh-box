@@ -1,4 +1,5 @@
 use crate::local_pty::LocalPtyManager;
+use crate::resources::TopologyDiagram;
 use crate::ssh_pool::SshPool;
 use crate::telemetry::ServerMetrics;
 use serde::{Deserialize, Serialize};
@@ -130,6 +131,215 @@ pub struct AgentOpenPaneSummary {
     pub status: String,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentWorkspaceScope {
+    #[default]
+    Host,
+    Topology,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTopologyDiagramSummary {
+    pub id: String,
+    pub name: String,
+    pub node_count: usize,
+    pub group_count: usize,
+    pub edge_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTopologyContext {
+    #[serde(default)]
+    pub active_diagram: Option<TopologyDiagram>,
+    #[serde(default)]
+    pub existing_diagrams: Vec<AgentTopologyDiagramSummary>,
+    #[serde(default)]
+    pub selected_node_ids: Vec<String>,
+    #[serde(default)]
+    pub selected_group_id: Option<String>,
+    #[serde(default)]
+    pub selected_edge_id: Option<String>,
+}
+
+fn double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum TopologyAiOp {
+    #[serde(rename_all = "camelCase")]
+    UpdateDiagramMeta {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show_auto_routes: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    AddGroup {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        temp_id: Option<String>,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tier: Option<i32>,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateGroup {
+        group_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeleteGroup { group_id: String },
+    #[serde(rename_all = "camelCase")]
+    AddMachineNode {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        temp_id: Option<String>,
+        host_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tier: Option<i32>,
+    },
+    #[serde(rename_all = "camelCase")]
+    AddServiceNode {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        temp_id: Option<String>,
+        service_icon: String,
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tier: Option<i32>,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateNode {
+        node_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        service_icon: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "double_option"
+        )]
+        color: Option<Option<String>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "double_option"
+        )]
+        group_id: Option<Option<String>>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeleteNode { node_id: String },
+    #[serde(rename_all = "camelCase")]
+    AddEdge {
+        source_node_id: String,
+        target_node_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        routing: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateEdge {
+        edge_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direction: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        routing: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        swap: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeleteEdge { edge_id: String },
+    #[serde(rename_all = "camelCase")]
+    AutoArrange {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layout: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyAiProposal {
+    pub proposal_id: String,
+    pub summary: String,
+    pub mode: String, // "update_active" | "create_diagram"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagram_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_diagram_id: Option<String>,
+    pub operations: Vec<TopologyAiOp>,
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyDiscoveryHost {
+    pub host_id: String,
+    pub alias: String,
+    pub hostname: String,
+    pub port: u16,
+    pub tags: Vec<String>,
+    pub is_prod: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyDiscoveryRequest {
+    pub request_id: String,
+    pub hosts: Vec<TopologyDiscoveryHost>,
+    pub reason: String,
+    pub probes: Vec<String>,
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TopologyDiscoveryDecision {
+    Scan {
+        #[serde(rename = "hostIds")]
+        host_ids: Vec<String>,
+    },
+    Deny,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentActiveContext {
@@ -144,6 +354,12 @@ pub struct AgentActiveContext {
     pub active_container_name: Option<String>,
     #[serde(default = "default_true")]
     pub context_sharing_enabled: bool,
+    #[serde(default)]
+    pub workspace_scope: AgentWorkspaceScope,
+    #[serde(default = "default_true")]
+    pub topology_share_notes: bool,
+    #[serde(default)]
+    pub topology_context: Option<AgentTopologyContext>,
     #[serde(default)]
     pub open_panes: Vec<AgentOpenPaneSummary>,
     pub latest_metrics: Option<ServerMetrics>,
@@ -201,6 +417,7 @@ pub struct AgentBridge {
     pane_buffers: Mutex<HashMap<String, String>>,
     pending_approvals: Mutex<HashMap<String, PendingApprovalEntry>>,
     pending_file_edits: Mutex<HashMap<String, oneshot::Sender<FileEditDecision>>>,
+    pending_topology_discoveries: Mutex<HashMap<String, oneshot::Sender<TopologyDiscoveryDecision>>>,
     file_backups: Mutex<VecDeque<AgentFileBackupRecord>>,
     audit_log: Mutex<VecDeque<AgentAuditEntry>>,
     audit_store_dir: Mutex<Option<PathBuf>>,
@@ -215,11 +432,13 @@ impl Default for AgentBridge {
             protect_prod_hosts: Mutex::new(true),
             context: Mutex::new(AgentActiveContext {
                 context_sharing_enabled: true,
+                topology_share_notes: true,
                 ..Default::default()
             }),
             pane_buffers: Mutex::new(HashMap::new()),
             pending_approvals: Mutex::new(HashMap::new()),
             pending_file_edits: Mutex::new(HashMap::new()),
+            pending_topology_discoveries: Mutex::new(HashMap::new()),
             file_backups: Mutex::new(VecDeque::new()),
             audit_log: Mutex::new(VecDeque::new()),
             audit_store_dir: Mutex::new(None),
@@ -996,6 +1215,12 @@ impl AgentBridge {
         self.context.lock().unwrap().clone()
     }
 
+    pub fn emit_topology_patch_proposal(&self, proposal: &TopologyAiProposal) {
+        if let Some(app) = self.app_handle.lock().unwrap().as_ref() {
+            let _ = app.emit("agent:topology-patch-proposed", proposal);
+        }
+    }
+
     pub fn append_pane_output(&self, pane_id: &str, raw_bytes: &[u8]) {
         if raw_bytes.is_empty() {
             return;
@@ -1169,6 +1394,57 @@ impl AgentBridge {
             .ok_or_else(|| format!("File edit request '{request_id}' not found or expired"))?;
         tx.send(decision)
             .map_err(|_| "File edit requester is no longer waiting".to_string())
+    }
+
+    pub async fn request_topology_discovery_approval(
+        &self,
+        req: TopologyDiscoveryRequest,
+    ) -> TopologyDiscoveryDecision {
+        let (tx, rx) = oneshot::channel::<TopologyDiscoveryDecision>();
+        let request_id = req.request_id.clone();
+        self.pending_topology_discoveries
+            .lock()
+            .unwrap()
+            .insert(request_id.clone(), tx);
+
+        let handle = self.app_handle.lock().unwrap().clone();
+        if let Some(app) = handle {
+            let _ = app.emit("agent:topology-discovery-requested", &req);
+        } else {
+            self.pending_topology_discoveries
+                .lock()
+                .unwrap()
+                .remove(&request_id);
+            return TopologyDiscoveryDecision::Deny;
+        }
+
+        match tokio::time::timeout(Duration::from_secs(APPROVAL_TIMEOUT_SECS), rx).await {
+            Ok(Ok(decision)) => decision,
+            _ => {
+                self.pending_topology_discoveries
+                    .lock()
+                    .unwrap()
+                    .remove(&request_id);
+                TopologyDiscoveryDecision::Deny
+            }
+        }
+    }
+
+    pub fn resolve_topology_discovery_approval(
+        &self,
+        request_id: &str,
+        decision: TopologyDiscoveryDecision,
+    ) -> Result<(), String> {
+        let tx = self
+            .pending_topology_discoveries
+            .lock()
+            .unwrap()
+            .remove(request_id)
+            .ok_or_else(|| {
+                format!("Topology discovery request '{request_id}' not found or expired")
+            })?;
+        tx.send(decision)
+            .map_err(|_| "Topology discovery requester is no longer waiting".to_string())
     }
 
     pub async fn propose_file_edit(
@@ -1914,5 +2190,59 @@ Ghi chú: tiếng Việt an toàn
         bridge.resolve_file_edit_approval("fe-1", FileEditDecision::Apply).unwrap();
         assert_eq!(rx.await.unwrap(), FileEditDecision::Apply);
         assert!(bridge.resolve_file_edit_approval("fe-1", FileEditDecision::Deny).is_err());
+    }
+
+    #[test]
+    fn topology_context_defaults_and_update_node_group_id_null_vs_omitted() {
+        let ctx: AgentActiveContext = serde_json::from_str("{}").unwrap();
+        assert_eq!(ctx.workspace_scope, AgentWorkspaceScope::Host);
+        assert!(ctx.topology_share_notes);
+        assert!(ctx.topology_context.is_none());
+
+        let omitted: TopologyAiOp =
+            serde_json::from_str(r#"{"op":"update_node","nodeId":"n1","label":"App"}"#).unwrap();
+        match &omitted {
+            TopologyAiOp::UpdateNode { group_id, color, .. } => {
+                assert_eq!(*group_id, None);
+                assert_eq!(*color, None);
+            }
+            _ => panic!("expected UpdateNode"),
+        }
+
+        let detached: TopologyAiOp =
+            serde_json::from_str(r#"{"op":"update_node","nodeId":"n1","groupId":null,"color":null}"#)
+                .unwrap();
+        match &detached {
+            TopologyAiOp::UpdateNode { group_id, color, .. } => {
+                assert_eq!(*group_id, Some(None));
+                assert_eq!(*color, Some(None));
+            }
+            _ => panic!("expected UpdateNode"),
+        }
+
+        // Serialization must omit None (never send null for optional string fields),
+        // while preserving explicit Some(None) as null for UpdateNode detach/reset.
+        let svc_json = serde_json::to_value(&TopologyAiOp::AddServiceNode {
+            temp_id: None,
+            service_icon: "loadBalancer".into(),
+            label: "LB".into(),
+            subtitle: None,
+            group_id: None,
+            color: None,
+            tier: None,
+        })
+        .unwrap();
+        assert!(svc_json.get("subtitle").is_none());
+        assert!(svc_json.get("color").is_none());
+        assert!(svc_json.get("groupId").is_none());
+        assert!(svc_json.get("tier").is_none());
+
+        let omitted_json = serde_json::to_value(&omitted).unwrap();
+        assert!(omitted_json.get("groupId").is_none());
+        assert!(omitted_json.get("color").is_none());
+
+        let detached_json = serde_json::to_value(&detached).unwrap();
+        assert_eq!(detached_json.get("groupId"), Some(&serde_json::Value::Null));
+        assert_eq!(detached_json.get("color"), Some(&serde_json::Value::Null));
     }
 }

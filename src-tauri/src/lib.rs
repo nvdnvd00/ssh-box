@@ -12,6 +12,7 @@ pub mod session_logs;
 pub mod sftp;
 pub mod ssh_pool;
 pub mod telemetry;
+pub mod topology_discovery;
 pub mod vault;
 pub mod vps_config;
 pub mod vps_guard;
@@ -24,7 +25,7 @@ use local_pty::LocalPtyManager;
 use resources::{
     ConnectionProxyProfile, IdentityItem, MachineGroup, MachineTag, MachinesExportBundle,
     PortForwardingRule, ResourcesStoreData, SavedWorkspace, SnippetExecutionRecord, SnippetItem,
-    SnippetPackage,
+    SnippetPackage, TopologyDiagram,
 };
 use serde::{Deserialize, Serialize};
 use sftp::{SftpListResponse, SftpTransferProgress, SftpTransferResult};
@@ -327,6 +328,54 @@ async fn delete_workspace(
     let store =
         resources::delete_workspace_at(&resources::default_resources_path(), &workspace_id)?;
     Ok(enrich_resources(store, &state.ssh_pool))
+}
+
+#[tauri::command]
+async fn save_topology(
+    state: State<'_, AppState>,
+    diagram: TopologyDiagram,
+) -> Result<ResourcesStoreData, String> {
+    let store = resources::upsert_topology_at(&resources::default_resources_path(), diagram)?;
+    Ok(enrich_resources(store, &state.ssh_pool))
+}
+
+#[tauri::command]
+async fn delete_topology(
+    state: State<'_, AppState>,
+    topology_id: String,
+) -> Result<ResourcesStoreData, String> {
+    let store =
+        resources::delete_topology_at(&resources::default_resources_path(), &topology_id)?;
+    Ok(enrich_resources(store, &state.ssh_pool))
+}
+
+#[tauri::command]
+async fn export_topology_file(
+    app: tauri::AppHandle,
+    payload: serde_json::Value,
+    file_name: String,
+) -> Result<bool, String> {
+    use std::io::Write;
+    use tauri_plugin_dialog::DialogExt;
+    use tauri_plugin_fs::FsExt;
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .set_file_name(file_name)
+        .add_filter("JSON", &["json"])
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let json = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+    let mut opts = tauri_plugin_fs::OpenOptions::new();
+    opts.read(false).write(true).create(true).truncate(true);
+    let mut file = app
+        .fs()
+        .open(picked, opts)
+        .map_err(|e| format!("Cannot save to this location: {e}"))?;
+    file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -1871,6 +1920,17 @@ fn resolve_agent_file_edit(
 }
 
 #[tauri::command]
+fn resolve_topology_discovery(
+    state: State<'_, AppState>,
+    request_id: String,
+    decision: agent_bridge::TopologyDiscoveryDecision,
+) -> Result<(), String> {
+    state
+        .agent_bridge
+        .resolve_topology_discovery_approval(&request_id, decision)
+}
+
+#[tauri::command]
 async fn rollback_agent_file_edit(
     state: State<'_, AppState>,
     backup_id: String,
@@ -1920,6 +1980,9 @@ pub fn run() {
             rename_machine_group,
             save_workspace,
             delete_workspace,
+            save_topology,
+            delete_topology,
+            export_topology_file,
             save_machine_tag,
             delete_machine_tag,
             save_identity,
@@ -1996,6 +2059,7 @@ pub fn run() {
             sync_agent_context,
             resolve_agent_approval,
             resolve_agent_file_edit,
+            resolve_topology_discovery,
             rollback_agent_file_edit,
             update_agent_policy,
             get_agent_audit_log,

@@ -10,12 +10,15 @@ import {
   CornerDownLeft,
   FileCode2,
   Lock,
+  Network,
+  Radar,
   RefreshCw,
   RotateCcw,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  StickyNote,
   Terminal as TerminalIcon,
   Undo2,
   X,
@@ -29,13 +32,19 @@ import type {
   AgentFileEditRequest,
   AgentRuntimeKind,
   AgentRuntimeOverrides,
+  AgentWorkspaceScope,
   AiDrawerMode,
   ApprovalDecision,
   CommandRisk,
   DetectedAgentRuntime,
   FileEditDecision,
+  HostEntry,
   StartAgentSessionResponse,
+  TopologyAiProposal,
+  TopologyDiscoveryDecision,
+  TopologyDiscoveryRequest,
 } from "../types";
+import { buildTopologyPreview, describeTopologyAiOp } from "../utils/topologyAi";
 import { AiSidebarView } from "./AiSidebarView";
 import { computeImeDiff, normalizeTerminalInput } from "./TerminalPane";
 import { isApplePlatform } from "../shortcuts";
@@ -79,6 +88,14 @@ interface AiDrawerProps {
   onOpenAiSettings: () => void;
   onChangePolicy: (policy: AgentExecutionPolicy) => void;
   onClearContainer?: () => void;
+  hosts?: HostEntry[];
+  topologyShareNotes?: boolean;
+  onToggleTopologyShareNotes?: () => void;
+  pendingTopologyProposals?: TopologyAiProposal[];
+  onApplyTopologyProposal?: (proposalId: string) => void;
+  onRejectTopologyProposal?: (proposalId: string) => void;
+  activeTopologyDiagramId?: string | null;
+  activeTopologyDiagramName?: string | null;
 }
 
 const textEncoder = new TextEncoder();
@@ -575,10 +592,21 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
   onOpenAiSettings,
   onChangePolicy,
   onClearContainer,
+  hosts = [],
+  topologyShareNotes = true,
+  onToggleTopologyShareNotes,
+  pendingTopologyProposals = [],
+  onApplyTopologyProposal,
+  onRejectTopologyProposal,
+  activeTopologyDiagramId = null,
+  activeTopologyDiagramName = null,
 }) => {
   const t = getI18n(language);
   const drawerMode: AiDrawerMode = appSettings.aiPreferredMode ?? "sidebar";
+  const isTopology = activeContext.workspaceScope === "topology";
   const [drawerWidth, setDrawerWidth] = useState(480);
+  const [tuiSessionScope, setTuiSessionScope] =
+    useState<AgentWorkspaceScope | null>(null);
   const [selectedRuntime, setSelectedRuntime] = useState<AgentRuntimeKind>(
     appSettings.aiDefaultRuntime,
   );
@@ -591,6 +619,12 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [restartNonce, setRestartNonce] = useState(0);
   const [approvals, setApprovals] = useState<AgentApprovalRequest[]>([]);
+  const [pendingDiscoveries, setPendingDiscoveries] = useState<
+    TopologyDiscoveryRequest[]
+  >([]);
+  const [discoverySelection, setDiscoverySelection] = useState<
+    Record<string, string[]>
+  >({});
   const [pendingFileEdits, setPendingFileEdits] = useState<
     AgentFileEditRequest[]
   >([]);
@@ -640,6 +674,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
   // Listen for SSH Box Approval Gate, file-edit diff previews, backups, and command-staged notifications
   useEffect(() => {
     let unlistenApproval: (() => void) | null = null;
+    let unlistenDiscovery: (() => void) | null = null;
     let unlistenStaged: (() => void) | null = null;
     let unlistenFileEdit: (() => void) | null = null;
     let unlistenFileApplied: (() => void) | null = null;
@@ -653,6 +688,28 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       );
     }).then((fn) => {
       unlistenApproval = fn;
+    });
+
+    listen<TopologyDiscoveryRequest>(
+      "agent:topology-discovery-requested",
+      (event) => {
+        const req = event.payload;
+        setPendingDiscoveries((prev) =>
+          prev.some((d) => d.requestId === req.requestId)
+            ? prev
+            : [...prev, req],
+        );
+        setDiscoverySelection((prev) =>
+          prev[req.requestId] !== undefined
+            ? prev
+            : {
+                ...prev,
+                [req.requestId]: req.hosts.map((h) => h.hostId),
+              },
+        );
+      },
+    ).then((fn) => {
+      unlistenDiscovery = fn;
     });
 
     listen<AgentFileEditRequest>("agent:file-edit-requested", (event) => {
@@ -682,6 +739,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
     return () => {
       unlistenApproval?.();
+      unlistenDiscovery?.();
       unlistenStaged?.();
       unlistenFileEdit?.();
       unlistenFileApplied?.();
@@ -696,6 +754,38 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
     setApprovals((prev) => prev.filter((a) => a.requestId !== requestId));
     try {
       await invoke("resolve_agent_approval", { requestId, decision });
+    } catch {
+      // Request may already have expired or resolved
+    }
+  };
+
+  const handleToggleDiscoveryHost = (requestId: string, hostId: string) => {
+    setDiscoverySelection((prev) => {
+      const current = prev[requestId] ?? [];
+      const exists = current.includes(hostId);
+      return {
+        ...prev,
+        [requestId]: exists
+          ? current.filter((id) => id !== hostId)
+          : [...current, hostId],
+      };
+    });
+  };
+
+  const handleResolveDiscovery = async (
+    requestId: string,
+    decision: TopologyDiscoveryDecision,
+  ) => {
+    setPendingDiscoveries((prev) =>
+      prev.filter((d) => d.requestId !== requestId),
+    );
+    setDiscoverySelection((prev) => {
+      const next = { ...prev };
+      delete next[requestId];
+      return next;
+    });
+    try {
+      await invoke("resolve_topology_discovery", { requestId, decision });
     } catch {
       // Request may already have expired or resolved
     }
@@ -794,6 +884,13 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
     );
   };
 
+  const activeScope: AgentWorkspaceScope = isTopology ? "topology" : "host";
+  const tuiScopeMismatch =
+    drawerMode === "tui" &&
+    sessionInfo !== null &&
+    tuiSessionScope !== null &&
+    tuiSessionScope !== activeScope;
+
   const isAiBusy = sidebarStreaming || (drawerMode === "tui" && detecting);
 
   return (
@@ -866,18 +963,20 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <select
-            value={appSettings.aiExecutionPolicy}
-            onChange={(e) =>
-              onChangePolicy(e.target.value as AgentExecutionPolicy)
-            }
-            title="Execution Policy"
-            className="h-7 px-1.5 rounded-lg bg-background border border-border text-[10px] font-medium text-muted-foreground focus:outline-none focus:border-primary cursor-pointer"
-          >
-            <option value="suggestOnly">{t.aiPolicySuggestOnly}</option>
-            <option value="askAll">{t.aiPolicyAskAll}</option>
-            <option value="autoReadOnly">{t.aiPolicyAutoReadOnly}</option>
-          </select>
+          {!isTopology && (
+            <select
+              value={appSettings.aiExecutionPolicy}
+              onChange={(e) =>
+                onChangePolicy(e.target.value as AgentExecutionPolicy)
+              }
+              title="Execution Policy"
+              className="h-7 px-1.5 rounded-lg bg-background border border-border text-[10px] font-medium text-muted-foreground focus:outline-none focus:border-primary cursor-pointer"
+            >
+              <option value="suggestOnly">{t.aiPolicySuggestOnly}</option>
+              <option value="askAll">{t.aiPolicyAskAll}</option>
+              <option value="autoReadOnly">{t.aiPolicyAutoReadOnly}</option>
+            </select>
+          )}
           {drawerMode === "tui" && (
             <button
               type="button"
@@ -907,68 +1006,132 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
         </div>
       </div>
 
-      {/* 2. Context Strip (Option A: locked strictly to active pane/host) */}
+      {/* 2. Context Strip */}
       <div className="px-3 py-1.5 border-b border-border/70 bg-background/50 flex items-center justify-between gap-2 text-[11px] shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0 truncate">
-          <span
-            title={
-              language === "vi"
-                ? "Phạm vi cô lập: chỉ đọc và thao tác đúng pane/host đang chọn"
-                : "Isolated scope: locked to the currently focused pane/host only"
-            }
-            className="inline-flex items-center gap-1 text-primary/90 shrink-0"
-          >
-            <Lock className="w-3 h-3" />
-          </span>
-          <TerminalIcon className="w-3 h-3 text-muted-foreground shrink-0" />
-          {paneBadge && (
-            <span className="px-1.5 py-0.2 rounded bg-primary/15 text-primary border border-primary/35 font-mono text-[10px] font-semibold shrink-0">
-              {paneBadge}
-            </span>
-          )}
-          <span className="truncate font-mono text-foreground/90">
-            {activeContext.hostLabel || "Local"}
-          </span>
-          {prodHost && (
-            <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[9px] font-bold shrink-0">
-              PROD
-            </span>
-          )}
-          {activeContext.activeContainerName && (
-            <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-400 border border-sky-500/35 text-[9px] font-mono inline-flex items-center gap-1 max-w-[130px] shrink-0">
-              <span className="truncate">{activeContext.activeContainerName}</span>
-              {onClearContainer && (
+        {isTopology ? (
+          <>
+            <div className="flex items-center gap-1.5 min-w-0 truncate">
+              <Network className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <span className="truncate font-medium text-foreground/90">
+                {activeTopologyDiagramName || t.topoAiNoDiagram}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onToggleTopologyShareNotes && (
                 <button
                   type="button"
-                  onClick={onClearContainer}
-                  className="hover:text-foreground cursor-pointer"
-                  aria-label="Detach container"
+                  onClick={onToggleTopologyShareNotes}
+                  title={t.topoAiShareNotesHint}
+                  className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer shrink-0 transition-all inline-flex items-center gap-1 active:scale-95 ${
+                    topologyShareNotes
+                      ? "bg-amber-500/12 text-amber-300 border-amber-500/35"
+                      : "bg-secondary text-muted-foreground border-border"
+                  }`}
                 >
-                  ×
+                  <StickyNote className="w-2.5 h-2.5" />
+                  <span>{t.topoAiShareNotes}</span>
                 </button>
               )}
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={onToggleContextSharing}
-          className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer shrink-0 transition-all inline-flex items-center gap-1.5 active:scale-95 ${
-            contextSharingEnabled
-              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-              : "bg-secondary text-muted-foreground border-border"
-          }`}
-        >
-          <span
-            className={`w-1.5 h-1.5 rounded-full ${
-              contextSharingEnabled
-                ? "bg-emerald-400 animate-pulse"
-                : "bg-muted-foreground/60"
-            }`}
-          />
-          <span>{contextSharingEnabled ? t.aiContextSharing : t.aiContextPaused}</span>
-        </button>
+              <button
+                type="button"
+                onClick={onToggleContextSharing}
+                className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer shrink-0 transition-all inline-flex items-center gap-1.5 active:scale-95 ${
+                  contextSharingEnabled
+                    ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                    : "bg-secondary text-muted-foreground border-border"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    contextSharingEnabled
+                      ? "bg-emerald-400 animate-pulse"
+                      : "bg-muted-foreground/60"
+                  }`}
+                />
+                <span>{contextSharingEnabled ? t.aiContextSharing : t.aiContextPaused}</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-1.5 min-w-0 truncate">
+              <span
+                title={
+                  language === "vi"
+                    ? "Phạm vi cô lập: chỉ đọc và thao tác đúng pane/host đang chọn"
+                    : "Isolated scope: locked to the currently focused pane/host only"
+                }
+                className="inline-flex items-center gap-1 text-primary/90 shrink-0"
+              >
+                <Lock className="w-3 h-3" />
+              </span>
+              <TerminalIcon className="w-3 h-3 text-muted-foreground shrink-0" />
+              {paneBadge && (
+                <span className="px-1.5 py-0.2 rounded bg-primary/15 text-primary border border-primary/35 font-mono text-[10px] font-semibold shrink-0">
+                  {paneBadge}
+                </span>
+              )}
+              <span className="truncate font-mono text-foreground/90">
+                {activeContext.hostLabel || "Local"}
+              </span>
+              {prodHost && (
+                <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[9px] font-bold shrink-0">
+                  PROD
+                </span>
+              )}
+              {activeContext.activeContainerName && (
+                <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-400 border border-sky-500/35 text-[9px] font-mono inline-flex items-center gap-1 max-w-[130px] shrink-0">
+                  <span className="truncate">{activeContext.activeContainerName}</span>
+                  {onClearContainer && (
+                    <button
+                      type="button"
+                      onClick={onClearContainer}
+                      className="hover:text-foreground cursor-pointer"
+                      aria-label="Detach container"
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onToggleContextSharing}
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer shrink-0 transition-all inline-flex items-center gap-1.5 active:scale-95 ${
+                contextSharingEnabled
+                  ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                  : "bg-secondary text-muted-foreground border-border"
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  contextSharingEnabled
+                    ? "bg-emerald-400 animate-pulse"
+                    : "bg-muted-foreground/60"
+                }`}
+              />
+              <span>{contextSharingEnabled ? t.aiContextSharing : t.aiContextPaused}</span>
+            </button>
+          </>
+        )}
       </div>
+
+      {/* 2a. TUI Scope Switch Notice */}
+      {tuiScopeMismatch && (
+        <div className="px-3 py-1.5 border-b border-amber-500/30 bg-amber-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0">
+          <span className="text-amber-200/95 leading-snug">
+            {t.topoAiTuiRestartHint}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRestartNonce((n) => n + 1)}
+            className="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold text-[10px] shrink-0 cursor-pointer"
+          >
+            {t.aiRestart}
+          </button>
+        </div>
+      )}
 
       {/* 2b. Explicit pin notice when Terminal AI is locked to another pane */}
       {drawerMode === "tui" && focusedSwitchTarget && onSwitchToFocusedTarget && (
@@ -1059,6 +1222,259 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
               <X className="w-3 h-3" />
             </button>
           </div>
+        </div>
+      )}
+
+      {/* 3e. Topology Live Discovery Approval Queue */}
+      {pendingDiscoveries.length > 0 && (
+        <div className="p-2.5 border-b border-cyan-500/40 bg-cyan-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
+          {pendingDiscoveries.map((req, idx) => {
+            const selectedIds =
+              discoverySelection[req.requestId] ??
+              req.hosts.map((h) => h.hostId);
+            const selectedSet = new Set(selectedIds);
+            const hasSelectedProd = req.hosts.some(
+              (h) => h.isProd && selectedSet.has(h.hostId),
+            );
+            return (
+              <div
+                key={req.requestId}
+                className="rounded-xl border border-border border-l-[3px] border-l-cyan-500 bg-card p-2.5 space-y-2 shadow-sm ai-approval-card"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground min-w-0">
+                    <Radar className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span>{t.topoAiDiscoverTitle}</span>
+                    {pendingDiscoveries.length > 1 && (
+                      <span className="px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border font-mono text-[9px] shrink-0">
+                        {idx + 1}/{pendingDiscoveries.length}
+                      </span>
+                    )}
+                  </div>
+                  {riskBadge("safeRead")}
+                </div>
+                {req.reason && (
+                  <p className="text-[11px] text-muted-foreground leading-snug select-text">
+                    {req.reason}
+                  </p>
+                )}
+                <p className="text-[10px] text-muted-foreground leading-snug">
+                  {t.topoAiDiscoverDesc}
+                </p>
+                <div className="flex items-center gap-1 flex-wrap">
+                  {req.probes.map((probe) => (
+                    <span
+                      key={probe}
+                      className="px-1.5 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 text-[9px] font-medium"
+                    >
+                      {probe}
+                    </span>
+                  ))}
+                </div>
+                <div className="space-y-1 rounded-lg border border-border/70 bg-background/60 p-1.5">
+                  {req.hosts.map((h) => {
+                    const checked = selectedSet.has(h.hostId);
+                    return (
+                      <label
+                        key={h.hostId}
+                        className="flex items-center gap-2 px-1.5 py-1 rounded-md hover:bg-accent/50 cursor-pointer text-[11px]"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            handleToggleDiscoveryHost(req.requestId, h.hostId)
+                          }
+                          className="accent-cyan-500 rounded cursor-pointer shrink-0"
+                        />
+                        <span className="font-semibold text-foreground truncate">
+                          {h.alias}
+                        </span>
+                        <span className="font-mono text-[10px] text-muted-foreground truncate">
+                          {h.hostname}
+                        </span>
+                        {h.isProd && (
+                          <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[9px] font-bold shrink-0 ml-auto">
+                            PROD
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+                {hasSelectedProd && (
+                  <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] text-rose-300 leading-snug">
+                    {t.topoAiDiscoverProdWarn}
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={selectedIds.length === 0}
+                    onClick={() =>
+                      handleResolveDiscovery(req.requestId, {
+                        kind: "scan",
+                        hostIds: selectedIds,
+                      })
+                    }
+                    className="h-7 px-2.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>
+                      {t.topoAiDiscoverScan.replace(
+                        "{n}",
+                        String(selectedIds.length),
+                      )}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleResolveDiscovery(req.requestId, { kind: "deny" })
+                    }
+                    className="h-7 px-2.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400 text-[11px] font-medium inline-flex items-center gap-1 hover:bg-rose-500/25 cursor-pointer ml-auto"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>{t.topoAiDiscoverDeny}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 3d. Topology AI Proposal Approval Queue */}
+      {isTopology && pendingTopologyProposals.length > 0 && (
+        <div className="p-2.5 border-b border-violet-500/40 bg-violet-500/10 space-y-2 max-h-[50%] overflow-y-auto shrink-0">
+          {pendingTopologyProposals.map((prop, idx) => {
+            const isStale =
+              prop.mode === "update_active" &&
+              prop.baseDiagramId !== activeTopologyDiagramId;
+            const preview = !isStale
+              ? buildTopologyPreview(
+                  prop.mode === "create_diagram"
+                    ? null
+                    : (activeContext.topologyContext?.activeDiagram ?? null),
+                  prop,
+                  hosts,
+                )
+              : null;
+            const stats = preview?.stats;
+            const opLines = prop.operations.map((op) =>
+              describeTopologyAiOp(op, hosts, language),
+            );
+            return (
+              <div
+                key={prop.proposalId}
+                className="rounded-xl border border-border border-l-[3px] border-l-violet-500 bg-card p-2.5 space-y-2 shadow-sm ai-approval-card"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground min-w-0">
+                    <Network className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                    <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[9px] font-bold uppercase tracking-wide shrink-0">
+                      {prop.mode === "create_diagram"
+                        ? t.topoAiProposalCreate
+                        : t.topoAiProposalUpdate}
+                    </span>
+                    {pendingTopologyProposals.length > 1 && (
+                      <span className="px-1.5 py-0.5 rounded bg-secondary text-muted-foreground border border-border font-mono text-[9px] shrink-0">
+                        {idx + 1}/{pendingTopologyProposals.length}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <p className="text-xs font-medium text-foreground leading-snug select-text">
+                  {prop.summary}
+                </p>
+                {stats && (
+                  <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono">
+                    {stats.groupsAdded > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                        +{stats.groupsAdded} cluster
+                      </span>
+                    )}
+                    {stats.nodesAdded > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                        +{stats.nodesAdded} node
+                      </span>
+                    )}
+                    {stats.edgesAdded > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                        +{stats.edgesAdded} edge
+                      </span>
+                    )}
+                    {stats.groupsUpdated + stats.nodesUpdated + stats.edgesUpdated > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                        ~{stats.groupsUpdated + stats.nodesUpdated + stats.edgesUpdated} {t.topoAiUpdatedBadge.toLowerCase()}
+                      </span>
+                    )}
+                    {stats.groupsRemoved + stats.nodesRemoved + stats.edgesRemoved > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                        -{stats.groupsRemoved + stats.nodesRemoved + stats.edgesRemoved} {t.topoAiRemovedBadge.toLowerCase()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {opLines.length <= 6 ? (
+                  <ul className="space-y-0.5 text-[10px] font-mono text-muted-foreground select-text bg-background/60 rounded-lg border border-border/60 p-2">
+                    {opLines.map((line, i) => (
+                      <li key={i} className="truncate">
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <details className="rounded-lg border border-border/60 bg-background/60 px-2 py-1.5 text-[10px] text-muted-foreground">
+                    <summary className="cursor-pointer font-medium select-none">
+                      {t.topoAiProposalOps.replace("{n}", String(opLines.length))}
+                    </summary>
+                    <ul className="mt-1.5 space-y-0.5 font-mono max-h-32 overflow-y-auto select-text">
+                      {opLines.map((line, i) => (
+                        <li key={i} className="truncate">
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {preview && preview.warnings.length > 0 && (
+                  <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-200 space-y-0.5">
+                    <div className="font-semibold">{t.topoAiWarnings}</div>
+                    {preview.warnings.slice(0, 4).map((w, i) => (
+                      <div key={i} className="truncate">
+                        • {w}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {isStale && (
+                  <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-200">
+                    {t.topoAiStaleDiagram}
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={isStale}
+                    onClick={() => onApplyTopologyProposal?.(prop.proposalId)}
+                    className="h-7 px-2.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>{t.topoAiProposalApply}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRejectTopologyProposal?.(prop.proposalId)}
+                    className="h-7 px-2.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-400 text-[11px] font-medium inline-flex items-center gap-1 hover:bg-rose-500/25 cursor-pointer ml-auto"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>{t.topoAiProposalReject}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -1337,7 +1753,10 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
             restartNonce={restartNonce}
             pendingPrompt={pendingPrompt}
             onConsumePendingPrompt={onConsumePendingPrompt}
-            onSessionChange={setSessionInfo}
+            onSessionChange={(info) => {
+              setSessionInfo(info);
+              setTuiSessionScope(info ? activeScope : null);
+            }}
             onError={setSessionError}
           />
         )}

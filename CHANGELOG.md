@@ -2,6 +2,13 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.3.1] - 2026-12-24
+
+### Changed
+- **Single-Keychain Master Key Vault (`vault.enc`)**: Passwords, SSH key passphrases, proxy credentials, and API keys are now stored in a local AES-256-GCM encrypted vault (`vault.enc`, atomic `0600` writes on Unix) unlocked by a single OS Keychain master key (`vault:master-key`), reducing macOS ad-hoc signed update Keychain prompts to at most one.
+- **Automatic Legacy Secret Migration**: Existing per-item OS Keychain entries (including pre-rename `com.darien.sshbox` entries) and legacy fallback entries are transparently migrated into `vault.enc` on first read and cleaned up afterward, with strict protection against overwriting `vault.enc` if the master key is missing.
+- **Documentation**: Updated `README.md` and `README.vi.md` to document the encrypted vault architecture and macOS update Keychain prompt behavior.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

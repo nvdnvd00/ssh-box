@@ -63,9 +63,8 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: 1
           NO_STRIP: true
         run: |
-          # Version = package.json major.minor + run number as the last part (0.2.5), the same everywhere.
-          # run_number restarts at 1 if this file is renamed: bump the minor in package.json when that happens.
-          VERSION="$(node -p 'require("./package.json").version.split(".").slice(0, 2).join(".")').${{ github.run_number }}"
+          # Version comes directly from package.json (e.g. 0.3.0), the same everywhere.
+          VERSION="$(node -p 'require("./package.json").version')"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           # Config goes through a file: Git Bash on Windows can rewrite path-like parts of a JSON argument.
           node -e 'require("fs").writeFileSync("release.conf.json", JSON.stringify({version: process.argv[1], bundle: {createUpdaterArtifacts: true}, plugins: {updater: {endpoints: [process.argv[2]]}}}))' "$VERSION" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json"

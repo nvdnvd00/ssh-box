@@ -1,0 +1,213 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" width="1200" height="460" role="img" aria-label="Three feature cards showcasing live server telemetry and Docker logs, visual VPS hardening with anti-lockout rollback, and dual-pane SFTP with code editor">
+  <defs>
+    <linearGradient id="os_dark_frame" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.45"/>
+      <stop offset="0.5" stop-color="#232f46"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="os_dark_wave" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="os_dark_clip">
+      <rect x="1" y="1" width="1198" height="458" rx="16"/>
+    </clipPath>
+    <style>
+      @keyframes pulse_os_dark { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+      @keyframes grow_os_dark { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.76); } }
+      @keyframes bar_os_dark { 0%, 100% { width: 230px; } 50% { width: 256px; } }
+      .dot_os_dark { animation: pulse_os_dark 2s ease-in-out infinite; }
+      .core_os_dark { animation: grow_os_dark 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: bottom; }
+      .qbar_os_dark { animation: bar_os_dark 3.6s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#os_dark_clip)">
+    <rect width="1200" height="460" fill="#0b0e14"/>
+
+    <!-- ================================================================ -->
+    <!-- CARD 1: LIVE TELEMETRY & DOCKER                                  -->
+    <!-- ================================================================ -->
+    <g transform="translate(26 24)">
+      <rect width="368" height="412" rx="16" fill="#101520" stroke="#232f46" stroke-width="1.2"/>
+      <rect width="368" height="4" rx="2" fill="#22d3ee"/>
+
+      <text x="22" y="38" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800">Live Telemetry &amp; Docker</text>
+      <rect x="278" y="21" width="68" height="22" rx="11" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.38)" stroke-width="0.8"/>
+      <circle class="dot_os_dark" cx="292" cy="32" r="3" fill="#34d399"/>
+      <text x="301" y="36" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">LIVE</text>
+      <text x="22" y="59" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5">Per-core CPU, RAM, Network &amp; container control</text>
+
+      <!-- CPU Core Bars + RAM Ring row -->
+      <rect x="22" y="76" width="206" height="114" rx="10" fill="#171f30" stroke="#232f46" stroke-width="0.8"/>
+      <text x="34" y="96" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">CPU CORES (C0&#x2013;C7)</text>
+      <text x="216" y="96" text-anchor="end" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">24%</text>
+      <rect x="36" y="108" width="14" height="64" rx="3" fill="#1c2538"/>
+                  <rect class="core_os_dark" style="animation-delay:0.00s" x="36" y="130" width="14" height="42" rx="3" fill="#22d3ee"/><rect x="58.5" y="108" width="14" height="64" rx="3" fill="#1c2538"/>
+                  <rect class="core_os_dark" style="animation-delay:0.22s" x="58.5" y="112" width="14" height="60" rx="3" fill="#22d3ee"/><rect x="81" y="108" width="14" height="64" rx="3" fill="#1c2538"/>
+                  <rect class="core_os_dark" style="animation-delay:0.44s" x="81" y="138" width="14" height="34" rx="3" fill="#22d3ee"/><rect x="103.5" y="108" width="14" height="64" rx="3" fill="#1c2538"/>
+                  <rect class="core_os_dark" style="animation-delay:0.66s" x="103.5" y="100" width="14" height="72" rx="3" fill="#fbbf24"/><rect x="126" y="108" width="14" height="64" rx="3" fill="#1c2538"/>
+                  <rect class="core_os_dark" style="animation-delay:0.88s" x="126" y="124" width="14" height="48" rx="3" fill="#22d3ee"/><rect x="148.5" y="108" width="14" height="64" rx="3" fill="#1c2538"/>
+                  <rect class="core_os_dark" style="animation-delay:1.10s" x="148.5" y="117" width="14" height="55" rx="3" fill="#22d3ee"/><rect x="171" y="108" width="14" height="64" rx="3" fill="#1c2538"/>
+                  <rect class="core_os_dark" style="animation-delay:1.32s" x="171" y="144" width="14" height="28" rx="3" fill="#22d3ee"/><rect x="193.5" y="108" width="14" height="64" rx="3" fill="#1c2538"/>
+                  <rect class="core_os_dark" style="animation-delay:1.54s" x="193.5" y="108" width="14" height="64" rx="3" fill="#fbbf24"/>
+
+      <!-- RAM Donut -->
+      <rect x="238" y="76" width="108" height="114" rx="10" fill="#171f30" stroke="#232f46" stroke-width="0.8"/>
+      <circle cx="292" cy="128" r="32" fill="none" stroke="#1c2538" stroke-width="8"/>
+      <circle cx="292" cy="128" r="32" fill="none" stroke="#a78bfa" stroke-width="8" stroke-dasharray="76 202" stroke-linecap="round" transform="rotate(-90 292 128)"/>
+      <text x="292" y="132" text-anchor="middle" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="14" font-weight="800">38%</text>
+      <text x="292" y="177" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.2" font-weight="600">RAM 6.2/16G</text>
+
+      <!-- RX/TX Waveform -->
+      <rect x="22" y="202" width="324" height="68" rx="10" fill="#0b0f18" stroke="#232f46" stroke-width="0.8"/>
+      <text x="34" y="220" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">RX 14.8 MB/s</text>
+      <text x="128" y="220" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700">TX 3.2 MB/s</text>
+      <text x="334" y="220" text-anchor="end" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9">48&#x00B0;C</text>
+      <path d="M34 256 L72 246 L112 252 L152 234 L192 242 L232 228 L272 239 L312 226 L334 235" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M34 256 L72 246 L112 252 L152 234 L192 242 L232 228 L272 239 L312 226 L334 235 L334 262 L34 262 Z" fill="url(#os_dark_wave)"/>
+
+      <!-- Docker Containers -->
+      <text x="22" y="294" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8" font-weight="700" letter-spacing="0.8">DOCKER CONTAINERS</text>
+      <rect x="262" y="280" width="84" height="19" rx="5" fill="rgba(59,130,246,0.15)" stroke="rgba(96,165,250,0.40)" stroke-width="0.7"/>
+      <text x="304" y="293" text-anchor="middle" fill="#93c5fd" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="8.8" font-weight="700">Live Logs -f</text>
+
+      
+          <rect x="22" y="306" width="324" height="25" rx="6" fill="#171f30"/>
+          <circle cx="36" cy="318.5" r="3.2" fill="#34d399"/>
+          <text x="48" y="322.5" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">api-gateway</text>
+          <text x="242" y="322.5" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">Up 6d</text>
+          <text x="334" y="322.5" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">:443</text>
+          <rect x="22" y="337" width="324" height="25" rx="6" fill="#171f30"/>
+          <circle cx="36" cy="349.5" r="3.2" fill="#34d399"/>
+          <text x="48" y="353.5" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">postgres-16</text>
+          <text x="242" y="353.5" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">Up 14d</text>
+          <text x="334" y="353.5" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">:5432</text>
+          <rect x="22" y="368" width="324" height="25" rx="6" fill="#171f30"/>
+          <circle cx="36" cy="380.5" r="3.2" fill="#34d399"/>
+          <text x="48" y="384.5" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="600">redis-7</text>
+          <text x="242" y="384.5" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">Up 14d</text>
+          <text x="334" y="384.5" text-anchor="end" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">:6379</text>
+    </g>
+
+    <!-- ================================================================ -->
+    <!-- CARD 2: VPS HARDENING & ONE-CLICK TOOL INSTALLER                 -->
+    <!-- ================================================================ -->
+    <g transform="translate(416 24)">
+      <rect width="368" height="412" rx="16" fill="#101520" stroke="#232f46" stroke-width="1.2"/>
+      <rect width="368" height="4" rx="2" fill="#34d399"/>
+
+      <text x="22" y="38" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800">VPS Hardening &amp; Installer</text>
+      <text x="22" y="59" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5">Linux, macOS &amp; Windows &#x00B7; Anti-lockout guard</text>
+
+      <!-- Diff Preview Rows -->
+      <rect x="22" y="76" width="324" height="148" rx="11" fill="#0b0f18" stroke="#232f46" stroke-width="0.9"/>
+      <text x="34" y="98" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="700" letter-spacing="0.8">PREVIEW CHANGES (OLD &#x2192; NEW)</text>
+
+      <rect x="34" y="109" width="300" height="30" rx="6" fill="#171f30"/>
+      <text x="46" y="128" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="600">SSH Port</text>
+      <text x="200" y="128" fill="#fda4af" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2">22</text>
+      <text x="222" y="128" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2">&#x2192;</text>
+      <text x="242" y="128" fill="#6ee7b7" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700">2222</text>
+
+      <rect x="34" y="145" width="300" height="30" rx="6" fill="#171f30"/>
+      <text x="46" y="164" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="600">PasswordAuth</text>
+      <text x="200" y="164" fill="#fda4af" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2">yes</text>
+      <text x="228" y="164" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2">&#x2192;</text>
+      <text x="248" y="164" fill="#6ee7b7" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700">no</text>
+
+      <rect x="34" y="181" width="300" height="30" rx="6" fill="#171f30"/>
+      <text x="46" y="200" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="600">UFW Policy</text>
+      <text x="200" y="200" fill="#6ee7b7" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700">deny incoming</text>
+
+      <!-- Verified Auto-Rollback Banner -->
+      <rect x="22" y="238" width="324" height="44" rx="10" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.38)" stroke-width="1"/>
+      <g transform="translate(34 249) scale(0.8333)">
+    <path d="M12 2l7 3v6c0 5-3.5 9.5-7 11-3.5-1.5-7-6-7-11V5l7-3z" fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M9 12l2 2 4-4" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+      <text x="62" y="257" fill="#34d399" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="800">&#x2713; Verified &#x00B7; Auto-Rollback Armed</text>
+      <text x="62" y="273" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="10">Tests new SSH login before committing</text>
+
+      <!-- One-Click Tool Installer Chips -->
+      <text x="22" y="308" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8" font-weight="700" letter-spacing="0.8">ONE-CLICK TOOL INSTALLER</text>
+      <rect x="22" y="320" width="102" height="30" rx="8" fill="rgba(59,130,246,0.15)" stroke="#3b82f6" stroke-opacity="0.4" stroke-width="0.9"/>
+                  <text x="73" y="339" text-anchor="middle" fill="#3b82f6" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">Docker</text><rect x="132" y="320" width="102" height="30" rx="8" fill="rgba(16,185,129,0.14)" stroke="#34d399" stroke-opacity="0.4" stroke-width="0.9"/>
+                  <text x="183" y="339" text-anchor="middle" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">UFW</text><rect x="242" y="320" width="102" height="30" rx="8" fill="rgba(244,63,94,0.15)" stroke="#fb7185" stroke-opacity="0.4" stroke-width="0.9"/>
+                  <text x="293" y="339" text-anchor="middle" fill="#fb7185" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">Fail2ban</text><rect x="22" y="358" width="102" height="30" rx="8" fill="rgba(16,185,129,0.14)" stroke="#34d399" stroke-opacity="0.4" stroke-width="0.9"/>
+                  <text x="73" y="377" text-anchor="middle" fill="#34d399" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">Nginx</text><rect x="132" y="358" width="102" height="30" rx="8" fill="rgba(139,92,246,0.15)" stroke="#a78bfa" stroke-opacity="0.4" stroke-width="0.9"/>
+                  <text x="183" y="377" text-anchor="middle" fill="#a78bfa" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">Tailscale</text><rect x="242" y="358" width="102" height="30" rx="8" fill="rgba(245,158,11,0.14)" stroke="#fbbf24" stroke-opacity="0.4" stroke-width="0.9"/>
+                  <text x="293" y="377" text-anchor="middle" fill="#fbbf24" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5" font-weight="700">tmux</text>
+    </g>
+
+    <!-- ================================================================ -->
+    <!-- CARD 3: DUAL-PANE SFTP & CODE EDITOR                             -->
+    <!-- ================================================================ -->
+    <g transform="translate(806 24)">
+      <rect width="368" height="412" rx="16" fill="#101520" stroke="#232f46" stroke-width="1.2"/>
+      <rect width="368" height="4" rx="2" fill="#6366f1"/>
+
+      <text x="22" y="38" fill="#f1f5f9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800">Dual-Pane SFTP &amp; Editor</text>
+      <text x="22" y="59" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="11.5">Drag-and-drop, multi-select, chmod &amp; queue</text>
+
+      <!-- Side-by-side mini file panes -->
+      <rect x="22" y="76" width="156" height="122" rx="9" fill="#171f30" stroke="#232f46" stroke-width="0.8"/>
+      <text x="34" y="95" fill="#64748b" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.2" font-weight="700">LOCAL</text>
+      <line x1="22" y1="102" x2="178" y2="102" stroke="#232f46" stroke-width="0.8"/>
+      <g transform="translate(32 111) scale(0.5000)">
+    <path d="M3 6a2 2 0 012-2h5l2 2h7a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z" fill="#fbbf24"/>
+  </g>
+      <text x="50" y="121" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">dist/</text>
+      <rect x="28" y="131" width="144" height="22" rx="4" fill="#6366f1" fill-opacity="0.22"/>
+      <rect x="33" y="137" width="10" height="10" rx="2" fill="#6366f1"/>
+      <text x="48" y="146" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="600">deploy-v2.tar.gz</text>
+      <g transform="translate(32 161) scale(0.5000)">
+    <path d="M6 2h8l4 4v14a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2z" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M14 2v4h4" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+      <text x="50" y="171" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">docker-compose</text>
+
+      <rect x="190" y="76" width="156" height="122" rx="9" fill="#171f30" stroke="#6366f1" stroke-opacity="0.55" stroke-width="0.9"/>
+      <text x="202" y="95" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.2" font-weight="700">REMOTE /srv/app</text>
+      <line x1="190" y1="102" x2="346" y2="102" stroke="#232f46" stroke-width="0.8"/>
+      <g transform="translate(200 111) scale(0.5000)">
+    <path d="M3 6a2 2 0 012-2h5l2 2h7a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z" fill="#60a5fa"/>
+  </g>
+      <text x="218" y="121" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">releases/</text>
+      <rect x="196" y="131" width="144" height="22" rx="4" fill="rgba(6,182,212,0.13)"/>
+      <g transform="translate(200 136) scale(0.5000)">
+    <path d="M6 2h8l4 4v14a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2z" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M14 2v4h4" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+      <text x="218" y="146" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.5" font-weight="600">nginx.conf  0644</text>
+      <g transform="translate(200 161) scale(0.5000)">
+    <path d="M6 2h8l4 4v14a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2z" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M14 2v4h4" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+      <text x="218" y="171" fill="#cbd5e1" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">.env.example</text>
+
+      <!-- Transfer arrows badge between panes -->
+      <circle cx="184" cy="138" r="11" fill="#6366f1"/>
+      <text x="184" y="142" text-anchor="middle" fill="#fff" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="700">&#x21C4;</text>
+
+      <!-- Built-in Syntax Highlighted Code Editor preview -->
+      <rect x="22" y="210" width="324" height="114" rx="10" fill="#0d111a" stroke="#232f46" stroke-width="0.9"/>
+      <text x="34" y="230" fill="#94a3b8" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.4" font-weight="600">nginx.conf &#x00B7; Built-in Editor</text>
+      <line x1="22" y1="238" x2="346" y2="238" stroke="#1e293b" stroke-width="0.9"/>
+      <g font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8">
+        <text x="34" y="256" fill="#64748b">1</text><text x="50" y="256" fill="#c084fc">server</text><text x="92" y="256" fill="#e2e8f0"> {</text>
+        <text x="34" y="273" fill="#64748b">2</text><text x="60" y="273" fill="#38bdf8">listen</text><text x="104" y="273" fill="#fbbf24"> 443</text><text x="132" y="273" fill="#34d399"> ssl http2;</text>
+        <text x="34" y="290" fill="#64748b">3</text><text x="60" y="290" fill="#38bdf8">server_name</text><text x="136" y="290" fill="#9ece6a"> api.acme.example;</text>
+        <text x="34" y="307" fill="#64748b">4</text><text x="60" y="307" fill="#38bdf8">proxy_pass</text><text x="130" y="307" fill="#f8fafc"> http://127.0.0.1:8080;</text>
+      </g>
+
+      <!-- Transfer Queue Animated Bar -->
+      <rect x="22" y="336" width="324" height="58" rx="10" fill="#171f30" stroke="#232f46" stroke-width="0.9"/>
+      <text x="34" y="356" fill="#f1f5f9" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.2" font-weight="700">deploy-v2.tar.gz</text>
+      <text x="334" y="356" text-anchor="end" fill="#22d3ee" font-family="ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="9.8" font-weight="700">78% &#x00B7; 48.2 MB/s</text>
+      <rect x="34" y="368" width="300" height="10" rx="5" fill="#1c2538"/>
+      <rect class="qbar_os_dark" x="34" y="368" width="234" height="10" rx="5" fill="#6366f1"/>
+    </g>
+  </g>
+  <rect x="0.75" y="0.75" width="1198.5" height="458.5" rx="16" fill="none" stroke="url(#os_dark_frame)" stroke-width="1.5"/>
+</svg>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -36,6 +37,7 @@ import {
 } from "lucide-react";
 import {
   AgentActiveContext,
+  AgentTopologyContext,
   collectLeaves,
   createLocalLeaf,
   createSshLeaf,
@@ -50,6 +52,7 @@ import {
   SnippetItem,
   splitPaneInTree,
   TabResources,
+  TopologyAiProposal,
   updateLeafInTree,
   updateSplitRatioInTree,
   WorkspaceTab,
@@ -197,6 +200,21 @@ export default function App() {
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiPinnedPaneId, setAiPinnedPaneId] = useState<string | null>(null);
   const [aiContextSharingEnabled, setAiContextSharingEnabled] = useState(true);
+  const [topologyShareNotes, setTopologyShareNotes] = useState(true);
+  const [topologyContext, setTopologyContext] =
+    useState<AgentTopologyContext | null>(null);
+  const [pendingTopologyProposals, setPendingTopologyProposals] = useState<
+    TopologyAiProposal[]
+  >([]);
+  const topologyApplyHandlerRef = useRef<
+    ((proposalId: string) => Promise<void>) | null
+  >(null);
+  const registerTopologyApplyHandler = useCallback(
+    (fn: ((proposalId: string) => Promise<void>) | null) => {
+      topologyApplyHandlerRef.current = fn;
+    },
+    [],
+  );
   const [aiActiveContainer, setAiActiveContainer] = useState<{
     id: string;
     name: string;
@@ -1625,9 +1643,13 @@ export default function App() {
     ? "noHost"
     : "unsavedHost";
 
+  const isTopologyView =
+    workspaceView === "resources" && resourceSubTab === "topology";
+
   const aiDrawerAllowed =
     (workspaceView === "terminal" && Boolean(activeLeaf)) ||
-    (workspaceView === "resources" && resourceSubTab === "docker");
+    (workspaceView === "resources" &&
+      (resourceSubTab === "docker" || resourceSubTab === "topology"));
 
   const isAiTuiMode = appSettings.aiPreferredMode === "tui";
 
@@ -1730,21 +1752,28 @@ export default function App() {
       hostLabel: activeHostLabel,
       hostTags: activeTags,
       osInfo: scopedMetrics?.osName ?? null,
-      activeContainerId: aiActiveContainer?.id ?? null,
-      activeContainerName: aiActiveContainer?.name ?? null,
+      activeContainerId: isTopologyView ? null : (aiActiveContainer?.id ?? null),
+      activeContainerName: isTopologyView ? null : (aiActiveContainer?.name ?? null),
       contextSharingEnabled: aiContextSharingEnabled,
+      workspaceScope: isTopologyView ? "topology" : "host",
+      topologyShareNotes,
+      topologyContext: isTopologyView ? topologyContext : null,
       openPanes: [],
-      latestMetrics: aiContextSharingEnabled ? scopedMetrics : null,
+      latestMetrics:
+        !isTopologyView && aiContextSharingEnabled ? scopedMetrics : null,
     };
   }, [
     hosts,
     workspaceView,
+    isTopologyView,
     effectiveAiLeaf,
     effectiveAiHostId,
     effectiveAiMetrics,
     metricsMap,
     aiActiveContainer,
     aiContextSharingEnabled,
+    topologyShareNotes,
+    topologyContext,
   ]);
 
   const aiBoundPaneId =
@@ -1780,12 +1809,45 @@ export default function App() {
     };
   }, [isAiTuiMode, workspaceView, effectiveAiEntry, activeLeaf, allPaneEntries]);
 
-  const aiScopeKey =
-    workspaceView === "resources" && resourceSubTab === "docker"
+  const aiScopeKey = isTopologyView
+    ? `topology:${topologyContext?.activeDiagram?.id || "empty"}`
+    : workspaceView === "resources" && resourceSubTab === "docker"
       ? aiActiveContainer
         ? `docker:${aiActiveContainer.id}`
         : "docker"
       : (effectiveAiLeaf?.paneId ?? "default");
+
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    listen<TopologyAiProposal>("agent:topology-patch-proposed", (event) => {
+      setPendingTopologyProposals((prev) =>
+        prev.some((p) => p.proposalId === event.payload.proposalId)
+          ? prev
+          : [...prev, event.payload],
+      );
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
+  const handleDismissTopologyProposal = useCallback((proposalId: string) => {
+    setPendingTopologyProposals((prev) =>
+      prev.filter((p) => p.proposalId !== proposalId),
+    );
+  }, []);
+
+  const handleApplyTopologyProposalFromDrawer = useCallback(
+    (proposalId: string) => {
+      const handler = topologyApplyHandlerRef.current;
+      if (handler) {
+        void handler(proposalId);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     invoke("update_agent_policy", {
@@ -2577,6 +2639,15 @@ export default function App() {
                   onUpdateResources={handleUpdateResources}
                   onSaveHostNote={handleSaveHostNote}
                   onConnectHost={handleConnectHostTab}
+                  activeAiProposal={
+                    aiDrawerOpen ? (pendingTopologyProposals[0] ?? null) : null
+                  }
+                  aiDrawerOpen={aiDrawerOpen && aiDrawerAllowed}
+                  onToggleAiDrawer={() => setAiDrawerOpen((p) => !p)}
+                  onApplyAiProposal={handleDismissTopologyProposal}
+                  onRejectAiProposal={handleDismissTopologyProposal}
+                  onSyncTopologyContext={setTopologyContext}
+                  registerApplyProposalHandler={registerTopologyApplyHandler}
                 />
               ) : (
                 <>
@@ -2802,7 +2873,7 @@ export default function App() {
           </>
         )}
 
-        {/* Phase 1+2 AI Agent Drawer (Only on Terminal or Docker views; keeps Sidebar chat history when hidden) */}
+        {/* Phase 1+2 AI Agent Drawer (Terminal, Docker, or Topology; keeps Sidebar chat history when hidden) */}
         <AiDrawer
           isOpen={aiDrawerOpen && aiDrawerAllowed}
           scopeKey={aiScopeKey}
@@ -2818,6 +2889,16 @@ export default function App() {
           activeContext={currentAiContext}
           contextSharingEnabled={aiContextSharingEnabled}
           pendingPrompt={aiPendingPrompt}
+          hosts={hosts}
+          topologyShareNotes={topologyShareNotes}
+          onToggleTopologyShareNotes={() => setTopologyShareNotes((p) => !p)}
+          pendingTopologyProposals={
+            isTopologyView ? pendingTopologyProposals : []
+          }
+          onApplyTopologyProposal={handleApplyTopologyProposalFromDrawer}
+          onRejectTopologyProposal={handleDismissTopologyProposal}
+          activeTopologyDiagramId={topologyContext?.activeDiagram?.id ?? null}
+          activeTopologyDiagramName={topologyContext?.activeDiagram?.name ?? null}
           onToggleContextSharing={() => setAiContextSharingEnabled((p) => !p)}
           onConsumePendingPrompt={() => setAiPendingPrompt(null)}
           onClose={() => setAiDrawerOpen(false)}

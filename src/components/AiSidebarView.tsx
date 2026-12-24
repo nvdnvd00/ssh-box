@@ -8,12 +8,15 @@ import {
   Copy,
   CornerDownLeft,
   HelpCircle,
+  LayoutGrid,
   Loader2,
   Lock,
+  Network,
   Play,
   Send,
   Sparkles,
   Square,
+  StickyNote,
   Terminal as TerminalIcon,
   Trash2,
   Wrench,
@@ -149,10 +152,19 @@ const CommandCard: React.FC<{
   command: string;
   lang: string;
   isShell: boolean;
+  isTopology?: boolean;
   language: AppLanguage;
   explainDisabled: boolean;
   onExplain: (cmd: string) => void;
-}> = ({ command, lang, isShell, language, explainDisabled, onExplain }) => {
+}> = ({
+  command,
+  lang,
+  isShell,
+  isTopology = false,
+  language,
+  explainDisabled,
+  onExplain,
+}) => {
   const t = getI18n(language);
   const [copied, setCopied] = useState(false);
   const [running, setRunning] = useState(false);
@@ -252,7 +264,7 @@ const CommandCard: React.FC<{
               </>
             )}
           </button>
-          {isShell && (
+          {isShell && !isTopology && (
             <>
               <button
                 type="button"
@@ -371,6 +383,7 @@ export const AiSidebarView: React.FC<AiSidebarViewProps> = ({
   onStreamingChange,
 }) => {
   const t = getI18n(language);
+  const isTopology = activeContext.workspaceScope === "topology";
   const [threadsByScope, setThreadsByScope] = useState<
     Record<string, PaneChatThread>
   >({});
@@ -418,6 +431,7 @@ export const AiSidebarView: React.FC<AiSidebarViewProps> = ({
       if (
         k !== "docker" &&
         !k.startsWith("docker:") &&
+        !k.startsWith("topology:") &&
         k !== "default" &&
         !openSet.has(k)
       ) {
@@ -648,64 +662,110 @@ export const AiSidebarView: React.FC<AiSidebarViewProps> = ({
 
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary/80 border border-border/80 text-[10px] font-mono text-foreground">
-                <Lock className="w-2.5 h-2.5 text-primary" />
-                <span>
-                  {paneBadge ? `${paneBadge} · ` : ""}
-                  {activeContext.hostLabel || "Local"}
-                </span>
+                {isTopology ? (
+                  <>
+                    <Network className="w-2.5 h-2.5 text-violet-400" />
+                    <span>
+                      {activeContext.topologyContext?.activeDiagram?.name ||
+                        t.topoAiNoDiagram}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-2.5 h-2.5 text-primary" />
+                    <span>
+                      {paneBadge ? `${paneBadge} · ` : ""}
+                      {activeContext.hostLabel || "Local"}
+                    </span>
+                  </>
+                )}
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed max-w-[260px] mx-auto">
-                {language === "vi"
-                  ? "Cô lập theo đúng pane đang mở. Mọi lệnh chạy trên server đều qua cổng duyệt của SSH Box."
-                  : "Scoped to the active pane only. Every remote command goes through SSH Box's Approval Gate."}
+                {isTopology
+                  ? t.topoAiScopeNotice
+                  : language === "vi"
+                    ? "Cô lập theo đúng pane đang mở. Mọi lệnh chạy trên server đều qua cổng duyệt của SSH Box."
+                    : "Scoped to the active pane only. Every remote command goes through SSH Box's Approval Gate."}
               </p>
             </div>
 
             {/* Interactive starter cards */}
             <div className="w-full max-w-[300px] space-y-2 text-left">
-              {[
-                {
-                  icon: <TerminalIcon className="w-3.5 h-3.5 text-primary" />,
-                  title:
-                    language === "vi"
-                      ? "Phân tích lỗi terminal"
-                      : "Explain terminal error",
-                  desc:
-                    language === "vi"
-                      ? "Đọc log gần nhất của pane này"
-                      : "Inspect recent output from this pane",
-                  prompt:
-                    "Please call read_terminal_tail on the active pane and explain any recent errors or warnings.",
-                },
-                {
-                  icon: <Activity className="w-3.5 h-3.5 text-emerald-400" />,
-                  title:
-                    language === "vi"
-                      ? "Kiểm tra sức khỏe server"
-                      : "Check server health",
-                  desc:
-                    language === "vi"
-                      ? "CPU, RAM, ổ đĩa & container"
-                      : "CPU, RAM, disk & Docker summary",
-                  prompt:
-                    "Please call get_host_diagnostics (include_docker: true) and summarize the server health.",
-                },
-                {
-                  icon: <Container className="w-3.5 h-3.5 text-sky-400" />,
-                  title:
-                    language === "vi"
-                      ? "Chẩn đoán Docker logs"
-                      : "Diagnose Docker logs",
-                  desc: activeContext.activeContainerName
-                    ? activeContext.activeContainerName
-                    : language === "vi"
-                      ? "Liệt kê container & tìm lỗi"
-                      : "Inspect containers and errors",
-                  prompt: activeContext.activeContainerName
-                    ? `Please call read_docker_logs for container "${activeContext.activeContainerName}" (${activeContext.activeContainerId}) and diagnose any issues.`
-                    : "Please call get_host_diagnostics with include_docker: true to list running containers so we can inspect logs.",
-                },
-              ].map((card) => (
+              {(isTopology
+                ? [
+                    {
+                      icon: <Network className="w-3.5 h-3.5 text-violet-400" />,
+                      title: t.topoAiStarterBuildTitle,
+                      desc: t.topoAiStarterBuildDesc,
+                      prompt:
+                        "Please call list_topology_inventory and get_topology_auto_routes, then call propose_topology_patch to build a clean clustered topology grouped by folder/tags with configured jump/port-forward links.",
+                    },
+                    {
+                      icon: <StickyNote className="w-3.5 h-3.5 text-amber-400" />,
+                      title: t.topoAiStarterNotesTitle,
+                      desc: t.topoAiStarterNotesDesc,
+                      prompt:
+                        "Please call get_topology_context and list_topology_inventory (with notes), analyze the redacted host notes carefully, and propose connections via propose_topology_patch. Explain any assumptions.",
+                    },
+                    {
+                      icon: <Sparkles className="w-3.5 h-3.5 text-emerald-400" />,
+                      title: t.topoAiStarterFrontTitle,
+                      desc: t.topoAiStarterFrontDesc,
+                      prompt:
+                        "Please call get_topology_context and propose adding an Internet and Load Balancer node in front of the main web/app nodes connected with HTTPS arrows.",
+                    },
+                    {
+                      icon: <LayoutGrid className="w-3.5 h-3.5 text-sky-400" />,
+                      title: t.topoAiStarterLayoutTitle,
+                      desc: t.topoAiStarterLayoutDesc,
+                      prompt:
+                        "Please call get_topology_context and propose auto_arrange with layered left-to-right layout so the diagram looks tidy.",
+                    },
+                  ]
+                : [
+                    {
+                      icon: <TerminalIcon className="w-3.5 h-3.5 text-primary" />,
+                      title:
+                        language === "vi"
+                          ? "Phân tích lỗi terminal"
+                          : "Explain terminal error",
+                      desc:
+                        language === "vi"
+                          ? "Đọc log gần nhất của pane này"
+                          : "Inspect recent output from this pane",
+                      prompt:
+                        "Please call read_terminal_tail on the active pane and explain any recent errors or warnings.",
+                    },
+                    {
+                      icon: <Activity className="w-3.5 h-3.5 text-emerald-400" />,
+                      title:
+                        language === "vi"
+                          ? "Kiểm tra sức khỏe server"
+                          : "Check server health",
+                      desc:
+                        language === "vi"
+                          ? "CPU, RAM, ổ đĩa & container"
+                          : "CPU, RAM, disk & Docker summary",
+                      prompt:
+                        "Please call get_host_diagnostics (include_docker: true) and summarize the server health.",
+                    },
+                    {
+                      icon: <Container className="w-3.5 h-3.5 text-sky-400" />,
+                      title:
+                        language === "vi"
+                          ? "Chẩn đoán Docker logs"
+                          : "Diagnose Docker logs",
+                      desc: activeContext.activeContainerName
+                        ? activeContext.activeContainerName
+                        : language === "vi"
+                          ? "Liệt kê container & tìm lỗi"
+                          : "Inspect containers and errors",
+                      prompt: activeContext.activeContainerName
+                        ? `Please call read_docker_logs for container "${activeContext.activeContainerName}" (${activeContext.activeContainerId}) and diagnose any issues.`
+                        : "Please call get_host_diagnostics with include_docker: true to list running containers so we can inspect logs.",
+                    },
+                  ]
+              ).map((card) => (
                 <button
                   key={card.title}
                   type="button"
@@ -781,6 +841,7 @@ export const AiSidebarView: React.FC<AiSidebarViewProps> = ({
                             command={blk.content}
                             lang={blk.lang}
                             isShell={blk.isShell}
+                            isTopology={isTopology}
                             language={language}
                             explainDisabled={streaming}
                             onExplain={(cmd) =>
@@ -828,56 +889,111 @@ export const AiSidebarView: React.FC<AiSidebarViewProps> = ({
 
       {/* Quick Context Actions */}
       <div className="px-3 pt-2 pb-1 border-t border-border/60 flex items-center gap-1.5 overflow-x-auto shrink-0">
-        <button
-          type="button"
-          disabled={streaming}
-          onClick={() =>
-            sendMessage(
-              "Please call read_terminal_tail on the active pane and explain any recent errors or warnings.",
-            )
-          }
-          className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
-        >
-          {t.aiQuickTail}
-        </button>
-        <button
-          type="button"
-          disabled={streaming}
-          onClick={() =>
-            sendMessage(
-              "Please call get_host_diagnostics (include_docker: true) and summarize the server health.",
-            )
-          }
-          className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
-        >
-          {t.aiQuickDiag}
-        </button>
-        <button
-          type="button"
-          disabled={streaming}
-          onClick={() =>
-            sendMessage(
-              activeContext.activeContainerName
-                ? `Please call read_docker_logs for container "${activeContext.activeContainerName}" (${activeContext.activeContainerId}) and diagnose any issues.`
-                : "Please call get_host_diagnostics with include_docker: true to list running containers so we can inspect logs.",
-            )
-          }
-          className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
-        >
-          {t.aiQuickDocker}
-        </button>
-        <button
-          type="button"
-          disabled={streaming}
-          onClick={() =>
-            sendMessage(
-              "Please call inspect_vps_security on the active SSH host and highlight any risky SSH or firewall settings. Do not modify anything without calling check_vps_change_safety first.",
-            )
-          }
-          className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
-        >
-          {t.aiQuickVpsAudit}
-        </button>
+        {isTopology ? (
+          <>
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={() =>
+                sendMessage(
+                  "Please call list_topology_inventory and get_topology_auto_routes, then call propose_topology_patch to build a clean clustered topology grouped by folder/tags with configured jump/port-forward links.",
+                )
+              }
+              className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {t.topoAiQuickBuild}
+            </button>
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={() =>
+                sendMessage(
+                  "Please call get_topology_context and list_topology_inventory (with notes), analyze redacted host notes, and propose inferred connections via propose_topology_patch.",
+                )
+              }
+              className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {t.topoAiQuickNotes}
+            </button>
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={() =>
+                sendMessage(
+                  "Please call get_topology_context and propose adding an Internet and Load Balancer node in front of the main web/app nodes connected with HTTPS arrows.",
+                )
+              }
+              className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {t.topoAiQuickFront}
+            </button>
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={() =>
+                sendMessage(
+                  "Please call get_topology_context and propose auto_arrange with layered left-to-right layout so the diagram is clean and readable.",
+                )
+              }
+              className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {t.topoAiQuickLayout}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={() =>
+                sendMessage(
+                  "Please call read_terminal_tail on the active pane and explain any recent errors or warnings.",
+                )
+              }
+              className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {t.aiQuickTail}
+            </button>
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={() =>
+                sendMessage(
+                  "Please call get_host_diagnostics (include_docker: true) and summarize the server health.",
+                )
+              }
+              className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {t.aiQuickDiag}
+            </button>
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={() =>
+                sendMessage(
+                  activeContext.activeContainerName
+                    ? `Please call read_docker_logs for container "${activeContext.activeContainerName}" (${activeContext.activeContainerId}) and diagnose any issues.`
+                    : "Please call get_host_diagnostics with include_docker: true to list running containers so we can inspect logs.",
+                )
+              }
+              className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {t.aiQuickDocker}
+            </button>
+            <button
+              type="button"
+              disabled={streaming}
+              onClick={() =>
+                sendMessage(
+                  "Please call inspect_vps_security on the active SSH host and highlight any risky SSH or firewall settings. Do not modify anything without calling check_vps_change_safety first.",
+                )
+              }
+              className="px-2 py-1 rounded-lg bg-secondary/70 border border-border text-[10px] font-medium text-foreground hover:bg-accent cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              {t.aiQuickVpsAudit}
+            </button>
+          </>
+        )}
       </div>
 
       {/* Composer */}

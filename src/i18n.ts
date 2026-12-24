@@ -653,6 +653,37 @@ export interface AppI18nStrings {
   topoEdgeResetShape: string;
   topoEdgeDragHandleHint: string;
   topoBorderConnectHint: string;
+  topoUndo: string;
+  topoRedo: string;
+  topoAiButton: string;
+  topoAiShareNotes: string;
+  topoAiShareNotesHint: string;
+  topoAiNoDiagram: string;
+  topoAiProposalCreate: string;
+  topoAiProposalUpdate: string;
+  topoAiProposalApply: string;
+  topoAiProposalReject: string;
+  topoAiProposalOps: string;
+  topoAiPreviewBanner: string;
+  topoAiStaleDiagram: string;
+  topoAiNewBadge: string;
+  topoAiRemovedBadge: string;
+  topoAiUpdatedBadge: string;
+  topoAiWarnings: string;
+  topoAiTuiRestartHint: string;
+  topoAiScopeNotice: string;
+  topoAiStarterBuildTitle: string;
+  topoAiStarterBuildDesc: string;
+  topoAiStarterNotesTitle: string;
+  topoAiStarterNotesDesc: string;
+  topoAiStarterFrontTitle: string;
+  topoAiStarterFrontDesc: string;
+  topoAiStarterLayoutTitle: string;
+  topoAiStarterLayoutDesc: string;
+  topoAiQuickBuild: string;
+  topoAiQuickNotes: string;
+  topoAiQuickFront: string;
+  topoAiQuickLayout: string;
 }
 
 const VI_STRINGS: AppI18nStrings = {
@@ -1353,6 +1384,37 @@ const VI_STRINGS: AppI18nStrings = {
   topoEdgeStraight: "Thẳng",
   topoEdgeOrthogonal: "Góc vuông",
   topoEdgeResetShape: "Reset neo & độ cong",
+  topoUndo: "Hoàn tác",
+  topoRedo: "Làm lại",
+  topoAiButton: "AI",
+  topoAiShareNotes: "Đọc Note",
+  topoAiShareNotesHint: "Cho phép AI đọc ghi chú của máy (tự động che bí mật trước khi gửi).",
+  topoAiNoDiagram: "Chưa có sơ đồ",
+  topoAiProposalCreate: "Tạo sơ đồ mới",
+  topoAiProposalUpdate: "Cập nhật sơ đồ",
+  topoAiProposalApply: "Áp dụng",
+  topoAiProposalReject: "Từ chối",
+  topoAiProposalOps: "Chi tiết thao tác ({n})",
+  topoAiPreviewBanner: "Đang xem trước đề xuất AI",
+  topoAiStaleDiagram: "Sơ đồ đã chuyển — quay lại sơ đồ gốc hoặc từ chối đề xuất này.",
+  topoAiNewBadge: "Mới",
+  topoAiRemovedBadge: "Xoá",
+  topoAiUpdatedBadge: "Sửa",
+  topoAiWarnings: "Cảnh báo",
+  topoAiTuiRestartHint: "Bạn vừa đổi phạm vi (Terminal ↔ Topology). Hãy bấm Restart để CLI tải lại bộ tool MCP mới.",
+  topoAiScopeNotice: "Đọc kho máy local & ghi chú (đã che bí mật). Mọi thay đổi chỉ xem trước trên sơ đồ cho tới khi bạn bấm Áp dụng.",
+  topoAiStarterBuildTitle: "Dựng sơ đồ từ kho máy",
+  topoAiStarterBuildDesc: "Gom theo folder/tag + nối SSH Jump & Port Forward",
+  topoAiStarterNotesTitle: "Đọc Note gợi ý kết nối",
+  topoAiStarterNotesDesc: "Suy luận luồng dịch vụ từ ghi chú các máy",
+  topoAiStarterFrontTitle: "Thêm LB / Firewall phía trước",
+  topoAiStarterFrontDesc: "Chèn Internet, WAF hoặc Load Balancer",
+  topoAiStarterLayoutTitle: "Sắp xếp lại cho gọn",
+  topoAiStarterLayoutDesc: "Căn luồng trái → phải theo tầng",
+  topoAiQuickBuild: "Dựng từ kho máy",
+  topoAiQuickNotes: "Đọc Note",
+  topoAiQuickFront: "Thêm LB",
+  topoAiQuickLayout: "Sắp xếp lại",
   topoEdgeDragHandleHint: "Kéo chấm đầu/cuối quanh viền node để đổi neo hoặc node đích; kéo chấm giữa để uốn cong (double-click để reset).",
   topoBorderConnectHint: "Kéo từ viền node để nối mũi tên tự do",
 };
@@ -2055,6 +2117,37 @@ const EN_STRINGS: AppI18nStrings = {
   topoEdgeStraight: "Straight",
   topoEdgeOrthogonal: "Orthogonal",
   topoEdgeResetShape: "Reset anchor & bend",
+  topoUndo: "Undo",
+  topoRedo: "Redo",
+  topoAiButton: "AI",
+  topoAiShareNotes: "Read Notes",
+  topoAiShareNotesHint: "Allow AI to read host notes (secrets are automatically redacted).",
+  topoAiNoDiagram: "No diagram",
+  topoAiProposalCreate: "New diagram",
+  topoAiProposalUpdate: "Update diagram",
+  topoAiProposalApply: "Apply",
+  topoAiProposalReject: "Reject",
+  topoAiProposalOps: "Operations ({n})",
+  topoAiPreviewBanner: "Previewing AI proposal",
+  topoAiStaleDiagram: "Active diagram changed — switch back or reject this proposal.",
+  topoAiNewBadge: "New",
+  topoAiRemovedBadge: "Remove",
+  topoAiUpdatedBadge: "Edit",
+  topoAiWarnings: "Warnings",
+  topoAiTuiRestartHint: "Scope switched (Terminal ↔ Topology). Restart the CLI session to reload MCP tools.",
+  topoAiScopeNotice: "Reads local inventory & redacted notes. Changes stay in preview until you click Apply.",
+  topoAiStarterBuildTitle: "Build from host inventory",
+  topoAiStarterBuildDesc: "Group by folder/tag + wire SSH Jump & Port Forwards",
+  topoAiStarterNotesTitle: "Infer links from Notes",
+  topoAiStarterNotesDesc: "Suggest service connections from host notes",
+  topoAiStarterFrontTitle: "Add LB / Firewall in front",
+  topoAiStarterFrontDesc: "Place Internet, WAF, or Load Balancer",
+  topoAiStarterLayoutTitle: "Tidy layered layout",
+  topoAiStarterLayoutDesc: "Arrange cleanly left → right by tier",
+  topoAiQuickBuild: "Build map",
+  topoAiQuickNotes: "Read Notes",
+  topoAiQuickFront: "Add LB",
+  topoAiQuickLayout: "Auto layout",
   topoEdgeDragHandleHint: "Drag start/end dots around node borders to adjust or reconnect; drag center dot to bend (double-click to reset).",
   topoBorderConnectHint: "Drag from node border to draw a freeform arrow",
 };

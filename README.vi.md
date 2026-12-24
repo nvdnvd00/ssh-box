@@ -194,7 +194,7 @@ Kiểm tra các gói bảo mật & phát triển còn thiếu trên máy chủ t
 <br />
 
 - **Tự động đồng bộ `~/.ssh/config`:** Nhận diện ngay danh sách host sẵn có (bao gồm `ProxyJump`) và sắp xếp khoa học theo thư mục lồng nhau hoặc thẻ màu.
-- **Lưu bằng Keychain hệ thống:** Mật khẩu và passphrase được bảo vệ trực tiếp trong **macOS Keychain**, **Windows Credential Manager**, hoặc **Linux Secret Service**.
+- **Lưu bằng Keychain hệ thống:** Mật khẩu, passphrase và API key được lưu trong vault cục bộ mã hoá AES-256-GCM, mở khoá bằng 1 master key duy nhất lưu trong **macOS Keychain**, **Windows Credential Manager**, hoặc **Linux Secret Service**.
 - **Đầy đủ đồ nghề SSH:** Tích hợp **Tạo SSH Key**, **Định danh (Identities)** dùng lại, **Jump Host (Bastion)** nhiều hop kèm nhãn lộ trình, **Proxy SOCKS5 / HTTP CONNECT**, **Port Forwarding** (`Local`, `Remote`, `Dynamic`) kèm kiểm tra sức khoẻ & tự kết nối lại, kho **Snippets có biến** (`{{var:default}}`) và **Sao lưu/Khôi phục mã hoá**.
 
 </details>
@@ -249,6 +249,7 @@ Tải bản cài đặt mới nhất tại [**GitHub Releases**](https://github.
 >   ```bash
 >   xattr -cr "/Applications/SSH Box.app"
 >   ```
+> - **Hỏi Keychain khi cập nhật macOS:** Vì bản macOS được ký ad-hoc, mỗi lần cập nhật chỉ hỏi quyền truy cập Keychain tối đa 1 lần cho mục `vault:master-key` (chọn **Always Allow**).
 > - **Linux AppImage:** Cấp quyền thực thi trước khi khởi chạy:
 >   ```bash
 >   chmod +x ssh-box.AppImage && ./ssh-box.AppImage

@@ -194,7 +194,7 @@ Check which essential security and developer tools are missing on your remote se
 <br />
 
 - **Instant `~/.ssh/config` Sync:** Automatically imports your existing hosts (including `ProxyJump`) and keeps them organized with nested folders and color tags.
-- **System Keychain Storage:** Passwords and SSH key passphrases are protected inside **macOS Keychain**, **Windows Credential Manager**, or **Linux Secret Service**.
+- **System Keychain Storage:** Passwords, SSH key passphrases, and API keys are stored in a local AES-256-GCM encrypted vault unlocked by a single master key in **macOS Keychain**, **Windows Credential Manager**, or **Linux Secret Service**.
 - **Complete SSH Toolbox:** Built-in **SSH Key Generator**, reusable **Identities**, multi-hop **Jump Hosts (Bastion)** with route badges, **SOCKS5 / HTTP CONNECT Proxies**, visual **Port Forwarding** (`Local`, `Remote`, `Dynamic`) with health checks & auto-reconnect, **Parameterized Snippets** (`{{var:default}}`), and **Encrypted Backup Export/Import**.
 
 </details>
@@ -249,6 +249,7 @@ Get the latest version from [**GitHub Releases**](https://github.com/nvdnvd00/ss
 >   ```bash
 >   xattr -cr "/Applications/SSH Box.app"
 >   ```
+> - **macOS Keychain Prompt on Update:** Because the macOS release is ad-hoc signed, updating asks for Keychain access at most once for `vault:master-key` (click **Always Allow**).
 > - **Linux AppImage:** Mark the file executable before launching:
 >   ```bash
 >   chmod +x ssh-box.AppImage && ./ssh-box.AppImage

@@ -18,6 +18,8 @@ export interface AppI18nStrings {
   navVpsConfig: string;
   navTerminal: string;
   navSettings: string;
+  sidebarCollapse: string;
+  sidebarExpand: string;
   quickConnectBtn: string;
   newLocalShell: string;
 
@@ -123,6 +125,29 @@ export interface AppI18nStrings {
   // Settings & Language
   settingsLanguageLabel: string;
   settingsLanguageDesc: string;
+  themeToggleToLight: string;
+  themeToggleToDark: string;
+  settingsAppearanceModeTitle: string;
+  settingsAppearanceModeDesc: string;
+  settingsThemeModeDark: string;
+  settingsThemeModeLight: string;
+  settingsThemeModeSystem: string;
+  settingsSurfaceThemeTitle: string;
+  settingsSurfaceThemeDesc: string;
+  settingsAccentColorTitle: string;
+  settingsAccentColorLabel: string;
+  settingsAccentColorDesc: string;
+  headerToolsBtn: string;
+  headerToolsPanelsGroup: string;
+  headerToolsHostGroup: string;
+  headerToolsMonitor: string;
+  headerToolsSftp: string;
+  headerToolsBroadcast: string;
+  headerToolsBroadcastOff: string;
+  headerToolsBroadcastTab: string;
+  headerToolsBroadcastAll: string;
+  paneMoreActions: string;
+  paneExtraKeys: string;
   settingsFastSyncLabel: string;
   settingsFastSyncDesc: string;
   settingsClipboardTitle: string;
@@ -708,6 +733,8 @@ const VI_STRINGS: AppI18nStrings = {
   navVpsConfig: "Cấu hình VPS",
   navTerminal: "Terminal",
   navSettings: "Cài đặt",
+  sidebarCollapse: "Thu gọn thanh bên",
+  sidebarExpand: "Mở rộng thanh bên",
   quickConnectBtn: "Tìm & Kết nối nhanh",
   newLocalShell: "Mở Terminal nội bộ",
 
@@ -812,6 +839,32 @@ const VI_STRINGS: AppI18nStrings = {
 
   settingsLanguageLabel: "Ngôn ngữ giao diện (Language)",
   settingsLanguageDesc: "Chuyển đổi ngôn ngữ hiển thị giữa Tiếng Việt và Tiếng Anh",
+  themeToggleToLight: "Chuyển sang giao diện Sáng",
+  themeToggleToDark: "Chuyển sang giao diện Tối",
+  settingsAppearanceModeTitle: "Chế độ giao diện ứng dụng",
+  settingsAppearanceModeDesc:
+    "Chọn chế độ Sáng, Tối hoặc theo hệ thống cho giao diện ứng dụng (không thay đổi màu Terminal)",
+  settingsThemeModeDark: "Tối",
+  settingsThemeModeLight: "Sáng",
+  settingsThemeModeSystem: "Hệ thống",
+  settingsSurfaceThemeTitle: "Bảng màu giao diện ứng dụng",
+  settingsSurfaceThemeDesc:
+    "Điều khiển màu cửa sổ, thanh bên, thẻ và hộp thoại độc lập hoàn toàn với khung Terminal SSH/Local.",
+  settingsAccentColorTitle: "Màu nhấn giao diện",
+  settingsAccentColorLabel: "Màu nhấn chính & biểu đồ giám sát",
+  settingsAccentColorDesc:
+    "Áp dụng cho thanh điều hướng đang chọn, nút gạt và các nút hành động chính",
+  headerToolsBtn: "Công cụ",
+  headerToolsPanelsGroup: "Bảng công cụ",
+  headerToolsHostGroup: "Thao tác phiên",
+  headerToolsMonitor: "Giám sát hệ thống",
+  headerToolsSftp: "Quản lý tệp SFTP",
+  headerToolsBroadcast: "Gõ đồng thời (Broadcast)",
+  headerToolsBroadcastOff: "Tắt",
+  headerToolsBroadcastTab: "Tab",
+  headerToolsBroadcastAll: "Tất cả",
+  paneMoreActions: "Tác vụ khác",
+  paneExtraKeys: "Thanh phím cảm ứng",
   settingsFastSyncLabel: "Tự động bật Fast Sync khi truyền tệp",
   settingsFastSyncDesc:
     "Sử dụng rsync delta hoặc luồng nén tốc độ cao kèm gắn nhãn FAST SYNC trên SFTP",
@@ -1446,6 +1499,8 @@ const EN_STRINGS: AppI18nStrings = {
   navVpsConfig: "Server Config",
   navTerminal: "Terminal",
   navSettings: "Settings",
+  sidebarCollapse: "Collapse sidebar",
+  sidebarExpand: "Expand sidebar",
   quickConnectBtn: "Quick Connect & Actions",
   newLocalShell: "New Local Shell",
 
@@ -1550,6 +1605,32 @@ const EN_STRINGS: AppI18nStrings = {
 
   settingsLanguageLabel: "Interface Language (Ngôn ngữ)",
   settingsLanguageDesc: "Switch UI display language between Tiếng Việt and English",
+  themeToggleToLight: "Switch to Light Mode",
+  themeToggleToDark: "Switch to Dark Mode",
+  settingsAppearanceModeTitle: "App Appearance Mode",
+  settingsAppearanceModeDesc:
+    "Choose Dark, Light, or System mode for the app interface (does not change Terminal colors)",
+  settingsThemeModeDark: "Dark",
+  settingsThemeModeLight: "Light",
+  settingsThemeModeSystem: "System",
+  settingsSurfaceThemeTitle: "Application Surface Theme",
+  settingsSurfaceThemeDesc:
+    "Controls the application window, sidebar, cards, and modals independently of the SSH/Local terminal canvas.",
+  settingsAccentColorTitle: "Interface Accent Color",
+  settingsAccentColorLabel: "Primary Highlight & Telemetry Accent",
+  settingsAccentColorDesc:
+    "Applied to active navigation pills, switches, and primary action buttons",
+  headerToolsBtn: "Tools",
+  headerToolsPanelsGroup: "Panels & Drawers",
+  headerToolsHostGroup: "Session Actions",
+  headerToolsMonitor: "System Monitor",
+  headerToolsSftp: "SFTP File Manager",
+  headerToolsBroadcast: "Broadcast Input",
+  headerToolsBroadcastOff: "Off",
+  headerToolsBroadcastTab: "Tab",
+  headerToolsBroadcastAll: "All",
+  paneMoreActions: "More Actions",
+  paneExtraKeys: "Touch Extra Keys",
   settingsFastSyncLabel: "Auto-enable Fast Sync on File Transfers",
   settingsFastSyncDesc:
     "Automatically use rsync delta or compressed streaming with FAST SYNC badge",

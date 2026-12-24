@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -8,7 +8,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import changelogRaw from "../CHANGELOG.md?raw";
 import {
   Activity,
-  ArrowLeft,
+  ChevronDown,
   Code2,
   Container,
   Download,
@@ -16,10 +16,8 @@ import {
   Home,
   KeyRound,
   Layers,
-  LayoutDashboard,
   Lock,
   Network,
-  PanelLeft,
   Play,
   Plus,
   Radio,
@@ -27,8 +25,8 @@ import {
   ScrollText,
   Search,
   Server,
-  Settings,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   StickyNote,
   Terminal as TerminalIcon,
@@ -62,14 +60,17 @@ import {
   applyAppThemeToRoot,
   AppSettingsConfig,
   DEFAULT_TERMINAL_THEME,
+  getSystemPrefersDark,
   hasStoredAppSettings,
   loadAppSettings,
   loadThemeConfig,
   parseAppSettings,
   parseThemeConfig,
+  resolveEffectiveThemeMode,
   saveAppSettings,
   saveThemeConfig,
   ThemeConfig,
+  toggleAppThemeMode,
 } from "./themes";
 import {
   extractSnippetVariableDefs,
@@ -122,10 +123,10 @@ import {
 import { ChangelogModal } from "./components/ChangelogModal";
 import { SessionLogsWorkspace } from "./components/SessionLogsWorkspace";
 import {
-  getSettingsNavGroups,
   SettingsTabId,
   SettingsWorkspace,
 } from "./components/SettingsWorkspace";
+import { AppSidebar, SidebarToggleGlyph } from "./components/AppSidebar";
 type WorkspaceViewMode = "dashboard" | "resources" | "terminal" | "settings";
 
 const KEYCHAIN_TABS: TabResources[] = [
@@ -173,6 +174,57 @@ function isProdHost(host?: HostEntry | null): boolean {
     .some((seg) => seg === "prod" || seg === "production");
 }
 
+const ThemeToggleGlyph: React.FC<{ mode: "dark" | "light" }> = ({ mode }) => {
+  const maskId = useId();
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      data-mode={mode}
+      className={`theme-morph-svg w-4 h-4 ${
+        mode === "dark" ? "text-amber-400" : "text-indigo-400"
+      }`}
+      aria-hidden="true"
+    >
+      <defs>
+        <mask id={maskId}>
+          <rect x="0" y="0" width="24" height="24" fill="white" />
+          <circle
+            className="theme-morph-mask-cut"
+            cx="17.5"
+            cy="7.5"
+            r="6.2"
+            fill="black"
+          />
+        </mask>
+      </defs>
+      <circle
+        className="theme-morph-core"
+        cx="12"
+        cy="12"
+        r="7.2"
+        fill="currentColor"
+        mask={`url(#${maskId})`}
+      />
+      <g
+        className="theme-morph-rays"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      >
+        <line x1="12" y1="2.2" x2="12" y2="4.4" />
+        <line x1="12" y1="19.6" x2="12" y2="21.8" />
+        <line x1="2.2" y1="12" x2="4.4" y2="12" />
+        <line x1="19.6" y1="12" x2="21.8" y2="12" />
+        <line x1="5.07" y1="5.07" x2="6.63" y2="6.63" />
+        <line x1="17.37" y1="17.37" x2="18.93" y2="18.93" />
+        <line x1="5.07" y1="18.93" x2="6.63" y2="17.37" />
+        <line x1="17.37" y1="6.63" x2="18.93" y2="5.07" />
+      </g>
+    </svg>
+  );
+};
+
 function formatStatusRate(kbps: number): string {
   const bytes = Math.max(0, kbps * 1024);
   if (bytes < 1024) return `${Math.round(bytes)} B/s`;
@@ -186,6 +238,25 @@ export default function App() {
     applyAppThemeToRoot(initial);
     return initial;
   });
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    getSystemPrefersDark(),
+  );
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  const effectiveThemeMode = resolveEffectiveThemeMode(
+    themeConfig,
+    systemPrefersDark,
+  );
   const [appSettings, setAppSettings] = useState<AppSettingsConfig>(() =>
     loadAppSettings(),
   );
@@ -216,9 +287,29 @@ export default function App() {
   // Terminal tabs start empty and are spawned only when SSH-ing into a machine or opening a shell
   const [tabs, setTabs] = useState<WorkspaceTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>("");
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
-    typeof window !== "undefined" ? window.innerWidth >= 768 : true,
-  );
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("ssh-box:sidebar-collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
+  const handleToggleSidebar = useCallback(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setMobileSidebarOpen((prev) => !prev);
+      return;
+    }
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("ssh-box:sidebar-collapsed", String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const [telemetryDrawerOpen, setTelemetryDrawerOpen] = useState(false);
   const [noteDrawerOpen, setNoteDrawerOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
@@ -257,9 +348,11 @@ export default function App() {
   const [commandPaletteQuery, setCommandPaletteQuery] = useState("");
   const [commandPaletteIndex, setCommandPaletteIndex] = useState(0);
   const [workspacesOpen, setWorkspacesOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [workspaceNameInput, setWorkspaceNameInput] = useState("");
   const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
   const workspacesMenuRef = useRef<HTMLDivElement>(null);
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
   const [recentHostIds, setRecentHostIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem("ssh-box:recent-hosts");
@@ -632,7 +725,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    applyAppThemeToRoot(themeConfig);
+    const effectiveMode = applyAppThemeToRoot(themeConfig, systemPrefersDark);
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+      getCurrentWindow()
+        .setTheme(themeConfig.themeMode === "system" ? null : effectiveMode)
+        .catch(() => undefined);
+    }
+  }, [themeConfig, systemPrefersDark]);
+
+  useEffect(() => {
     saveThemeConfig(themeConfig);
     saveAppSettings(appSettings);
     if (settingsSyncedRef.current) {
@@ -920,18 +1021,28 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!workspacesOpen) return;
+    if (!workspacesOpen && !toolsMenuOpen) return;
     const onOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
       if (
+        workspacesOpen &&
         workspacesMenuRef.current &&
-        !workspacesMenuRef.current.contains(e.target as Node)
+        !workspacesMenuRef.current.contains(target)
       ) {
         setWorkspacesOpen(false);
+      }
+      if (
+        toolsMenuOpen &&
+        toolsMenuRef.current &&
+        !toolsMenuRef.current.contains(target)
+      ) {
+        setToolsMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setWorkspacesOpen(false);
+        setToolsMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", onOutside);
@@ -940,7 +1051,13 @@ export default function App() {
       document.removeEventListener("mousedown", onOutside);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [workspacesOpen]);
+  }, [workspacesOpen, toolsMenuOpen]);
+
+  useEffect(() => {
+    if (workspaceView !== "terminal") {
+      setToolsMenuOpen(false);
+    }
+  }, [workspaceView]);
 
   useEffect(() => {
     if (!workspaceNotice) return;
@@ -1631,6 +1748,11 @@ export default function App() {
             });
           }
           break;
+        case "toggleSidebar":
+          if (workspaceView !== "terminal") {
+            handleToggleSidebar();
+          }
+          break;
         case "openSettings":
           setWorkspaceView((prev) =>
             prev === "settings" ? beforeSettingsViewRef.current : "settings",
@@ -1655,6 +1777,7 @@ export default function App() {
     handleSplitPane,
     handleClosePane,
     handleFocusPane,
+    handleToggleSidebar,
     openLocalTab,
   ]);
 
@@ -1965,12 +2088,14 @@ export default function App() {
   const keychainItemsCount =
     resources.identities.length + resources.sshKeys.length;
 
-  const toolBtnClass = (active: boolean) =>
-    `inline-flex items-center p-1.5 rounded-lg transition-all cursor-pointer ${
-      active
-        ? "bg-primary/15 text-primary shadow-2xs"
-        : "text-muted-foreground hover:bg-accent hover:text-foreground"
-    }`;
+  const activeToolsCount =
+    Number(telemetryDrawerOpen) +
+    Number(snippetsDrawerOpen) +
+    Number(noteDrawerOpen) +
+    Number(broadcastMode !== "off");
+  const broadcastIndex =
+    broadcastMode === "off" ? 0 : broadcastMode === "tab" ? 1 : 2;
+  const hostHasNote = hasNoteContent(activeTerminalHost?.note);
 
   return (
     <div className="flex flex-col h-screen w-screen bg-background text-foreground overflow-hidden select-none transition-colors duration-200">
@@ -1979,7 +2104,7 @@ export default function App() {
         data-tauri-drag-region
         className={`h-11 shrink-0 ${
           isMacDesktop ? (isFullscreen ? "pl-[25px]" : "pl-20") : "pl-3"
-        } pr-4 bg-header/95 backdrop-blur-md border-b border-border/80 flex items-center justify-between gap-3 z-30 transition-[padding] duration-200`}
+        } pr-4 bg-header/95 backdrop-blur-md border-b border-border/80 flex items-center justify-between gap-3 z-40 transition-[padding] duration-200`}
       >
         <div
           data-tauri-drag-region
@@ -1988,25 +2113,36 @@ export default function App() {
           {workspaceView !== "terminal" && (
             <button
               type="button"
-              onClick={() => setSidebarOpen((p) => !p)}
-              title="Toggle Navigation Sidebar"
-              className="md:hidden p-2 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground transition-all cursor-pointer"
+              onClick={handleToggleSidebar}
+              aria-expanded={!sidebarCollapsed}
+              aria-label={
+                sidebarCollapsed ? t.sidebarExpand : t.sidebarCollapse
+              }
+              title={withShortcutHint(
+                sidebarCollapsed ? t.sidebarExpand : t.sidebarCollapse,
+                "toggleSidebar",
+              )}
+              className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border transition-all duration-150 cursor-pointer shrink-0 ${
+                sidebarCollapsed
+                  ? "bg-primary/12 text-primary border-primary/30 hover:bg-primary/20"
+                  : "bg-secondary/55 text-muted-foreground border-transparent hover:bg-accent/70 hover:text-foreground"
+              }`}
             >
-              <PanelLeft className="w-4 h-4" />
+              <SidebarToggleGlyph collapsed={sidebarCollapsed} />
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setWorkspaceView(lastHomeViewRef.current)}
-            className={`relative overflow-hidden h-8 flex items-center gap-2 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 shrink-0 ${
+            className={`titlebar-btn relative overflow-hidden h-8 flex items-center gap-2 px-3 rounded-lg text-xs font-medium cursor-pointer shrink-0 ${
               workspaceView !== "terminal"
                 ? "bg-card text-foreground border border-border shadow-2xs"
                 : "bg-secondary/55 text-muted-foreground hover:bg-accent/70 hover:text-foreground border border-transparent"
             }`}
           >
             {workspaceView !== "terminal" && (
-              <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-primary" />
+              <span className="titlebar-tab-underline pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-primary" />
             )}
             <Home className="w-3.5 h-3.5 text-primary" />
             <span>{t.navHome}</span>
@@ -2034,17 +2170,17 @@ export default function App() {
                       setActiveTabId(tab.id);
                       setWorkspaceView("terminal");
                     }}
-                    className={`group relative overflow-hidden h-8 flex items-center gap-2 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 max-w-[250px] shrink-0 ${
+                    className={`titlebar-tab-enter titlebar-btn group relative overflow-hidden h-8 flex items-center gap-2 px-3 rounded-lg text-xs font-medium cursor-pointer max-w-[250px] shrink-0 ${
                       isTabActive
                         ? "bg-card text-foreground border border-border shadow-2xs"
                         : "bg-secondary/55 text-muted-foreground hover:bg-accent/70 hover:text-foreground border border-transparent"
                     }`}
                   >
                     {isTabActive && (
-                      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-primary" />
+                      <span className="titlebar-tab-underline pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-primary" />
                     )}
                     <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
+                      className={`w-2 h-2 rounded-full shrink-0 transition-colors duration-200 ${
                         status === "connected"
                           ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]"
                           : status === "connecting"
@@ -2085,126 +2221,280 @@ export default function App() {
               setCommandPaletteOpen(true);
             }}
             title={withShortcutHint(t.quickConnectBtn, "commandPalette")}
-            className="h-7 w-7 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer shrink-0"
+            className="titlebar-btn h-7 w-7 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Right: grouped terminal tools + workspaces + Quick Connect + AI Active */}
+        {/* Right: calm grouped controls (Tools + Workspaces | Cmd+K + Theme + AI) */}
         <div
           data-tauri-drag-region
           className="flex items-center gap-1.5 shrink-0"
         >
           {workspaceView === "terminal" && activeLeaf && (
-            <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-secondary/75 border border-border/75">
-              <button
-                type="button"
-                onClick={() =>
-                  setBroadcastMode((prev) =>
-                    prev === "off" ? "tab" : prev === "tab" ? "all" : "off",
-                  )
-                }
-                title={t.termBroadcastActive}
-                className={`inline-flex items-center gap-1 p-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                  broadcastMode !== "off"
-                    ? "bg-amber-500/15 text-amber-400"
-                    : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                }`}
-              >
-                <Radio
-                  className={`w-3.5 h-3.5 ${
-                    broadcastMode !== "off" ? "animate-pulse" : ""
-                  }`}
-                />
-                {broadcastMode !== "off" && (
-                  <span>{broadcastMode === "tab" ? "Tab" : "All"}</span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSnippetsDrawerOpen((p) => !p)}
-                title={t.termSnippetsDrawer}
-                className={toolBtnClass(snippetsDrawerOpen)}
-              >
-                <Code2 className="w-3.5 h-3.5 text-pink-400" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeLeaf.kind === "ssh" && activeLeaf.host) {
-                    setInspectedHostId(activeLeaf.host.id);
-                  }
-                  setResourceSubTab("sftp");
-                  setWorkspaceView("resources");
-                }}
-                title="Open SFTP File Manager"
-                className={toolBtnClass(false)}
-              >
-                <HardDrive className="w-3.5 h-3.5 text-amber-400" />
-              </button>
-
-              {activeLeaf.kind === "ssh" && activeLeaf.host && (
+            <>
+              {broadcastMode !== "off" && (
                 <button
                   type="button"
                   onClick={() => {
-                    if (activeLeaf.host) {
-                      setInspectedHostId(activeLeaf.host.id);
-                    }
-                    setResourceSubTab("vpsConfig");
-                    setWorkspaceView("resources");
+                    setWorkspacesOpen(false);
+                    setToolsMenuOpen((p) => !p);
                   }}
-                  title={t.navVpsConfig}
-                  className={toolBtnClass(false)}
+                  title={t.termBroadcastActive}
+                  className="titlebar-btn h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-amber-500/15 text-amber-400 border border-amber-500/35 text-[11px] font-semibold cursor-pointer shrink-0"
                 >
-                  <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                  <Radio className="w-3.5 h-3.5 animate-pulse" />
+                  <span>
+                    {broadcastMode === "tab"
+                      ? t.headerToolsBroadcastTab
+                      : t.headerToolsBroadcastAll}
+                  </span>
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() =>
-                  setTelemetryDrawerOpen((p) => {
-                    const next = !p;
-                    if (next) {
-                      setAiDrawerOpen(false);
-                      setNoteDrawerOpen(false);
-                    }
-                    return next;
-                  })
-                }
-                title={withShortcutHint(
-                  "Toggle Side Monitor Drawer",
-                  "toggleMonitor",
-                )}
-                className={toolBtnClass(telemetryDrawerOpen)}
-              >
-                <Activity className="w-3.5 h-3.5" />
-              </button>
+              <div ref={toolsMenuRef} className="relative">
+                <button
+                  type="button"
+                  data-open={toolsMenuOpen ? "true" : "false"}
+                  onClick={() => {
+                    setWorkspacesOpen(false);
+                    setToolsMenuOpen((p) => !p);
+                  }}
+                  title={t.headerToolsBtn}
+                  className={`titlebar-btn h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium border cursor-pointer shrink-0 ${
+                    toolsMenuOpen || activeToolsCount > 0
+                      ? "bg-primary/12 text-primary border-primary/35"
+                      : "bg-secondary/75 text-muted-foreground hover:bg-accent hover:text-foreground border-border/75"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{t.headerToolsBtn}</span>
+                  {activeToolsCount > 0 ? (
+                    <span className="px-1.5 py-0.2 rounded-md bg-primary/18 text-primary text-[10px] font-mono tabular-nums font-semibold">
+                      {activeToolsCount}
+                    </span>
+                  ) : (
+                    hostHasNote && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                    )
+                  )}
+                  <ChevronDown className="titlebar-chevron w-3 h-3 opacity-70 shrink-0" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setNoteDrawerOpen((p) => {
-                    const next = !p;
-                    if (next) {
-                      setTelemetryDrawerOpen(false);
-                      setAiDrawerOpen(false);
-                    }
-                    return next;
-                  })
-                }
-                title={t.machineNoteTitle}
-                className={`relative ${toolBtnClass(noteDrawerOpen)}`}
-              >
-                <StickyNote className="w-3.5 h-3.5" />
-                {hasNoteContent(activeTerminalHost?.note) && (
-                  <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                {toolsMenuOpen && (
+                  <div className="titlebar-sheet absolute right-0 top-full mt-2 z-50 w-72 rounded-2xl bg-popover/95 backdrop-blur-xl border border-border shadow-2xl p-2 space-y-2">
+                    <div className="space-y-0.5">
+                      <div className="px-2.5 pt-1 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground/75">
+                        {t.headerToolsPanelsGroup}
+                      </div>
+
+                      <button
+                        type="button"
+                        style={{ "--item-i": 0 } as React.CSSProperties}
+                        onClick={() => {
+                          setTelemetryDrawerOpen((p) => {
+                            const next = !p;
+                            if (next) {
+                              setAiDrawerOpen(false);
+                              setNoteDrawerOpen(false);
+                            }
+                            return next;
+                          });
+                          setToolsMenuOpen(false);
+                        }}
+                        className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span className="titlebar-sheet-icon w-6 h-6 rounded-lg bg-emerald-500/12 text-emerald-400 flex items-center justify-center shrink-0">
+                            <Activity className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="truncate">{t.headerToolsMonitor}</span>
+                        </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {shortcutHint("toggleMonitor") && (
+                            <kbd className="px-1.5 py-0.5 rounded bg-muted/80 border border-border/70 text-[9.5px] font-mono text-muted-foreground">
+                              {shortcutHint("toggleMonitor")}
+                            </kbd>
+                          )}
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                              telemetryDrawerOpen
+                                ? "bg-success shadow-[0_0_6px_rgba(52,211,153,0.85)]"
+                                : "bg-border"
+                            }`}
+                          />
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        style={{ "--item-i": 1 } as React.CSSProperties}
+                        onClick={() => {
+                          setSnippetsDrawerOpen((p) => !p);
+                          setToolsMenuOpen(false);
+                        }}
+                        className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span className="titlebar-sheet-icon w-6 h-6 rounded-lg bg-pink-500/12 text-pink-400 flex items-center justify-center shrink-0">
+                            <Code2 className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="truncate">{t.termSnippetsDrawer}</span>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-mono font-semibold ${
+                            snippetsDrawerOpen
+                              ? "bg-primary/15 text-primary"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {snippetsDrawerOpen ? "ON" : "OFF"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        style={{ "--item-i": 2 } as React.CSSProperties}
+                        onClick={() => {
+                          setNoteDrawerOpen((p) => {
+                            const next = !p;
+                            if (next) {
+                              setTelemetryDrawerOpen(false);
+                              setAiDrawerOpen(false);
+                            }
+                            return next;
+                          });
+                          setToolsMenuOpen(false);
+                        }}
+                        className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span className="titlebar-sheet-icon relative w-6 h-6 rounded-lg bg-amber-500/12 text-amber-400 flex items-center justify-center shrink-0">
+                            <StickyNote className="w-3.5 h-3.5" />
+                            {hostHasNote && (
+                              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-popover" />
+                            )}
+                          </span>
+                          <span className="truncate">{t.machineNoteTitle}</span>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-mono font-semibold ${
+                            noteDrawerOpen
+                              ? "bg-primary/15 text-primary"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {noteDrawerOpen ? "ON" : "OFF"}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="border-t border-border/60 pt-1.5 space-y-0.5">
+                      <div className="px-2.5 pt-0.5 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground/75">
+                        {t.headerToolsHostGroup}
+                      </div>
+
+                      <button
+                        type="button"
+                        style={{ "--item-i": 3 } as React.CSSProperties}
+                        onClick={() => {
+                          if (activeLeaf.kind === "ssh" && activeLeaf.host) {
+                            setInspectedHostId(activeLeaf.host.id);
+                          }
+                          setResourceSubTab("sftp");
+                          setWorkspaceView("resources");
+                          setToolsMenuOpen(false);
+                        }}
+                        className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span className="titlebar-sheet-icon w-6 h-6 rounded-lg bg-amber-500/12 text-amber-400 flex items-center justify-center shrink-0">
+                            <HardDrive className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="truncate">{t.headerToolsSftp}</span>
+                        </span>
+                      </button>
+
+                      {activeLeaf.kind === "ssh" && activeLeaf.host && (
+                        <button
+                          type="button"
+                          style={{ "--item-i": 4 } as React.CSSProperties}
+                          onClick={() => {
+                            if (activeLeaf.host) {
+                              setInspectedHostId(activeLeaf.host.id);
+                            }
+                            setResourceSubTab("vpsConfig");
+                            setWorkspaceView("resources");
+                            setToolsMenuOpen(false);
+                          }}
+                          className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span className="titlebar-sheet-icon w-6 h-6 rounded-lg bg-emerald-500/12 text-emerald-400 flex items-center justify-center shrink-0">
+                              <Shield className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="truncate">{t.navVpsConfig}</span>
+                          </span>
+                        </button>
+                      )}
+
+                      <div
+                        style={{ "--item-i": 5 } as React.CSSProperties}
+                        className="titlebar-sheet-item px-2.5 pt-2 pb-1 space-y-2"
+                      >
+                        <div className="flex items-center gap-2 text-[11.5px] font-medium text-foreground">
+                          <Radio
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              broadcastMode !== "off"
+                                ? "text-amber-400 animate-pulse"
+                                : "text-muted-foreground"
+                            }`}
+                          />
+                          <span>{t.headerToolsBroadcast}</span>
+                        </div>
+                        <div className="relative grid grid-cols-3 p-0.5 rounded-xl bg-secondary/80 border border-border/70">
+                          <span
+                            aria-hidden="true"
+                            style={{ "--seg-i": broadcastIndex } as React.CSSProperties}
+                            className={`titlebar-seg-thumb pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] rounded-[9px] shadow-xs border ${
+                              broadcastMode !== "off"
+                                ? "bg-amber-500/20 border-amber-500/40"
+                                : "bg-card border-border/80"
+                            }`}
+                          />
+                          {(
+                            [
+                              { id: "off", label: t.headerToolsBroadcastOff },
+                              { id: "tab", label: t.headerToolsBroadcastTab },
+                              { id: "all", label: t.headerToolsBroadcastAll },
+                            ] as const
+                          ).map((opt) => {
+                            const active = broadcastMode === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setBroadcastMode(opt.id)}
+                                className={`relative z-10 h-6 rounded-[9px] text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                                  active
+                                    ? opt.id !== "off"
+                                      ? "text-amber-400"
+                                      : "text-foreground"
+                                    : "text-muted-foreground hover:text-foreground"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </button>
-            </div>
+              </div>
+            </>
           )}
 
           {autoUpdate.status === "downloading" && (
@@ -2242,16 +2532,19 @@ export default function App() {
           <div ref={workspacesMenuRef} className="relative">
             <button
               type="button"
-              onClick={() => setWorkspacesOpen((p) => !p)}
+              onClick={() => {
+                setToolsMenuOpen(false);
+                setWorkspacesOpen((p) => !p);
+              }}
               title={t.workspacesBtn}
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+              className={`titlebar-btn h-8 inline-flex items-center gap-1.5 px-2 rounded-lg text-xs font-medium border cursor-pointer shrink-0 ${
                 workspacesOpen
                   ? "bg-primary/15 text-primary border-primary/40"
                   : "bg-secondary/75 text-muted-foreground hover:bg-accent hover:text-foreground border-border/75"
               }`}
             >
               <Layers className="w-3.5 h-3.5 text-primary" />
-              <span className="hidden xl:inline">{t.workspacesBtn}</span>
+              <span className="hidden 2xl:inline">{t.workspacesBtn}</span>
               {(resources.savedWorkspaces?.length ?? 0) > 0 && (
                 <span className="px-1.5 py-0.2 rounded-md bg-primary/15 text-primary text-[10px] font-mono tabular-nums font-semibold">
                   {resources.savedWorkspaces.length}
@@ -2260,7 +2553,7 @@ export default function App() {
             </button>
 
             {workspacesOpen && (
-              <div className="ui-popover-panel absolute right-0 top-full mt-2 z-50 w-80 rounded-2xl bg-popover border border-border shadow-2xl p-3 space-y-3">
+              <div className="titlebar-sheet absolute right-0 top-full mt-2 z-50 w-80 rounded-2xl bg-popover/95 backdrop-blur-xl border border-border shadow-2xl p-3 space-y-3">
                 <div className="flex items-center justify-between px-1">
                   <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                     <Layers className="w-3.5 h-3.5 text-primary" />
@@ -2392,6 +2685,8 @@ export default function App() {
             )}
           </div>
 
+          <span aria-hidden="true" className="w-px h-4 bg-border/70 mx-0.5 shrink-0" />
+
           <button
             type="button"
             onClick={() => {
@@ -2399,15 +2694,36 @@ export default function App() {
               setCommandPaletteOpen(true);
             }}
             title={withShortcutHint(t.quickConnectBtn, "commandPalette")}
-            className="h-8 inline-flex items-center gap-2 px-2.5 rounded-lg bg-card hover:bg-accent/70 text-[11.5px] font-medium text-muted-foreground hover:text-foreground border border-border shadow-2xs transition-all cursor-pointer"
+            className="titlebar-btn h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-card/90 hover:bg-accent/70 text-[11.5px] font-medium text-muted-foreground hover:text-foreground border border-border/85 shadow-2xs cursor-pointer shrink-0"
           >
             <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-            <span className="hidden md:inline">{t.quickConnectBtn}</span>
             {shortcutHint("commandPalette") && (
               <kbd className="px-1.5 py-0.5 rounded bg-muted/80 border border-border/70 text-[10px] font-mono font-semibold text-foreground/80 tabular-nums">
                 {shortcutHint("commandPalette")}
               </kbd>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              handleUpdateTheme((prev) =>
+                toggleAppThemeMode(prev, systemPrefersDark),
+              )
+            }
+            aria-label={
+              effectiveThemeMode === "dark"
+                ? t.themeToggleToLight
+                : t.themeToggleToDark
+            }
+            title={
+              effectiveThemeMode === "dark"
+                ? t.themeToggleToLight
+                : t.themeToggleToDark
+            }
+            className="titlebar-btn theme-toggle-btn h-8 w-8 inline-flex items-center justify-center rounded-lg bg-secondary/75 hover:bg-accent border border-border/75 cursor-pointer shrink-0"
+          >
+            <ThemeToggleGlyph mode={effectiveThemeMode} />
           </button>
 
           {aiDrawerAllowed && (
@@ -2424,7 +2740,7 @@ export default function App() {
                 })
               }
               title={t.aiTitle}
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-[11.5px] transition-all cursor-pointer ${
+              className={`titlebar-btn h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-[11.5px] cursor-pointer shrink-0 ${
                 aiDrawerOpen
                   ? "hl-token-purple font-semibold ai-orb-breathe"
                   : "bg-secondary/75 hover:bg-accent text-muted-foreground hover:text-foreground border-border/75 font-medium"
@@ -2445,198 +2761,37 @@ export default function App() {
 
       {/* Main Workspace Area with Unified Left Sidebar */}
       <div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
-        {workspaceView !== "terminal" && sidebarOpen && (
-          <div
-            onClick={() => setSidebarOpen(false)}
-            className="md:hidden fixed inset-0 z-20 bg-black/50 backdrop-blur-xs"
-          />
-        )}
         {/* Sidebar lives only in the Home tab; terminal tabs get the full width */}
         {workspaceView !== "terminal" && (
-          <aside
-            className={`${
-              sidebarOpen ? "flex" : "hidden md:flex"
-            } fixed md:static inset-y-0 left-0 z-30 w-60 shrink-0 bg-header/95 md:bg-header/85 border-r border-border/80 flex-col justify-between p-3 overflow-y-auto select-none`}
-          >
-            {workspaceView === "settings" ? (
-              <div className="space-y-5">
-                <button
-                  type="button"
-                  onClick={() => setWorkspaceView(beforeSettingsViewRef.current)}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent transition-all cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>{t.navBack}</span>
-                </button>
-                {getSettingsNavGroups(appSettings.language).map((group) => (
-                  <div key={group.title} className="space-y-1">
-                    <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/75">
-                      {group.title}
-                    </div>
-                    {group.items.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setSettingsSection(item.id)}
-                        className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 cursor-pointer ${
-                          settingsSection === item.id
-                            ? "bg-primary/15 text-foreground border border-primary/35 shadow-xs"
-                            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
-                        }`}
-                      >
-                        {item.icon}
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <>
-              <div className="space-y-1">
-                <div className="px-3 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground/75">
-                  Workspace
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInspectedHostId(null);
-                    setWorkspaceView("dashboard");
-                  }}
-                  className={`relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 cursor-pointer ${
-                    workspaceView === "dashboard" && !inspectedHostId
-                      ? "bg-secondary text-foreground border border-primary/35 shadow-2xs before:content-[''] before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[2.5px] before:rounded-r-full before:bg-primary"
-                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
-                  }`}
-                >
-                  <LayoutDashboard className="w-4 h-4 text-emerald-400" />
-                  <span>{t.navDashboard}</span>
-                </button>
-
-                {navItems.map((item) => {
-                  const active =
-                    workspaceView === "resources" &&
-                    (item.tabs ?? [item.id]).includes(resourceSubTab);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setResourceSubTab(item.id);
-                        setWorkspaceView("resources");
-                      }}
-                      className={`relative w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 cursor-pointer ${
-                        active
-                          ? "bg-secondary text-foreground border border-primary/35 shadow-2xs before:content-[''] before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[2.5px] before:rounded-r-full before:bg-primary"
-                          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
-                      }`}
-                    >
-                      <span className="flex items-center gap-3 min-w-0">
-                        {item.icon}
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {typeof item.count === "number" && item.count > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-background/70 border border-border/60 text-[10px] font-mono tabular-nums text-muted-foreground">
-                          {item.count}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="space-y-2.5 pt-3 border-t border-border/70">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResourceSubTab("portForwarding");
-                    setWorkspaceView("resources");
-                  }}
-                  className="surface-card rounded-xl p-2.5 space-y-2 text-left w-full hover:border-primary/45 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
-                      Active Tunnels
-                    </span>
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        activeTunnels.length > 0
-                          ? "bg-success animate-pulse shadow-[0_0_6px_rgba(52,211,153,0.75)]"
-                          : "bg-muted-foreground/40"
-                      }`}
-                    />
-                  </div>
-                  {activeTunnels.length > 0 ? (
-                    <div className="space-y-1.5">
-                      {activeTunnels.slice(0, 2).map((rule) => {
-                        const modePrefix =
-                          rule.mode === "local"
-                            ? "L"
-                            : rule.mode === "remote"
-                              ? "R"
-                              : "D";
-                        const targetHost = hosts.find(
-                          (h) => h.id === rule.machineId,
-                        );
-                        const targetLabel =
-                          targetHost?.alias ||
-                          targetHost?.hostname ||
-                          rule.targetHost ||
-                          "host";
-                        return (
-                          <div key={rule.id} className="min-w-0">
-                            <div className="font-mono text-[10.5px] font-semibold text-foreground truncate tabular-nums">
-                              {modePrefix} :{rule.localPort} → {targetLabel}
-                            </div>
-                            <div className="font-mono text-[9.5px] text-muted-foreground truncate tabular-nums">
-                              {rule.status === "reconnecting"
-                                ? "reconnecting"
-                                : "healthy"}
-                              {typeof rule.latencyMs === "number"
-                                ? ` · ${rule.latencyMs}ms`
-                                : ""}
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {activeTunnels.length > 2 && (
-                        <div className="font-mono text-[9.5px] text-primary tabular-nums">
-                          +{activeTunnels.length - 2} more
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground tabular-nums">
-                      <span>No active tunnels</span>
-                      <span>{resources.portForwardingRules.length} saved</span>
-                    </div>
-                  )}
-                  <div className="border-t border-border/60 pt-1.5 flex items-center justify-between text-[10px] font-mono">
-                    <span className="text-[var(--hl-info-fg)] truncate">
-                      {hosts.some((h) => h.source === "sshconfig")
-                        ? "~/.ssh/config synced"
-                        : `${hosts.length} hosts ready`}
-                    </span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setWorkspaceView("settings")}
-                  className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
-                >
-                  <span className="flex items-center gap-3">
-                    <Settings className="w-4 h-4 text-primary" />
-                    <span>{t.navSettings}</span>
-                  </span>
-                  <kbd className="text-[10px] font-mono tabular-nums text-muted-foreground">
-                    {shortcutHint("openSettings")}
-                  </kbd>
-                </button>
-              </div>
-              </>
-            )}
-          </aside>
+          <AppSidebar
+            workspaceView={workspaceView}
+            resourceSubTab={resourceSubTab}
+            settingsSection={settingsSection}
+            inspectedHostId={inspectedHostId}
+            language={appSettings.language}
+            t={t}
+            navItems={navItems}
+            activeTunnels={activeTunnels}
+            totalTunnelsCount={resources.portForwardingRules.length}
+            hosts={hosts}
+            collapsed={sidebarCollapsed}
+            mobileOpen={mobileSidebarOpen}
+            onToggleCollapse={handleToggleSidebar}
+            onCloseMobile={() => setMobileSidebarOpen(false)}
+            onSelectDashboard={() => {
+              setInspectedHostId(null);
+              setWorkspaceView("dashboard");
+            }}
+            onSelectResourceTab={(tab) => {
+              setResourceSubTab(tab);
+              setWorkspaceView("resources");
+            }}
+            onSelectSettings={() => setWorkspaceView("settings")}
+            onSelectSettingsSection={(section) => setSettingsSection(section)}
+            onBackFromSettings={() =>
+              setWorkspaceView(beforeSettingsViewRef.current)
+            }
+          />
         )}
 
         {/* Main Content Viewport */}
@@ -2802,11 +2957,13 @@ export default function App() {
                     <ResourcesWorkspace
                       hosts={hosts}
                       resources={resources}
+                      metricsMap={metricsMap}
                       appSettings={appSettings}
                       activeHostId={inspectedHostId || activeTerminalHostId}
                       initialTab={resourceSubTab}
                       hideSidebar={true}
                       openCreateMachineSignal={openCreateMachineSignal}
+                      vpsConfigLabel={t.navVpsConfig}
                       onRefreshHosts={() => {
                         loadHosts();
                         loadResources();
@@ -2815,10 +2972,16 @@ export default function App() {
                       onSaveHost={handleSaveHost}
                       onDeleteHost={handleDeleteHost}
                       onSaveHostNote={handleSaveHostNote}
+                      onToggleHostMonitor={handleToggleHostMonitor}
                       onConnectHost={handleConnectHostTab}
                       onInspectMachine={(hostId) => {
                         setInspectedHostId(hostId);
                         setWorkspaceView("dashboard");
+                      }}
+                      onOpenVpsConfig={(hostId) => {
+                        setInspectedHostId(hostId);
+                        setResourceSubTab("vpsConfig");
+                        setWorkspaceView("resources");
                       }}
                       onOpenLocalTerminal={openLocalTab}
                       onOpenCommandTab={handleOpenCommandTab}

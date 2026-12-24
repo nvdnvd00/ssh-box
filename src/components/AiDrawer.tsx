@@ -53,6 +53,7 @@ import {
   AppSettingsConfig,
   resolveTerminalFontCss,
   resolveXtermTheme,
+  TERMINAL_PRESETS,
   ThemeConfig,
 } from "../themes";
 import { getI18n } from "../i18n";
@@ -561,9 +562,15 @@ const AiTuiView: React.FC<AiTuiViewProps> = ({
     onConsumePromptRef.current();
   }, [pendingPrompt, sessionReady]);
 
+  const resolvedXtermTheme = resolveXtermTheme(themeConfig);
+
   return (
     <div
       ref={containerRef}
+      style={{
+        backgroundColor: resolvedXtermTheme.background,
+        color: resolvedXtermTheme.foreground,
+      }}
       onKeyDown={(e) => {
         // Keep Escape, Ctrl+C, and TUI shortcuts scoped inside the embedded agent PTY
         e.stopPropagation();
@@ -892,14 +899,47 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
     tuiSessionScope !== activeScope;
 
   const isAiBusy = sidebarStreaming || (drawerMode === "tui" && detecting);
+  const isTuiMode = drawerMode === "tui";
+  const activeTerminalPreset =
+    TERMINAL_PRESETS.find((p) => p.id === themeConfig.terminalPreset) ??
+    TERMINAL_PRESETS[0];
+  const terminalMode = activeTerminalPreset.mode;
+  const resolvedXtermTheme = resolveXtermTheme(themeConfig);
 
   return (
     <aside
       style={{ width: drawerWidth }}
-      className={`relative h-full shrink-0 border-l border-border bg-card/95 backdrop-blur-md flex-col z-20 select-none overflow-hidden ${
-        isOpen ? "flex ai-drawer-enter" : "hidden"
-      }`}
+      className={`relative h-full shrink-0 flex-col z-20 select-none overflow-hidden ${
+        isTuiMode
+          ? `bg-background py-2 pr-2 ${isTopology ? "pl-2" : "pl-0"}`
+          : "border-l border-border bg-card/95 backdrop-blur-md"
+      } ${isOpen ? "flex ai-drawer-enter" : "hidden"}`}
     >
+      {/* Left-edge drag resizer */}
+      <div
+        onMouseDown={handleResizeStart}
+        className={`absolute top-0 bottom-0 left-0 cursor-col-resize hover:bg-primary/50 transition-colors z-30 ${
+          isTuiMode ? "w-1.5" : "w-1"
+        }`}
+      />
+
+      <div
+        data-terminal-mode={isTuiMode ? terminalMode : undefined}
+        style={
+          isTuiMode
+            ? ({
+                backgroundColor: resolvedXtermTheme.background,
+                "--term-bg": resolvedXtermTheme.background,
+                "--term-fg": resolvedXtermTheme.foreground,
+              } as React.CSSProperties)
+            : undefined
+        }
+        className={
+          isTuiMode
+            ? "terminal-chrome-surface relative flex-1 min-h-0 flex flex-col rounded-xl overflow-hidden border border-border/90 shadow-xs"
+            : "relative flex-1 min-h-0 flex flex-col overflow-hidden"
+        }
+      >
       {/* Ambient glow at the top of the drawer */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-36 ambient-glow-top ambient-glow-violet z-0" />
 
@@ -908,21 +948,21 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
         <div className="absolute top-0 left-0 right-0 h-[2px] ai-stream-beam z-40 pointer-events-none" />
       )}
 
-      {/* Left-edge drag resizer */}
-      <div
-        onMouseDown={handleResizeStart}
-        className="absolute top-0 bottom-0 left-0 w-1 cursor-col-resize hover:bg-primary/50 transition-colors z-30"
-      />
-
       {/* 1. Minimal Single-Mode Header */}
-      <div className="relative z-10 px-3 py-2.5 border-b border-border/80 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      <div
+        className={`relative z-10 border-b border-border/80 flex items-center justify-between shrink-0 ${
+          isTuiMode
+            ? "h-8 px-2.5 bg-card/95 gap-1.5"
+            : "px-3 py-2.5 gap-2"
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
           <div
-            className={`w-6 h-6 rounded-lg bg-primary/15 border border-primary/35 flex items-center justify-center shrink-0 transition-all ${
-              isAiBusy ? "ai-orb-breathe-fast" : "ai-orb-breathe"
-            }`}
+            className={`rounded-md bg-primary/15 border border-primary/35 flex items-center justify-center shrink-0 transition-all ${
+              isTuiMode ? "w-5 h-5" : "w-6 h-6 rounded-lg"
+            } ${isAiBusy ? "ai-orb-breathe-fast" : "ai-orb-breathe"}`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-primary" />
+            <Sparkles className={isTuiMode ? "w-3 h-3 text-primary" : "w-3.5 h-3.5 text-primary"} />
           </div>
           {drawerMode === "tui" ? (
             <>
@@ -932,7 +972,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                   setSelectedRuntime(e.target.value as AgentRuntimeKind);
                   setSessionError(null);
                 }}
-                className="h-7 px-2 rounded-lg bg-secondary border border-border text-xs font-semibold text-foreground focus:outline-none focus:border-primary cursor-pointer min-w-0"
+                className="h-6 px-1.5 rounded-md bg-secondary border border-border text-[11px] font-semibold text-foreground focus:outline-none focus:border-primary cursor-pointer min-w-0"
               >
                 <option value="claude">Claude Code</option>
                 <option value="codex">Codex</option>
@@ -941,13 +981,13 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
               {sessionInfo ? (
                 <span
                   title={`MCP 127.0.0.1:${sessionInfo.mcpPort}`}
-                  className="hl-token-success rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold tabular-nums inline-flex items-center gap-1.5 shrink-0"
+                  className="hl-token-success rounded-full px-1.5 py-0.5 text-[9.5px] font-mono font-semibold tabular-nums inline-flex items-center gap-1 shrink-0"
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
                   <span className="hidden sm:inline">MCP 127.0.0.1</span>
                 </span>
               ) : sessionError ? (
-                <span className="hl-token-danger rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold inline-flex items-center gap-1.5 shrink-0">
+                <span className="hl-token-danger rounded-full px-1.5 py-0.5 text-[9.5px] font-mono font-semibold inline-flex items-center gap-1 shrink-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-danger" />
                   <span className="hidden sm:inline">MCP offline</span>
                 </span>
@@ -973,7 +1013,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           {!isTopology && (
             <select
               value={appSettings.aiExecutionPolicy}
@@ -981,7 +1021,9 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                 onChangePolicy(e.target.value as AgentExecutionPolicy)
               }
               title="Execution Policy"
-              className="h-7 px-1.5 rounded-lg bg-background border border-border text-[10px] font-medium text-muted-foreground focus:outline-none focus:border-primary cursor-pointer"
+              className={`rounded-md bg-background border border-border text-[10px] font-medium text-muted-foreground focus:outline-none focus:border-primary cursor-pointer ${
+                isTuiMode ? "h-6 px-1.5" : "h-7 px-1.5 rounded-lg"
+              }`}
             >
               <option value="suggestOnly">{t.aiPolicySuggestOnly}</option>
               <option value="askAll">{t.aiPolicyAskAll}</option>
@@ -993,32 +1035,38 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
               type="button"
               onClick={() => setRestartNonce((n) => n + 1)}
               title={t.aiRestart}
-              className="h-7 w-7 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer"
+              className="h-6 w-6 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3 h-3" />
             </button>
           )}
           <button
             type="button"
             onClick={onOpenAiSettings}
             title={t.aiOpenSettings}
-            className="h-7 w-7 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer"
+            className={`${isTuiMode ? "h-6 w-6 rounded-md" : "h-7 w-7 rounded-lg"} hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer`}
           >
-            <Settings className="w-3.5 h-3.5" />
+            <Settings className={isTuiMode ? "w-3 h-3" : "w-3.5 h-3.5"} />
           </button>
           <button
             type="button"
             onClick={onClose}
             title="Close"
-            className="h-7 w-7 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer"
+            className={`${isTuiMode ? "h-6 w-6 rounded-md" : "h-7 w-7 rounded-lg"} hover:bg-accent text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer`}
           >
-            <X className="w-3.5 h-3.5" />
+            <X className={isTuiMode ? "w-3 h-3" : "w-3.5 h-3.5"} />
           </button>
         </div>
       </div>
 
       {/* 2. Context Strip */}
-      <div className="relative z-10 px-3 py-1.5 border-b border-border/70 bg-background/50 flex items-center justify-between gap-2 text-[11px] shrink-0">
+      <div
+        className={`relative z-10 flex items-center justify-between gap-2 shrink-0 ${
+          isTuiMode
+            ? "h-7 px-2.5 border-b border-border/60 bg-card/45 text-[10.5px]"
+            : "px-3 py-1.5 border-b border-border/70 bg-background/50 text-[11px]"
+        }`}
+      >
         {isTopology ? (
           <>
             <div className="flex items-center gap-1.5 min-w-0 truncate">
@@ -1227,7 +1275,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                 setRecentBackup(null);
                 setRollbackNotice(null);
               }}
-              className="h-6 w-6 rounded-md hover:bg-white/10 inline-flex items-center justify-center cursor-pointer"
+              className="h-6 w-6 rounded-md hover:bg-accent inline-flex items-center justify-center cursor-pointer"
               aria-label="Dismiss"
             >
               <X className="w-3 h-3" />
@@ -1690,7 +1738,11 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
       )}
 
       {/* 5. Body (Phase 2: Sidebar mode OR Phase 1: Embedded TUI mode) */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col bg-background/40">
+      <div
+        className={`relative z-10 flex-1 min-h-0 flex flex-col ${
+          isTuiMode ? "" : "bg-background/40"
+        }`}
+      >
         {!appSettings.aiAgentEnabled ? (
           <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center">
@@ -1791,6 +1843,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
             onError={setSessionError}
           />
         )}
+      </div>
       </div>
     </aside>
   );

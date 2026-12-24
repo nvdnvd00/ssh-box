@@ -6,19 +6,11 @@ import {
   ArrowUpDown,
   Box,
   Check,
-  CheckSquare,
-  ChevronDown,
-  ChevronRight,
   Code2,
   Container,
   Copy,
-  Download,
   Edit3,
   FileKey,
-  Folder,
-  FolderGit2,
-  FolderOpen,
-  FolderPlus,
   Globe,
   HardDrive,
   HeartPulse,
@@ -30,7 +22,6 @@ import {
   List,
   Network,
   Package,
-  PanelLeft,
   Play,
   Plus,
   RefreshCw,
@@ -39,13 +30,10 @@ import {
   Search,
   Server,
   Shield,
-  SlidersHorizontal,
   Square,
   StickyNote,
-  Tag,
   Terminal,
   Trash2,
-  Upload,
   UserCheck,
   Waypoints,
   X,
@@ -65,6 +53,7 @@ import {
   ResourceDisplayStyle,
   ResourceSortStyle,
   ResourcesStoreData,
+  ServerMetrics,
   SnippetItem,
   SnippetPackage,
   SshKeyItem,
@@ -74,9 +63,7 @@ import {
   buildFolderTree,
   flattenFolderOptions,
   folderMatchesFilter,
-  FolderTreeNode,
   normalizeFolderPath,
-  splitFolderSegments,
 } from "../utils/hostFolders";
 import { DockerLogsModal } from "./DockerLogsModal";
 import { BulkEditHostsModal } from "./BulkEditHostsModal";
@@ -90,6 +77,7 @@ import { SelectField } from "./SelectField";
 import { SftpWorkspace } from "./SftpWorkspace";
 import { SessionLogsWorkspace } from "./SessionLogsWorkspace";
 import { MachineNotePanel } from "./MachineNotePanel";
+import { MachinesWorkspaceView } from "./MachinesWorkspaceView";
 import { hasNoteContent } from "../utils/markdownNote";
 import {
   formatRouteBadge,
@@ -100,18 +88,22 @@ import {
 interface ResourcesWorkspaceProps {
   hosts: HostEntry[];
   resources: ResourcesStoreData;
+  metricsMap?: Record<string, ServerMetrics>;
   appSettings?: AppSettingsConfig;
   activeHostId: string;
   initialTab?: TabResources;
   hideSidebar?: boolean;
   openCreateMachineSignal?: number;
+  vpsConfigLabel?: string;
   onRefreshHosts: () => void;
   onUpdateResources: (next: ResourcesStoreData) => void;
   onSaveHost: (host: HostEntry, secret?: string) => Promise<void>;
   onDeleteHost: (hostId: string) => Promise<void>;
   onSaveHostNote?: (hostId: string, note: string) => Promise<void>;
+  onToggleHostMonitor?: (hostId: string, enabled: boolean) => void;
   onConnectHost: (host: HostEntry) => void;
   onInspectMachine?: (hostId: string) => void;
+  onOpenVpsConfig?: (hostId: string) => void;
   onOpenLocalTerminal?: () => void;
   onOpenCommandTab?: (
     hostId: string,
@@ -154,18 +146,22 @@ function formatUnixDate(ts?: number | null): string {
 export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   hosts,
   resources,
+  metricsMap,
   appSettings,
   activeHostId,
   initialTab = "machines",
   hideSidebar = false,
   openCreateMachineSignal = 0,
+  vpsConfigLabel,
   onRefreshHosts,
   onUpdateResources,
   onSaveHost,
   onDeleteHost,
   onSaveHostNote,
+  onToggleHostMonitor,
   onConnectHost,
   onInspectMachine,
+  onOpenVpsConfig,
   onOpenLocalTerminal,
   onOpenCommandTab,
   onRunSnippetInActivePane,
@@ -272,32 +268,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
 
   // Machine filters & modals
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>("ALL");
-  const [selectedTagFilter, setSelectedTagFilter] = useState<string>("ALL");
-  const [showMachineManageMenu, setShowMachineManageMenu] = useState(false);
-  const machineManageMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!showMachineManageMenu) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (
-        machineManageMenuRef.current &&
-        !machineManageMenuRef.current.contains(e.target as Node)
-      ) {
-        setShowMachineManageMenu(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setShowMachineManageMenu(false);
-      }
-    };
-    window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [showMachineManageMenu]);
   const [editingHost, setEditingHost] = useState<HostEntry | null>(null);
   const [hostSecret, setHostSecret] = useState("");
   const [testingHost, setTestingHost] = useState(false);
@@ -315,17 +285,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     createdDate: 0,
   });
   const [groupParentPath, setGroupParentPath] = useState<string>("");
-  const [showFolderTree, setShowFolderTree] = useState(true);
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [bulkSelectMode, setBulkSelectMode] = useState(false);
   const [selectedHostIds, setSelectedHostIds] = useState<string[]>([]);
   const [showBulkEditModal, setShowBulkEditModal] = useState(false);
-  const [inlineNewFolder, setInlineNewFolder] = useState<{
-    parentPath: string;
-    name: string;
-  } | null>(null);
   const [renamingFolder, setRenamingFolder] = useState<{
     oldPath: string;
     newName: string;
@@ -471,31 +432,17 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     [folderTree],
   );
 
-  // Auto-expand root folders that have subfolders once on initial load
-  const autoExpandedRef = useRef(false);
+  // Allow Esc to close rename folder and manage groups modals
   useEffect(() => {
-    if (autoExpandedRef.current || folderTree.length === 0) return;
-    const withChildren = folderTree
-      .filter((n) => n.children.length > 0)
-      .map((n) => n.fullPath);
-    if (withChildren.length > 0) {
-      autoExpandedRef.current = true;
-      setExpandedFolders((prev) => new Set([...prev, ...withChildren]));
-    }
-  }, [folderTree]);
-
-  // Allow Esc to close inline folder creation, rename folder, and manage groups modals
-  useEffect(() => {
-    if (!inlineNewFolder && !renamingFolder && !showGroupModal) return;
+    if (!renamingFolder && !showGroupModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (inlineNewFolder) setInlineNewFolder(null);
-      else if (renamingFolder) setRenamingFolder(null);
+      if (renamingFolder) setRenamingFolder(null);
       else if (showGroupModal) setShowGroupModal(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [inlineNewFolder, renamingFolder, showGroupModal]);
+  }, [renamingFolder, showGroupModal]);
 
   const allGroupNames = useMemo(() => {
     const set = new Set<string>();
@@ -509,33 +456,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     }
     return Array.from(set).sort();
   }, [resources.groups, hosts]);
-
-  const filteredMachines = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = hosts.filter((h) => {
-      if (
-        selectedGroupFilter !== "ALL" &&
-        !folderMatchesFilter(h.group, selectedGroupFilter)
-      ) {
-        return false;
-      }
-      if (
-        selectedTagFilter !== "ALL" &&
-        !(h.tags ?? []).includes(selectedTagFilter)
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        h.alias.toLowerCase().includes(q) ||
-        h.hostname.toLowerCase().includes(q) ||
-        h.user.toLowerCase().includes(q) ||
-        (h.remark ?? "").toLowerCase().includes(q) ||
-        (h.note ?? "").toLowerCase().includes(q)
-      );
-    });
-    return sortItems(list, (h) => h.alias || h.hostname);
-  }, [hosts, searchQuery, selectedGroupFilter, selectedTagFilter, sortItems]);
 
   // Drop stale selections if hosts were deleted or refreshed
   useEffect(() => {
@@ -687,22 +607,15 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
       });
       onUpdateResources(next);
       setGroupForm({ id: "", name: "", remark: "", createdDate: 0 });
-      if (groupParentPath) {
-        setExpandedFolders((prev) => new Set([...prev, groupParentPath]));
-      }
       setGroupParentPath("");
     } catch (err) {
       setErrorBanner(String(err));
     }
   };
 
-  const handleCreateInlineFolder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inlineNewFolder || !inlineNewFolder.name.trim()) return;
+  const handleCreateInlineFolder = async (parentPath: string, name: string) => {
     const fullName = normalizeFolderPath(
-      inlineNewFolder.parentPath
-        ? `${inlineNewFolder.parentPath}/${inlineNewFolder.name}`
-        : inlineNewFolder.name,
+      parentPath ? `${parentPath}/${name}` : name,
     );
     if (!fullName) return;
     try {
@@ -710,12 +623,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
         group: { id: "", name: fullName, remark: "", createdDate: 0 },
       });
       onUpdateResources(next);
-      if (inlineNewFolder.parentPath) {
-        setExpandedFolders(
-          (prev) => new Set([...prev, inlineNewFolder.parentPath]),
-        );
-      }
-      setInlineNewFolder(null);
     } catch (err) {
       setErrorBanner(String(err));
     }
@@ -773,14 +680,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     } catch (err) {
       setErrorBanner(String(err));
     }
-  };
-
-  const toggleHostSelected = (hostId: string) => {
-    setSelectedHostIds((prev) =>
-      prev.includes(hostId)
-        ? prev.filter((id) => id !== hostId)
-        : [...prev, hostId],
-    );
   };
 
   const handleBulkApply = async (patch: BulkHostPatch) => {
@@ -1347,110 +1246,16 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
       ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5"
       : "flex flex-col gap-2.5";
 
-  const toggleFolderExpanded = (fullPath: string) => {
-    setExpandedFolders((prev) => {
-      const next = new Set(prev);
-      if (next.has(fullPath)) next.delete(fullPath);
-      else next.add(fullPath);
-      return next;
-    });
-  };
-
-  const renderFolderTreeNodes = (nodes: FolderTreeNode[]): React.ReactNode =>
-    nodes.map((node) => {
-      const hasChildren = node.children.length > 0;
-      const isExpanded = expandedFolders.has(node.fullPath);
-      const isActive = selectedGroupFilter === node.fullPath;
-      return (
-        <div key={node.fullPath}>
-          <div
-            style={{ paddingLeft: `${8 + node.depth * 14}px` }}
-            className={`relative group flex items-center justify-between gap-1 pr-2 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
-              isActive
-                ? "bg-primary/15 text-foreground font-semibold border border-primary/30"
-                : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
-            }`}
-            onClick={() => setSelectedGroupFilter(node.fullPath)}
-          >
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 pr-2">
-              {hasChildren ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleFolderExpanded(node.fullPath);
-                  }}
-                  className="p-0.5 rounded hover:bg-secondary shrink-0 cursor-pointer"
-                >
-                  {isExpanded ? (
-                    <ChevronDown className="w-3 h-3" />
-                  ) : (
-                    <ChevronRight className="w-3 h-3" />
-                  )}
-                </button>
-              ) : (
-                <span className="w-4 shrink-0" />
-              )}
-              {isActive || (hasChildren && isExpanded) ? (
-                <FolderOpen className="w-3.5 h-3.5 text-primary shrink-0" />
-              ) : (
-                <Folder className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span className="truncate">{node.name}</span>
-            </div>
-            <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-secondary/80 text-muted-foreground shrink-0 group-hover:opacity-0 transition-opacity">
-              {node.totalCount}
-            </span>
-            {!node.isSpecial && (
-              <div className="absolute right-1.5 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto transition-opacity flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-popover/95 border border-border/80 shadow-xs">
-                <button
-                  type="button"
-                  title={t.foldersNewSubfolder}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setExpandedFolders((prev) => new Set([...prev, node.fullPath]));
-                    setInlineNewFolder({ parentPath: node.fullPath, name: "" });
-                  }}
-                  className="p-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  title={t.foldersRename}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setRenamingFolder({ oldPath: node.fullPath, newName: node.fullPath });
-                  }}
-                  className="p-0.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <Edit3 className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  title={t.foldersDelete}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDeleteGroup(node.groupId ?? "", node.fullPath);
-                  }}
-                  className="p-0.5 rounded hover:bg-danger/20 text-muted-foreground hover:text-danger cursor-pointer"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            )}
-          </div>
-          {hasChildren && isExpanded && (
-            <div className="mt-0.5 space-y-0.5">
-              {renderFolderTreeNodes(node.children)}
-            </div>
-          )}
-        </div>
-      );
-    });
-
   return (
     <div className="flex h-full w-full bg-background text-foreground overflow-hidden">
+      {/* Always-mounted file input for Machines JSON import */}
+      <input
+        ref={machineFileInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={handlePickMachineFile}
+      />
       {/* Left Navigation Sidebar (hidden when unified sidebar is active) */}
       {!hideSidebar && (
         <div className="w-56 shrink-0 border-r border-border bg-card/60 flex flex-col justify-between p-3">
@@ -1513,8 +1318,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Top Toolbar (Hidden when in dedicated SFTP dual-pane view) */}
-        {activeSubTab !== "sftp" && (
+        {/* Top Toolbar (Hidden in dedicated full-bleed SFTP & Machines views) */}
+        {activeSubTab !== "sftp" && activeSubTab !== "machines" && (
         <div className="px-5 py-3 border-b border-border bg-card/40 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 flex-1 min-w-[220px] max-w-md">
             <div className="relative flex-1">
@@ -1583,123 +1388,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
             )}
 
             {/* Context-specific primary buttons */}
-            {activeSubTab === "machines" && (
-              <>
-                <input
-                  ref={machineFileInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  className="hidden"
-                  onChange={handlePickMachineFile}
-                />
-                <div ref={machineManageMenuRef} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowMachineManageMenu((p) => !p)}
-                    className={`h-[38px] inline-flex items-center gap-1.5 px-3 rounded-[10px] bg-secondary hover:bg-accent border text-xs font-medium text-foreground cursor-pointer transition-colors ${
-                      showMachineManageMenu
-                        ? "border-primary text-primary"
-                        : "border-border"
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
-                    <span>Manage</span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 text-muted-foreground transition-transform duration-150 ${
-                        showMachineManageMenu ? "rotate-180 text-primary" : ""
-                      }`}
-                    />
-                  </button>
-
-                  {showMachineManageMenu && (
-                    <div className="ui-popover-panel absolute right-0 top-full mt-1.5 z-50 w-48 rounded-xl bg-popover border border-border shadow-2xl p-1 space-y-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMachineManageMenu(false);
-                          setShowGroupModal(true);
-                        }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-accent cursor-pointer transition-colors"
-                      >
-                        <FolderGit2 className="w-3.5 h-3.5 text-primary" />
-                        <span>Manage Groups</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMachineManageMenu(false);
-                          setShowTagModal(true);
-                        }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-accent cursor-pointer transition-colors"
-                      >
-                        <Tag className="w-3.5 h-3.5 text-primary" />
-                        <span>Manage Tags</span>
-                      </button>
-                      <div className="my-1 border-t border-border/60" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMachineManageMenu(false);
-                          machineFileInputRef.current?.click();
-                        }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-accent cursor-pointer transition-colors"
-                      >
-                        <Upload className="w-3.5 h-3.5 text-primary" />
-                        <span>Import JSON</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMachineManageMenu(false);
-                          openMachineTransfer(
-                            "export",
-                            hosts.filter((h) => h.source === "custom"),
-                          );
-                        }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-accent cursor-pointer transition-colors"
-                      >
-                        <Download className="w-3.5 h-3.5 text-primary" />
-                        <span>Export JSON</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingHost({
-                      id: "",
-                      alias: "",
-                      hostname: "",
-                      user: "root",
-                      port: 22,
-                      identityFile: null,
-                      group:
-                        selectedGroupFilter !== "ALL"
-                          ? selectedGroupFilter
-                          : "Production",
-                      source: "custom",
-                      remark: "",
-                      tags: [],
-                      authMethod: "passwordOrKey",
-                      identityId: null,
-                      sshKeyId: null,
-                      proxyProfileId: null,
-                      jumpHostId: null,
-                      showStatus: true,
-                      defaultSftpPath: "/",
-                    });
-                    setHostSecret("");
-                  }}
-                  className="h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-[10px] bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 cursor-pointer transition-opacity"
-                >
-                  <Plus className="w-4 h-4" />
-                  New Machine
-                </button>
-              </>
-            )}
-
             {activeSubTab === "identities" && (
               <button
                 type="button"
@@ -1887,7 +1575,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
         </div>
         )}
 
-        {errorBanner && (
+        {errorBanner && activeSubTab !== "machines" && (
           <div className="mx-5 mt-3 px-3.5 py-2.5 rounded-xl bg-danger/15 border border-danger/35 text-danger text-xs flex items-center justify-between">
             <span>{errorBanner}</span>
             <button
@@ -1900,783 +1588,99 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Sub-tab Body */}
+        {/* 1. MACHINES TAB (Full-bleed Fleet Command Center layout) */}
+        {activeSubTab === "machines" ? (
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <MachinesWorkspaceView
+              hosts={hosts}
+              resources={resources}
+              metricsMap={metricsMap}
+              appSettings={appSettings}
+              folderTree={folderTree}
+              selectedGroupFilter={selectedGroupFilter}
+              onSelectGroupFilter={setSelectedGroupFilter}
+              selectedHostIds={selectedHostIds}
+              onChangeSelectedHostIds={setSelectedHostIds}
+              errorBanner={errorBanner}
+              onDismissError={() => setErrorBanner(null)}
+              hasOpenModal={Boolean(
+                editingHost ||
+                  showGroupModal ||
+                  showTagModal ||
+                  showBulkEditModal ||
+                  machineTransfer ||
+                  renamingFolder ||
+                  activeNoteHost,
+              )}
+              vpsConfigLabel={vpsConfigLabel || t.navVpsConfig}
+              onRefresh={onRefreshHosts}
+              onConnectHost={onConnectHost}
+              onCreateMachine={(defaultGroup) => {
+                setEditingHost({
+                  id: "",
+                  alias: "",
+                  hostname: "",
+                  user: "root",
+                  port: 22,
+                  identityFile: null,
+                  group: defaultGroup || "Production",
+                  source: "custom",
+                  remark: "",
+                  tags: [],
+                  authMethod: "passwordOrKey",
+                  identityId: null,
+                  sshKeyId: null,
+                  proxyProfileId: null,
+                  jumpHostId: null,
+                  showStatus: true,
+                  defaultSftpPath: "/",
+                });
+                setHostSecret("");
+              }}
+              onEditMachine={(h) => {
+                setEditingHost({
+                  ...h,
+                  authMethod: h.authMethod ?? "passwordOrKey",
+                  tags: h.tags ?? [],
+                });
+                setHostSecret("");
+              }}
+              onDeleteMachine={onDeleteHost}
+              onInspectMachine={onInspectMachine}
+              onOpenSftp={(hostId) => {
+                setSftpTargetHostId(hostId);
+                setActiveSubTab("sftp");
+              }}
+              onOpenDocker={(hostId) => {
+                setDockerHostId(hostId);
+                setActiveSubTab("docker");
+              }}
+              onOpenVpsConfig={onOpenVpsConfig}
+              onOpenNote={(hostId) => setNoteHostId(hostId)}
+              onToggleHostMonitor={onToggleHostMonitor}
+              onCreateFolder={handleCreateInlineFolder}
+              onRenameFolder={(oldPath) =>
+                setRenamingFolder({ oldPath, newName: oldPath })
+              }
+              onDeleteFolder={handleDeleteGroup}
+              onOpenGroupModal={() => setShowGroupModal(true)}
+              onOpenTagModal={() => setShowTagModal(true)}
+              onImportJson={() => machineFileInputRef.current?.click()}
+              onExportJson={() =>
+                openMachineTransfer(
+                  "export",
+                  hosts.filter((h) => h.source === "custom"),
+                )
+              }
+              onOpenBulkEdit={() => setShowBulkEditModal(true)}
+              onBulkConnect={handleBulkConnect}
+              onBulkDelete={handleBulkDelete}
+            />
+          </div>
+        ) : (
+        /* Sub-tab Body */
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           <div className={activeSubTab === "sftp" ? "h-full" : "max-w-[1600px] mx-auto w-full space-y-4"}>
-          {/* 1. MACHINES TAB */}
-          {activeSubTab === "machines" && (
-            <div className="flex flex-col md:flex-row gap-4 min-h-0">
-              {/* Collapsible Nested Folder Tree */}
-              {showFolderTree && (
-                <aside className="w-full md:w-56 shrink-0 rounded-2xl bg-card/70 border border-border/80 p-2.5 space-y-2 self-start md:sticky md:top-0">
-                  <div className="flex items-center justify-between px-1.5">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {t.foldersTitle}
-                    </span>
-                    <button
-                      type="button"
-                      title={t.foldersNew}
-                      onClick={() => setInlineNewFolder({ parentPath: "", name: "" })}
-                      className="p-1 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                    >
-                      <FolderPlus className="w-3.5 h-3.5 text-primary" />
-                    </button>
-                  </div>
-
-                  {inlineNewFolder && (
-                    <form
-                      onSubmit={handleCreateInlineFolder}
-                      className="p-2 rounded-xl bg-secondary/70 border border-border space-y-1.5"
-                    >
-                      {inlineNewFolder.parentPath && (
-                        <div className="text-[10px] font-mono text-muted-foreground truncate">
-                          {inlineNewFolder.parentPath}/
-                        </div>
-                      )}
-                      <div className="flex items-center gap-1">
-                        <input
-                          type="text"
-                          autoFocus
-                          required
-                          value={inlineNewFolder.name}
-                          onChange={(e) =>
-                            setInlineNewFolder({
-                              ...inlineNewFolder,
-                              name: e.target.value,
-                            })
-                          }
-                          placeholder="Folder name..."
-                          className="flex-1 min-w-0 h-7 px-2 rounded-lg bg-background border border-border text-xs text-foreground focus:outline-none focus:border-primary"
-                        />
-                        <button
-                          type="submit"
-                          className="h-7 px-2 rounded-lg bg-primary text-primary-foreground text-[10px] font-semibold cursor-pointer"
-                        >
-                          <Check className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setInlineNewFolder(null)}
-                          className="h-7 px-1.5 rounded-lg bg-secondary text-muted-foreground hover:text-foreground cursor-pointer"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  <div className="space-y-0.5 max-h-[60vh] overflow-y-auto">
-                    <div
-                      onClick={() => setSelectedGroupFilter("ALL")}
-                      className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
-                        selectedGroupFilter === "ALL"
-                          ? "bg-primary/15 text-foreground font-semibold border border-primary/30"
-                          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <Server className="w-3.5 h-3.5 text-primary shrink-0" />
-                        <span className="truncate">{t.foldersAllMachines}</span>
-                      </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-secondary/80 text-muted-foreground">
-                        {hosts.length}
-                      </span>
-                    </div>
-                    {renderFolderTreeNodes(folderTree)}
-                  </div>
-                </aside>
-              )}
-
-              {/* Right Machines Pane */}
-              <div className="flex-1 min-w-0 space-y-3">
-                {/* Filter, Breadcrumb & Bulk Mode Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setShowFolderTree((v) => !v)}
-                      title={t.foldersTitle}
-                      className={`h-7 px-2 rounded-lg border text-xs inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                        showFolderTree
-                          ? "bg-primary/15 text-primary border-primary/35"
-                          : "bg-secondary/80 text-muted-foreground border-border hover:text-foreground"
-                      }`}
-                    >
-                      <PanelLeft className="w-3.5 h-3.5" />
-                    </button>
-
-                    {/* Breadcrumb */}
-                    <div className="flex flex-wrap items-center gap-1 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedGroupFilter("ALL")}
-                        className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
-                          selectedGroupFilter === "ALL"
-                            ? "bg-secondary text-foreground font-semibold"
-                            : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                        }`}
-                      >
-                        {t.foldersAllMachines}
-                      </button>
-                      {selectedGroupFilter !== "ALL" &&
-                        splitFolderSegments(selectedGroupFilter).map(
-                          (seg, idx, arr) => {
-                            const fullPath =
-                              arr[0] === "~/.ssh/config"
-                                ? "~/.ssh/config"
-                                : arr.slice(0, idx + 1).join("/");
-                            const isLast = idx === arr.length - 1;
-                            return (
-                              <React.Fragment key={fullPath}>
-                                <ChevronRight className="w-3 h-3 text-muted-foreground" />
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedGroupFilter(fullPath)}
-                                  className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
-                                    isLast
-                                      ? "bg-primary/15 text-foreground font-semibold"
-                                      : "text-muted-foreground hover:text-foreground hover:bg-accent/60"
-                                  }`}
-                                >
-                                  {seg}
-                                </button>
-                              </React.Fragment>
-                            );
-                          },
-                        )}
-                    </div>
-
-                    {resources.tags.length > 0 && (
-                      <div className="w-40">
-                        <SelectField
-                          size="sm"
-                          value={selectedTagFilter}
-                          onChange={setSelectedTagFilter}
-                          options={[
-                            { value: "ALL", label: "All Tags" },
-                            ...resources.tags.map((tag) => ({
-                              value: tag.name,
-                              label: tag.name,
-                            })),
-                          ]}
-                        />
-                      </div>
-                    )}
-
-                    {(selectedGroupFilter !== "ALL" ||
-                      selectedTagFilter !== "ALL") && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedGroupFilter("ALL");
-                          setSelectedTagFilter("ALL");
-                        }}
-                        className="h-7 px-2.5 rounded-lg bg-secondary/80 hover:bg-accent text-muted-foreground hover:text-foreground border border-border text-xs inline-flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <X className="w-3 h-3" />
-                        <span>Reset</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (bulkSelectMode) {
-                        setBulkSelectMode(false);
-                        setSelectedHostIds([]);
-                      } else {
-                        setBulkSelectMode(true);
-                      }
-                    }}
-                    className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
-                      bulkSelectMode || selectedHostIds.length > 0
-                        ? "bg-primary/15 text-primary border-primary/40"
-                        : "bg-secondary/80 text-muted-foreground hover:text-foreground border-border"
-                    }`}
-                  >
-                    <CheckSquare className="w-3.5 h-3.5" />
-                    <span>{bulkSelectMode ? t.bulkDone : t.bulkSelect}</span>
-                  </button>
-                </div>
-
-                {/* Sticky Bulk Action Bar */}
-                {(bulkSelectMode || selectedHostIds.length > 0) && (
-                  <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-popover/95 backdrop-blur-md border border-primary/35 shadow-md text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-foreground">
-                        {t.bulkSelectedCount.replace(
-                          "{n}",
-                          String(selectedHostIds.length),
-                        )}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedHostIds(filteredMachines.map((m) => m.id))
-                        }
-                        className="px-2 py-1 rounded-lg bg-secondary hover:bg-accent text-foreground cursor-pointer"
-                      >
-                        {t.bulkSelectAll.replace(
-                          "{n}",
-                          String(filteredMachines.length),
-                        )}
-                      </button>
-                      {selectedHostIds.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedHostIds([])}
-                          className="px-2 py-1 rounded-lg bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer"
-                        >
-                          {t.bulkClear}
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={selectedHostIds.length === 0}
-                        onClick={() => setShowBulkEditModal(true)}
-                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-lg bg-primary text-primary-foreground font-semibold hover:opacity-90 cursor-pointer disabled:opacity-45"
-                      >
-                        <Edit3 className="w-3 h-3" />
-                        <span>{t.bulkEdit}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={selectedHostIds.length === 0}
-                        onClick={handleBulkConnect}
-                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-lg bg-secondary hover:bg-accent border border-border text-foreground font-medium cursor-pointer disabled:opacity-45"
-                      >
-                        <Terminal className="w-3 h-3" />
-                        <span>{t.bulkConnect}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={selectedHostIds.length === 0}
-                        onClick={handleBulkDelete}
-                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-lg bg-danger/15 hover:bg-danger/25 border border-danger/30 text-danger font-medium cursor-pointer disabled:opacity-45"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>{t.bulkDelete}</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {filteredMachines.length === 0 ? (
-                  <div className="rounded-2xl bg-card/60 border border-dashed border-border p-10 flex flex-col items-center justify-center text-center gap-3">
-                    <div className="p-3 rounded-2xl bg-secondary text-muted-foreground">
-                      <FolderOpen className="w-6 h-6" />
-                    </div>
-                    <div className="space-y-1">
-                      <div className="text-sm font-semibold text-foreground">
-                        {t.foldersEmptyFolderTitle}
-                      </div>
-                      <p className="text-xs text-muted-foreground max-w-sm">
-                        {t.foldersEmptyFolderDesc}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingHost({
-                            id: "",
-                            alias: "",
-                            hostname: "",
-                            user: "root",
-                            port: 22,
-                            identityFile: null,
-                            group:
-                              selectedGroupFilter !== "ALL" &&
-                              selectedGroupFilter !== "~/.ssh/config"
-                                ? selectedGroupFilter
-                                : "Production",
-                            source: "custom",
-                            remark: "",
-                            tags: [],
-                            authMethod: "passwordOrKey",
-                            identityId: null,
-                            sshKeyId: null,
-                            proxyProfileId: null,
-                            jumpHostId: null,
-                            showStatus: true,
-                            defaultSftpPath: "/",
-                          });
-                          setHostSecret("");
-                        }}
-                        className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>{t.foldersNewMachineInFolder}</span>
-                      </button>
-                      {(selectedGroupFilter !== "ALL" ||
-                        selectedTagFilter !== "ALL" ||
-                        searchQuery.trim().length > 0) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedGroupFilter("ALL");
-                            setSelectedTagFilter("ALL");
-                            setSearchQuery("");
-                          }}
-                          className="h-8 px-3 rounded-xl bg-secondary hover:bg-accent border border-border text-xs text-foreground cursor-pointer"
-                        >
-                          {t.foldersResetFilters}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                <div className={gridClass}>
-                  {filteredMachines.map((h) => {
-                    const identity = resources.identities.find(
-                      (i) => i.id === h.identityId,
-                    );
-                    const sshKey = resources.sshKeys.find(
-                      (k) => k.id === h.sshKeyId,
-                    );
-                    const proxy = resources.proxyProfiles.find(
-                      (p) => p.id === h.proxyProfileId,
-                    );
-                    const route = resolveConnectionRoute(
-                      h,
-                      hosts,
-                      resources.proxyProfiles,
-                    );
-                    const routeBadge = formatRouteBadge(
-                      route,
-                      appSettings?.language ?? "vi",
-                    );
-                    const routeTip = formatRouteTooltip(
-                      route,
-                      appSettings?.language ?? "vi",
-                    );
-                    const isSelected = selectedHostIds.includes(h.id);
-                    const showCheckboxInline =
-                      bulkSelectMode || selectedHostIds.length > 0;
-
-                    if (displayStyle === "list") {
-                      return (
-                        <div
-                          key={h.id}
-                          onClick={
-                            bulkSelectMode
-                              ? () => toggleHostSelected(h.id)
-                              : undefined
-                          }
-                          className={`group px-4 py-2.5 rounded-2xl bg-card border transition-all flex flex-wrap items-center justify-between gap-3 shadow-2xs ${
-                            bulkSelectMode ? "cursor-pointer" : ""
-                          } ${
-                            isSelected
-                              ? "border-primary bg-primary/5"
-                              : "border-border hover:border-primary/40"
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-[200px]">
-                            {showCheckboxInline && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleHostSelected(h.id);
-                                }}
-                                className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
-                                  isSelected
-                                    ? "bg-primary border-primary text-primary-foreground"
-                                    : "bg-background border-border hover:border-primary/60"
-                                }`}
-                              >
-                                {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                              </button>
-                            )}
-                            <div
-                              onClick={(e) => {
-                                if (!showCheckboxInline) {
-                                  e.stopPropagation();
-                                  toggleHostSelected(h.id);
-                                }
-                              }}
-                              title={t.bulkSelect}
-                              className="relative p-2 rounded-xl bg-primary/12 text-primary shrink-0 cursor-pointer"
-                            >
-                              <Server className="w-4 h-4" />
-                              {!showCheckboxInline && (
-                                <span className="absolute -top-1 -left-1 w-3.5 h-3.5 rounded-sm bg-popover border border-primary/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center" />
-                              )}
-                            </div>
-                          <div className="min-w-0">
-                            <div className="text-[13px] font-semibold text-foreground truncate">
-                              {h.alias}
-                            </div>
-                            <div className="text-xs text-muted-foreground font-mono truncate">
-                              {identity ? identity.userName : h.user}@
-                              {h.hostname}:{h.port}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
-                          <span className="px-2.5 py-0.5 rounded-full bg-secondary text-[11px] text-muted-foreground font-medium shrink-0">
-                            {h.group || "Default"}
-                          </span>
-                          {identity && (
-                            <span className="px-2 py-0.5 rounded-md bg-primary/12 text-primary border border-primary/25 text-[11px] font-medium inline-flex items-center gap-1">
-                              <UserCheck className="w-3 h-3" />
-                              {identity.name}
-                            </span>
-                          )}
-                          {sshKey && (
-                            <span className="px-2 py-0.5 rounded-md bg-success/12 text-success border border-success/25 text-[11px] font-medium inline-flex items-center gap-1">
-                              <KeyRound className="w-3 h-3" />
-                              {sshKey.name}
-                            </span>
-                          )}
-                          {proxy && (
-                            <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground border border-border/80 text-[11px] font-medium inline-flex items-center gap-1">
-                              <Globe className="w-3 h-3 text-primary" />
-                              {proxy.name}
-                            </span>
-                          )}
-                          {!route.isDirect && routeBadge && (
-                            <span
-                              title={routeTip}
-                              className={`px-2 py-0.5 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 ${
-                                route.hasCycle
-                                  ? "bg-danger/15 text-danger border-danger/35"
-                                  : "bg-primary/12 text-primary border-primary/25"
-                              }`}
-                            >
-                              {route.hasCycle ? (
-                                <AlertTriangle className="w-3 h-3 shrink-0" />
-                              ) : (
-                                <Waypoints className="w-3 h-3 shrink-0" />
-                              )}
-                              <span>{routeBadge}</span>
-                            </span>
-                          )}
-                          {(h.tags ?? []).map((tagName) => {
-                            const tagObj = resources.tags.find(
-                              (t) => t.name === tagName,
-                            );
-                            return (
-                              <span
-                                key={tagName}
-                                className="px-2 py-0.5 rounded-full bg-secondary text-[11px] inline-flex items-center gap-1.5"
-                              >
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full"
-                                  style={{
-                                    backgroundColor:
-                                      tagObj?.color ?? TAG_PALETTE[0],
-                                  }}
-                                />
-                                {tagName}
-                              </span>
-                            );
-                          })}
-                          {h.remark && (
-                            <span className="text-xs text-muted-foreground truncate max-w-[200px]">
-                              • {h.remark}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => onConnectHost(h)}
-                            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold whitespace-nowrap shrink-0 hover:opacity-95 cursor-pointer transition-all shadow-2xs active:scale-97"
-                          >
-                            <Terminal className="w-3.5 h-3.5 shrink-0" />
-                            <span>Terminal</span>
-                          </button>
-                          {onInspectMachine && (
-                            <button
-                              type="button"
-                              onClick={() => onInspectMachine(h.id)}
-                              className="h-8 w-8 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
-                              title="Open Full Machine Monitor"
-                            >
-                              <Activity className="w-3.5 h-3.5 text-emerald-400" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSftpTargetHostId(h.id);
-                              setActiveSubTab("sftp");
-                            }}
-                            className="h-8 w-8 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
-                            title="Open SFTP File Manager"
-                          >
-                            <HardDrive className="w-3.5 h-3.5 text-amber-400" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setNoteHostId(h.id);
-                            }}
-                            className={`relative h-8 w-8 inline-flex items-center justify-center rounded-xl border cursor-pointer transition-all ${
-                              hasNoteContent(h.note)
-                                ? "bg-amber-500/12 border-amber-500/35 text-amber-400 hover:bg-amber-500/20"
-                                : "bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground border-border/80"
-                            }`}
-                            title={t.machineNoteTitle}
-                          >
-                            <StickyNote className="w-3.5 h-3.5" />
-                            {hasNoteContent(h.note) && (
-                              <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingHost({
-                                ...h,
-                                authMethod: h.authMethod ?? "passwordOrKey",
-                                tags: h.tags ?? [],
-                              });
-                              setHostSecret("");
-                            }}
-                            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                            title="Edit Machine"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          {h.source === "custom" && (
-                            <button
-                              type="button"
-                              onClick={() => onDeleteHost(h.id)}
-                              className="p-1.5 rounded-lg hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer transition-colors"
-                              title="Delete Machine"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={h.id}
-                      onClick={
-                        bulkSelectMode
-                          ? () => toggleHostSelected(h.id)
-                          : undefined
-                      }
-                      className={`group p-4 rounded-2xl bg-card border transition-all flex flex-col justify-between gap-3.5 shadow-2xs ${
-                        bulkSelectMode ? "cursor-pointer" : ""
-                      } ${
-                        isSelected
-                          ? "border-primary bg-primary/5"
-                          : "border-border hover:border-primary/40"
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {showCheckboxInline && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleHostSelected(h.id);
-                                }}
-                                className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
-                                  isSelected
-                                    ? "bg-primary border-primary text-primary-foreground"
-                                    : "bg-background border-border hover:border-primary/60"
-                                }`}
-                              >
-                                {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                              </button>
-                            )}
-                            <div
-                              onClick={(e) => {
-                                if (!showCheckboxInline) {
-                                  e.stopPropagation();
-                                  toggleHostSelected(h.id);
-                                }
-                              }}
-                              title={t.bulkSelect}
-                              className="relative p-2.5 rounded-xl bg-primary/12 text-primary shrink-0 cursor-pointer"
-                            >
-                              <Server className="w-4 h-4" />
-                              {!showCheckboxInline && (
-                                <span className="absolute -top-1 -left-1 w-3.5 h-3.5 rounded-sm bg-popover border border-primary/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[13px] font-semibold text-foreground truncate">
-                                {h.alias}
-                              </div>
-                              <div className="text-xs text-muted-foreground truncate">
-                                {identity ? identity.userName : h.user}@
-                                {h.hostname}:{h.port}
-                              </div>
-                            </div>
-                          </div>
-                          <span className="px-2.5 py-0.5 rounded-full bg-secondary text-[11px] text-muted-foreground font-medium shrink-0">
-                            {h.group || "Default"}
-                          </span>
-                        </div>
-
-                        {h.remark && (
-                          <p className="text-xs text-muted-foreground line-clamp-2">
-                            {h.remark}
-                          </p>
-                        )}
-
-                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                          {identity && (
-                            <span className="px-2 py-0.5 rounded-md bg-primary/12 text-primary border border-primary/25 text-[11px] font-medium inline-flex items-center gap-1">
-                              <UserCheck className="w-3 h-3" />
-                              {identity.name}
-                            </span>
-                          )}
-                          {sshKey && (
-                            <span className="px-2 py-0.5 rounded-md bg-success/12 text-success border border-success/25 text-[11px] font-medium inline-flex items-center gap-1">
-                              <KeyRound className="w-3 h-3" />
-                              {sshKey.name}
-                            </span>
-                          )}
-                          {proxy && (
-                            <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground border border-border/80 text-[11px] font-medium inline-flex items-center gap-1">
-                              <Globe className="w-3 h-3 text-primary" />
-                              {proxy.name}
-                            </span>
-                          )}
-                          {!route.isDirect && routeBadge && (
-                            <span
-                              title={routeTip}
-                              className={`px-2 py-0.5 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 ${
-                                route.hasCycle
-                                  ? "bg-danger/15 text-danger border-danger/35"
-                                  : "bg-primary/12 text-primary border-primary/25"
-                              }`}
-                            >
-                              {route.hasCycle ? (
-                                <AlertTriangle className="w-3 h-3 shrink-0" />
-                              ) : (
-                                <Waypoints className="w-3 h-3 shrink-0" />
-                              )}
-                              <span>{routeBadge}</span>
-                            </span>
-                          )}
-                          {(h.tags ?? []).map((tagName) => {
-                            const tagObj = resources.tags.find(
-                              (t) => t.name === tagName,
-                            );
-                            return (
-                              <span
-                                key={tagName}
-                                className="px-2 py-0.5 rounded-full bg-secondary text-[11px] inline-flex items-center gap-1.5"
-                              >
-                                <span
-                                  className="w-1.5 h-1.5 rounded-full"
-                                  style={{
-                                    backgroundColor:
-                                      tagObj?.color ?? TAG_PALETTE[0],
-                                  }}
-                                />
-                                {tagName}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-border/60">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => onConnectHost(h)}
-                            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold whitespace-nowrap shrink-0 hover:opacity-95 cursor-pointer transition-all shadow-2xs active:scale-97"
-                          >
-                            <Terminal className="w-3.5 h-3.5 shrink-0" />
-                            <span>Terminal</span>
-                          </button>
-                          {onInspectMachine && (
-                            <button
-                              type="button"
-                              onClick={() => onInspectMachine(h.id)}
-                              className="h-8 w-8 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
-                              title="Open Full Machine Monitor"
-                            >
-                              <Activity className="w-3.5 h-3.5 text-emerald-400" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSftpTargetHostId(h.id);
-                              setActiveSubTab("sftp");
-                            }}
-                            className="h-8 w-8 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
-                            title="Open SFTP File Manager"
-                          >
-                            <HardDrive className="w-3.5 h-3.5 text-amber-400" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setNoteHostId(h.id);
-                            }}
-                            className={`relative h-8 w-8 inline-flex items-center justify-center rounded-xl border cursor-pointer transition-all ${
-                              hasNoteContent(h.note)
-                                ? "bg-amber-500/12 border-amber-500/35 text-amber-400 hover:bg-amber-500/20"
-                                : "bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground border-border/80"
-                            }`}
-                            title={t.machineNoteTitle}
-                          >
-                            <StickyNote className="w-3.5 h-3.5" />
-                            {hasNoteContent(h.note) && (
-                              <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
-                            )}
-                          </button>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingHost({
-                                ...h,
-                                authMethod: h.authMethod ?? "passwordOrKey",
-                                tags: h.tags ?? [],
-                              });
-                              setHostSecret("");
-                            }}
-                            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                            title="Edit Machine"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          {h.source === "custom" && (
-                            <button
-                              type="button"
-                              onClick={() => onDeleteHost(h.id)}
-                              className="p-1.5 rounded-lg hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer transition-colors"
-                              title="Delete Machine"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-                </div>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* 2. IDENTITIES TAB */}
           {activeSubTab === "identities" && (
@@ -4212,6 +3216,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
           )}
           </div>
         </div>
+        )}
       </div>
 
       {/* === MODALS === */}
@@ -5176,7 +4181,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                       onClick={() => setTagForm({ ...tagForm, color: c })}
                       className={`w-5 h-5 rounded-full cursor-pointer border-2 ${
                         tagForm.color === c
-                          ? "border-white scale-110"
+                          ? "border-foreground scale-110"
                           : "border-transparent"
                       }`}
                       style={{ backgroundColor: c }}

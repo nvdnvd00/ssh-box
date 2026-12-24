@@ -148,7 +148,7 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
 
   return (
     <div className="flex flex-col h-full min-w-0">
-      <div className="border-b border-border/70 px-4 sm:px-6 py-3">
+      <div className="border-b border-border/70 bg-header/70 backdrop-blur-md px-4 sm:px-6 py-3">
         <div className="max-w-5xl mx-auto w-full flex flex-wrap items-center gap-x-3 gap-y-2">
         <SelectField
           size="sm"
@@ -162,7 +162,7 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
           }}
         />
         {host && !isLocal && (
-          <span className="font-mono text-xs text-muted-foreground break-all">
+          <span className="font-mono tabular-nums text-xs text-muted-foreground break-all">
             {host.user}@{host.hostname}:{host.port}
             {probe ? ` · ${probe.osId} ${probe.osVersion}` : ""}
           </span>
@@ -197,17 +197,17 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
       </div>
 
       {probe && !isLocal && (
-      <div className="border-b border-border/70 px-4 sm:px-6 overflow-x-auto">
+      <div className="border-b border-border/70 bg-header/40 px-4 sm:px-6 overflow-x-auto">
         <div className="max-w-5xl mx-auto w-full flex gap-1">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveStudio(tab.id)}
-            className={`shrink-0 px-3 py-2.5 text-sm border-b-2 cursor-pointer ${
+            className={`shrink-0 px-3.5 py-2.5 text-sm border-b-2 transition-colors cursor-pointer ${
               studio === tab.id
-                ? "border-primary text-foreground font-medium"
-                : "border-transparent text-muted-foreground hover:text-foreground"
+                ? "border-primary text-foreground font-semibold"
+                : "border-transparent text-muted-foreground hover:text-foreground font-medium"
             }`}
           >
             {tab.label}
@@ -249,7 +249,7 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
         <div className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
           <form
             onSubmit={unlockSudo}
-            className="ui-modal-content w-full max-w-sm rounded-2xl bg-popover border border-border shadow-2xl"
+            className="ui-modal-content surface-elevated card-accent-top card-accent-amber w-full max-w-sm rounded-2xl"
           >
             <div className="px-5 py-3.5 border-b border-border">
               <h3 className="text-sm font-semibold text-foreground">{t.vpsSudoTitle}</h3>

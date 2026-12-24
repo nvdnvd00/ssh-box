@@ -643,7 +643,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-[1600px] mx-auto w-full space-y-5">
           {/* Top Machine Banner with 3 Circular Ring Gauges */}
-          <div className="rounded-2xl border border-border/80 bg-card/75 p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs">
+          <div className="surface-card card-accent-top card-accent-cyan rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="w-12 h-12 rounded-2xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400 shadow-inner">
                 {selectedHostId === "local" ? (
@@ -721,10 +721,10 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
             {/* LEFT COLUMN (7 cols on XL) */}
             <div className="xl:col-span-6 space-y-5">
               {/* 1. CPU Usage Card */}
-              <div className="rounded-2xl border border-border/80 bg-card/75 p-5 space-y-4 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                    <Cpu className="w-4 h-4 text-emerald-400" />
+              <div className="surface-card card-accent-top card-accent-cyan rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-border/60">
+                  <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                    <Cpu className="w-4 h-4 text-cyan-400" />
                     <span>CPU Usage</span>
                   </div>
                   <span className="text-xs font-mono text-muted-foreground truncate max-w-[260px]">
@@ -732,7 +732,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                   </span>
                 </div>
 
-                <div className="text-3xl font-bold font-mono text-foreground">
+                <div className="text-3xl font-bold font-mono tabular-nums text-foreground">
                   {m ? `${Math.round(m.cpuPercent)}%` : "—"}
                 </div>
 
@@ -793,10 +793,10 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
               </div>
 
               {/* 2. CPU Load Card */}
-              <div className="rounded-2xl border border-border/80 bg-card/75 p-5 space-y-3 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                    <Activity className="w-4 h-4 text-sky-400" />
+              <div className="surface-card card-accent-top card-accent-indigo rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between pb-3 border-b border-border/60">
+                  <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                    <Activity className="w-4 h-4 text-indigo-400" />
                     <span>CPU Load</span>
                   </div>
                   <div className="flex items-center gap-3 text-[11px] font-mono">
@@ -838,9 +838,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
               </div>
 
               {/* 3. Memory Usage Card */}
-              <div className="rounded-2xl border border-border/80 bg-card/75 p-5 space-y-4 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+              <div className="surface-card card-accent-top card-accent-violet rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-border/60">
+                  <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
                     <MemoryStick className="w-4 h-4 text-violet-400" />
                     <span>Memory Usage</span>
                   </div>
@@ -910,9 +910,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
               </div>
 
               {/* 4. Network Usage Card */}
-              <div className="rounded-2xl border border-border/80 bg-card/75 p-5 space-y-4 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+              <div className="surface-card card-accent-top card-accent-cyan rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-border/60">
+                  <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
                     <Network className="w-4 h-4 text-cyan-400" />
                     <span>Network Usage</span>
                     {primaryNic && (
@@ -980,9 +980,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
               </div>
 
               {/* 5. Storage Card */}
-              <div className="rounded-2xl border border-border/80 bg-card/75 p-5 space-y-4 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+              <div className="surface-card card-accent-top card-accent-emerald rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-border/60">
+                  <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
                     <HardDrive className="w-4 h-4 text-emerald-400" />
                     <span>Storage</span>
                     <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground font-mono text-[11px]">
@@ -1056,12 +1056,12 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
             </div>
 
             {/* RIGHT COLUMN: Processes Table Card (Matches Reference Screenshot 1) */}
-            <div className="xl:col-span-6 rounded-2xl border border-border/80 bg-card/75 p-5 flex flex-col h-[1060px] shadow-xs">
+            <div className="xl:col-span-6 surface-card card-accent-top card-accent-indigo rounded-2xl p-5 flex flex-col h-[1060px]">
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-border/60">
-                <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                  <Activity className="w-4 h-4 text-primary" />
+                <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                  <Activity className="w-4 h-4 text-indigo-400" />
                   <span>Processes</span>
-                  <span className="px-2 py-0.5 rounded-full bg-secondary text-foreground font-mono text-[11px]">
+                  <span className="px-2 py-0.5 rounded-full bg-secondary text-foreground font-mono tabular-nums text-[11px]">
                     {filteredProcs.length}
                   </span>
                 </div>
@@ -1095,7 +1095,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                       <th className="py-2 px-1 font-medium text-right" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/40 font-mono text-[11.5px]">
+                  <tbody className="divide-y divide-border/40 font-mono tabular-nums text-[11.5px]">
                     {filteredProcs.map((proc) => (
                       <tr
                         key={proc.pid}
@@ -1146,13 +1146,13 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
 
           {/* BOTTOM FULL-WIDTH SECTION: Running Docker Containers (Matches Screenshot 2) */}
           {detailDockerSnap?.installed && (
-            <div className="rounded-2xl border border-border/80 bg-card/75 p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                  <Container className="w-4 h-4 text-sky-400" />
+            <div className="surface-card card-accent-top card-accent-cyan rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-border/60">
+                <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                  <Container className="w-4 h-4 text-cyan-400" />
                   <span>Docker</span>
                 </div>
-                <span className="text-xs font-mono text-muted-foreground">
+                <span className="text-xs font-mono tabular-nums text-muted-foreground">
                   Running:{" "}
                   <strong className="text-foreground">
                     {runningContainers.length}
@@ -1175,7 +1175,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                     return (
                       <div
                         key={c.id}
-                        className="rounded-2xl border border-border/75 bg-background/60 p-4 flex flex-col justify-between gap-3.5 hover:border-primary/40 transition-all"
+                        className="surface-recessed rounded-xl p-4 flex flex-col justify-between gap-3.5 hover:border-primary/40 transition-all"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[13px] font-bold text-foreground truncate">
@@ -1382,25 +1382,31 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
       {/* Main Dashboard Content */}
       <div className="flex-1 overflow-y-auto p-6">
         <div className="max-w-[1600px] mx-auto w-full space-y-6">
-        {/* 3 Summary Counter Cards: Total / Online / Offline */}
+        {/* 3 Summary Counter Cards: Total / Online / Standby */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="rounded-2xl border border-border/80 bg-card/75 p-5 flex items-center justify-between shadow-xs">
+          <div className="surface-card card-accent-top card-accent-indigo rounded-2xl p-5 flex items-center justify-between">
             <div>
-              <div className="text-3xl font-bold font-mono text-foreground">
+              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                Fleet
+              </div>
+              <div className="text-3xl font-bold font-mono tabular-nums text-foreground">
                 {totalMachinesCount}
               </div>
               <div className="text-xs font-medium text-muted-foreground mt-1">
                 Total
               </div>
             </div>
-            <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <div className="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
               <Server className="w-5 h-5" />
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border/80 bg-card/75 p-5 flex items-center justify-between shadow-xs">
+          <div className="surface-card card-accent-top card-accent-emerald rounded-2xl p-5 flex items-center justify-between">
             <div>
-              <div className="text-3xl font-bold font-mono text-foreground">
+              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                Live
+              </div>
+              <div className="text-3xl font-bold font-mono tabular-nums text-foreground">
                 {onlineMachinesCount}
               </div>
               <div className="text-xs font-medium text-muted-foreground mt-1">
@@ -1412,9 +1418,12 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border/80 bg-card/75 p-5 flex items-center justify-between shadow-xs">
+          <div className="surface-card card-accent-top card-accent-rose rounded-2xl p-5 flex items-center justify-between">
             <div>
-              <div className="text-3xl font-bold font-mono text-foreground">
+              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground mb-1">
+                Idle
+              </div>
+              <div className="text-3xl font-bold font-mono tabular-nums text-foreground">
                 {offlineMachinesCount}
               </div>
               <div className="text-xs font-medium text-muted-foreground mt-1">
@@ -1433,7 +1442,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
             {/* 1. Localhost Machine Card */}
             <div
               onClick={() => onSelectHost("local")}
-              className="group rounded-2xl border border-border/80 bg-card/75 hover:bg-card hover:border-primary/50 p-5 flex flex-col justify-between gap-4 shadow-xs transition-all duration-200 cursor-pointer hover:-translate-y-0.5"
+              className="group surface-card card-accent-top card-accent-cyan rounded-2xl hover:border-primary/50 p-5 flex flex-col justify-between gap-4 transition-all duration-200 cursor-pointer hover:-translate-y-0.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1559,7 +1568,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                 <div
                   key={host.id}
                   onClick={() => onSelectHost(host.id)}
-                  className="group rounded-2xl border border-border/80 bg-card/75 hover:bg-card hover:border-primary/50 p-5 flex flex-col justify-between gap-4 shadow-xs transition-all duration-200 cursor-pointer hover:-translate-y-0.5"
+                  className={`group surface-card card-accent-top ${
+                    m ? "card-accent-emerald" : "card-accent-amber"
+                  } rounded-2xl hover:border-primary/50 p-5 flex flex-col justify-between gap-4 transition-all duration-200 cursor-pointer hover:-translate-y-0.5`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1699,7 +1710,13 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                 <div
                   key={row.id}
                   onClick={() => onSelectHost(row.id)}
-                  className="group rounded-2xl border border-border/80 bg-card/75 hover:bg-card hover:border-primary/50 p-3.5 flex flex-col justify-between gap-3 shadow-xs transition-all duration-150 cursor-pointer"
+                  className={`group surface-card card-accent-top ${
+                    row.isLocal
+                      ? "card-accent-cyan"
+                      : m
+                        ? "card-accent-emerald"
+                        : "card-accent-amber"
+                  } rounded-2xl hover:border-primary/50 p-3.5 flex flex-col justify-between gap-3 transition-all duration-150 cursor-pointer`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -1856,7 +1873,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
             tabIndex={0}
             role="region"
             aria-label="Machines telemetry table"
-            className="rounded-2xl border border-border/80 bg-card/75 overflow-x-auto shadow-xs"
+            className="surface-card card-accent-top card-accent-indigo rounded-2xl overflow-x-auto"
           >
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur-xs text-[11px] text-muted-foreground border-b border-border/70">
@@ -1924,7 +1941,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                         </div>
                       </th>
 
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-muted-foreground">
+                      <td className="py-2.5 px-3 font-mono tabular-nums text-[11px] text-muted-foreground">
                         <div className="text-foreground">
                           {m?.osName || (row.isLocal ? "macOS" : "Remote SSH")}
                         </div>
@@ -1947,7 +1964,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                               style={{ width: `${cpuPct}%` }}
                             />
                           </div>
-                          <span className="font-mono font-semibold text-foreground text-[11px]">
+                          <span className="font-mono tabular-nums font-semibold text-foreground text-[11px]">
                             {m ? `${Math.round(cpuPct)}%` : "—"}
                           </span>
                         </div>
@@ -1963,7 +1980,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                               style={{ width: `${ramPct}%` }}
                             />
                           </div>
-                          <span className="font-mono text-[11px] text-foreground">
+                          <span className="font-mono tabular-nums text-[11px] text-foreground">
                             {m
                               ? `${Math.round(ramPct)}% (${(
                                   m.memTotalMb / 1024
@@ -1983,13 +2000,13 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                               style={{ width: `${diskPct}%` }}
                             />
                           </div>
-                          <span className="font-mono text-[11px] text-foreground">
+                          <span className="font-mono tabular-nums text-[11px] text-foreground">
                             {m ? `${Math.round(diskPct)}%` : "—"}
                           </span>
                         </div>
                       </td>
 
-                      <td className="py-2.5 px-3 font-mono text-[11px]">
+                      <td className="py-2.5 px-3 font-mono tabular-nums text-[11px]">
                         <div className="text-emerald-400">
                           ↑ {formatBytesPerSec(m?.netTxKbps ?? 0)}
                         </div>

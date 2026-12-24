@@ -17,6 +17,7 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
+  Lock,
   Network,
   PanelLeft,
   Play,
@@ -155,6 +156,29 @@ const EMPTY_RESOURCES: ResourcesStoreData = {
   savedWorkspaces: [],
   topologies: [],
 };
+
+function isProdHost(host?: HostEntry | null): boolean {
+  if (!host) return false;
+  if (
+    (host.tags ?? []).some((raw) => {
+      const tag = raw.trim().toLowerCase();
+      return tag === "prod" || tag === "production" || tag.startsWith("prod-");
+    })
+  ) {
+    return true;
+  }
+  const label = `${host.alias || ""} ${host.hostname || ""}`.toLowerCase();
+  return label
+    .split(/[^a-z0-9]+/)
+    .some((seg) => seg === "prod" || seg === "production");
+}
+
+function formatStatusRate(kbps: number): string {
+  const bytes = Math.max(0, kbps * 1024);
+  if (bytes < 1024) return `${Math.round(bytes)} B/s`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB/s`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB/s`;
+}
 
 export default function App() {
   const [themeConfig, setThemeConfig] = useState<ThemeConfig>(() => {
@@ -1930,11 +1954,22 @@ export default function App() {
     { id: "connectionProxyProfiles", label: t.navProxyProfiles },
   ];
 
+  const activeTunnels = useMemo(
+    () =>
+      resources.portForwardingRules.filter(
+        (r) => r.status === "running" || r.status === "reconnecting",
+      ),
+    [resources.portForwardingRules],
+  );
+  const runningTunnelsCount = activeTunnels.length;
+  const keychainItemsCount =
+    resources.identities.length + resources.sshKeys.length;
+
   const toolBtnClass = (active: boolean) =>
-    `inline-flex items-center p-2 rounded-xl border transition-all cursor-pointer ${
+    `inline-flex items-center p-1.5 rounded-lg transition-all cursor-pointer ${
       active
-        ? "bg-primary/15 text-primary border-primary/40"
-        : "bg-secondary/70 text-muted-foreground hover:bg-accent hover:text-foreground border-border/70"
+        ? "bg-primary/15 text-primary shadow-2xs"
+        : "text-muted-foreground hover:bg-accent hover:text-foreground"
     }`;
 
   return (
@@ -1964,12 +1999,15 @@ export default function App() {
           <button
             type="button"
             onClick={() => setWorkspaceView(lastHomeViewRef.current)}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all duration-150 shrink-0 ${
+            className={`relative overflow-hidden h-8 flex items-center gap-2 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 shrink-0 ${
               workspaceView !== "terminal"
-                ? "bg-secondary text-foreground border border-primary/40 shadow-xs"
-                : "bg-card/50 text-muted-foreground hover:bg-accent/70 hover:text-foreground border border-transparent"
+                ? "bg-card text-foreground border border-border shadow-2xs"
+                : "bg-secondary/55 text-muted-foreground hover:bg-accent/70 hover:text-foreground border border-transparent"
             }`}
           >
+            {workspaceView !== "terminal" && (
+              <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-primary" />
+            )}
             <Home className="w-3.5 h-3.5 text-primary" />
             <span>{t.navHome}</span>
           </button>
@@ -1986,6 +2024,8 @@ export default function App() {
                 const primaryLeaf =
                   findLeafById(tab.root, tab.activePaneId) ?? leaves[0];
                 const status = primaryLeaf?.status ?? "connecting";
+                const isProd =
+                  primaryLeaf?.kind === "ssh" && isProdHost(primaryLeaf.host);
 
                 return (
                   <div
@@ -1994,12 +2034,15 @@ export default function App() {
                       setActiveTabId(tab.id);
                       setWorkspaceView("terminal");
                     }}
-                    className={`group relative flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all duration-150 max-w-[230px] shrink-0 ${
+                    className={`group relative overflow-hidden h-8 flex items-center gap-2 px-3 rounded-lg text-xs font-medium cursor-pointer transition-all duration-150 max-w-[250px] shrink-0 ${
                       isTabActive
-                        ? "bg-secondary text-foreground border border-primary/40 shadow-xs"
-                        : "bg-card/50 text-muted-foreground hover:bg-accent/70 hover:text-foreground border border-transparent"
+                        ? "bg-card text-foreground border border-border shadow-2xs"
+                        : "bg-secondary/55 text-muted-foreground hover:bg-accent/70 hover:text-foreground border border-transparent"
                     }`}
                   >
+                    {isTabActive && (
+                      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] bg-primary" />
+                    )}
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 ${
                         status === "connected"
@@ -2009,18 +2052,23 @@ export default function App() {
                             : "bg-rose-500"
                       }`}
                     />
-                    <span className="truncate">
+                    <span className="truncate font-medium">
                       {primaryLeaf?.title ?? tab.title}
                     </span>
+                    {isProd && (
+                      <span className="hl-token-danger px-1.5 py-0.2 rounded font-mono text-[9px] font-bold tracking-wide shrink-0">
+                        PROD
+                      </span>
+                    )}
                     {leaves.length > 1 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-primary/15 text-[10px] font-mono text-primary font-semibold">
+                      <span className="px-1.5 py-0.2 rounded-md bg-primary/15 text-[10px] font-mono tabular-nums text-primary font-semibold shrink-0">
                         {leaves.length}
                       </span>
                     )}
                     <button
                       type="button"
                       onClick={(e) => handleCloseTab(tab.id, e)}
-                      className="opacity-60 group-hover:opacity-100 hover:bg-rose-500/20 hover:text-rose-400 p-0.5 rounded-md transition-all cursor-pointer"
+                      className="opacity-60 group-hover:opacity-100 hover:bg-rose-500/20 hover:text-rose-400 p-0.5 rounded-md transition-all cursor-pointer shrink-0"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -2037,19 +2085,19 @@ export default function App() {
               setCommandPaletteOpen(true);
             }}
             title={withShortcutHint(t.quickConnectBtn, "commandPalette")}
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer shrink-0"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Right: terminal tools (only inside a terminal tab) + quick search */}
+        {/* Right: grouped terminal tools + workspaces + Quick Connect + AI Active */}
         <div
           data-tauri-drag-region
           className="flex items-center gap-1.5 shrink-0"
         >
           {workspaceView === "terminal" && activeLeaf && (
-            <>
+            <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-secondary/75 border border-border/75">
               <button
                 type="button"
                 onClick={() =>
@@ -2058,10 +2106,10 @@ export default function App() {
                   )
                 }
                 title={t.termBroadcastActive}
-                className={`inline-flex items-center gap-1.5 p-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1 p-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                   broadcastMode !== "off"
-                    ? "bg-amber-500/15 text-amber-400 border-amber-500/40"
-                    : "bg-secondary/70 text-muted-foreground hover:bg-accent hover:text-foreground border-border/70"
+                    ? "bg-amber-500/15 text-amber-400"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground"
                 }`}
               >
                 <Radio
@@ -2156,39 +2204,13 @@ export default function App() {
                   <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
                 )}
               </button>
-
-              <span className="w-px h-5 bg-border/80 mx-1" />
-            </>
-          )}
-
-          {aiDrawerAllowed && (
-            <button
-              type="button"
-              onClick={() =>
-                setAiDrawerOpen((p) => {
-                  const next = !p;
-                  if (next) {
-                    setTelemetryDrawerOpen(false);
-                    setNoteDrawerOpen(false);
-                  }
-                  return next;
-                })
-              }
-              title={t.aiTitle}
-              className={`${toolBtnClass(aiDrawerOpen)} ${aiDrawerOpen ? "ai-orb-breathe" : ""}`}
-            >
-              <Sparkles
-                className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                  aiDrawerOpen ? "scale-110" : ""
-                }`}
-              />
-            </button>
+            </div>
           )}
 
           {autoUpdate.status === "downloading" && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-secondary/70 text-muted-foreground border border-border/70 text-xs font-medium">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-secondary/70 text-muted-foreground border border-border/70 text-xs font-medium">
               <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
-              <span>
+              <span className="font-mono tabular-nums">
                 {autoUpdate.progressPercent !== null
                   ? t.updateDownloadingPct
                       .replace("{v}", autoUpdate.version)
@@ -2198,7 +2220,7 @@ export default function App() {
             </span>
           )}
           {autoUpdate.status === "installing" && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/15 text-primary border border-primary/40 text-xs font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/15 text-primary border border-primary/40 text-xs font-semibold">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
               <span>{t.updateInstalling}</span>
             </span>
@@ -2208,7 +2230,7 @@ export default function App() {
               type="button"
               onClick={handleRestartForUpdate}
               title={t.updateReadyTooltip}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/15 text-primary border border-primary/40 text-xs font-semibold transition-all cursor-pointer hover:bg-primary/25"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/15 text-primary border border-primary/40 text-xs font-semibold transition-all cursor-pointer hover:bg-primary/25"
             >
               <Download className="w-3.5 h-3.5" />
               <span>
@@ -2222,16 +2244,16 @@ export default function App() {
               type="button"
               onClick={() => setWorkspacesOpen((p) => !p)}
               title={t.workspacesBtn}
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
                 workspacesOpen
                   ? "bg-primary/15 text-primary border-primary/40"
-                  : "bg-secondary/70 text-muted-foreground hover:bg-accent hover:text-foreground border-border/70"
+                  : "bg-secondary/75 text-muted-foreground hover:bg-accent hover:text-foreground border-border/75"
               }`}
             >
               <Layers className="w-3.5 h-3.5 text-primary" />
-              <span className="hidden lg:inline">{t.workspacesBtn}</span>
+              <span className="hidden xl:inline">{t.workspacesBtn}</span>
               {(resources.savedWorkspaces?.length ?? 0) > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-primary/15 text-primary text-[10px] font-mono font-semibold">
+                <span className="px-1.5 py-0.2 rounded-md bg-primary/15 text-primary text-[10px] font-mono tabular-nums font-semibold">
                   {resources.savedWorkspaces.length}
                 </span>
               )}
@@ -2377,15 +2399,47 @@ export default function App() {
               setCommandPaletteOpen(true);
             }}
             title={withShortcutHint(t.quickConnectBtn, "commandPalette")}
-            className="h-8 inline-flex items-center gap-2 px-3 rounded-xl bg-secondary/70 hover:bg-accent text-xs font-medium text-muted-foreground hover:text-foreground border border-border/70 transition-all cursor-pointer"
+            className="h-8 inline-flex items-center gap-2 px-2.5 rounded-lg bg-card hover:bg-accent/70 text-[11.5px] font-medium text-muted-foreground hover:text-foreground border border-border shadow-2xs transition-all cursor-pointer"
           >
-            <Search className="w-3.5 h-3.5 text-primary" />
+            <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <span className="hidden md:inline">{t.quickConnectBtn}</span>
             {shortcutHint("commandPalette") && (
-              <kbd className="px-1.5 py-0.5 rounded-md bg-background/80 border border-border text-[10px] font-mono text-muted-foreground">
+              <kbd className="px-1.5 py-0.5 rounded bg-muted/80 border border-border/70 text-[10px] font-mono font-semibold text-foreground/80 tabular-nums">
                 {shortcutHint("commandPalette")}
               </kbd>
             )}
           </button>
+
+          {aiDrawerAllowed && (
+            <button
+              type="button"
+              onClick={() =>
+                setAiDrawerOpen((p) => {
+                  const next = !p;
+                  if (next) {
+                    setTelemetryDrawerOpen(false);
+                    setNoteDrawerOpen(false);
+                  }
+                  return next;
+                })
+              }
+              title={t.aiTitle}
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border text-[11.5px] transition-all cursor-pointer ${
+                aiDrawerOpen
+                  ? "hl-token-purple font-semibold ai-orb-breathe"
+                  : "bg-secondary/75 hover:bg-accent text-muted-foreground hover:text-foreground border-border/75 font-medium"
+              }`}
+            >
+              <Sparkles
+                className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                  aiDrawerOpen ? "scale-110" : "text-violet-400"
+                }`}
+              />
+              <span className="hidden sm:inline">
+                {aiDrawerOpen ? "AI Active" : "AI"}
+              </span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -2440,15 +2494,18 @@ export default function App() {
             ) : (
               <>
               <div className="space-y-1">
+                <div className="px-3 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground/75">
+                  Workspace
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     setInspectedHostId(null);
                     setWorkspaceView("dashboard");
                   }}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 cursor-pointer ${
+                  className={`relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 cursor-pointer ${
                     workspaceView === "dashboard" && !inspectedHostId
-                      ? "bg-primary/15 text-foreground border border-primary/35 shadow-xs"
+                      ? "bg-secondary text-foreground border border-primary/35 shadow-2xs before:content-[''] before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[2.5px] before:rounded-r-full before:bg-primary"
                       : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
                   }`}
                 >
@@ -2468,9 +2525,9 @@ export default function App() {
                         setResourceSubTab(item.id);
                         setWorkspaceView("resources");
                       }}
-                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 cursor-pointer ${
+                      className={`relative w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 cursor-pointer ${
                         active
-                          ? "bg-primary/15 text-foreground border border-primary/35 shadow-xs"
+                          ? "bg-secondary text-foreground border border-primary/35 shadow-2xs before:content-[''] before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[2.5px] before:rounded-r-full before:bg-primary"
                           : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
                       }`}
                     >
@@ -2479,7 +2536,7 @@ export default function App() {
                         <span className="truncate">{item.label}</span>
                       </span>
                       {typeof item.count === "number" && item.count > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-secondary text-[11px] font-mono text-muted-foreground">
+                        <span className="px-1.5 py-0.5 rounded-md bg-background/70 border border-border/60 text-[10px] font-mono tabular-nums text-muted-foreground">
                           {item.count}
                         </span>
                       )}
@@ -2488,19 +2545,91 @@ export default function App() {
                 })}
               </div>
 
-              <div className="pt-3 border-t border-border/70">
+              <div className="space-y-2.5 pt-3 border-t border-border/70">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResourceSubTab("portForwarding");
+                    setWorkspaceView("resources");
+                  }}
+                  className="surface-card rounded-xl p-2.5 space-y-2 text-left w-full hover:border-primary/45 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                      Active Tunnels
+                    </span>
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        activeTunnels.length > 0
+                          ? "bg-success animate-pulse shadow-[0_0_6px_rgba(52,211,153,0.75)]"
+                          : "bg-muted-foreground/40"
+                      }`}
+                    />
+                  </div>
+                  {activeTunnels.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {activeTunnels.slice(0, 2).map((rule) => {
+                        const modePrefix =
+                          rule.mode === "local"
+                            ? "L"
+                            : rule.mode === "remote"
+                              ? "R"
+                              : "D";
+                        const targetHost = hosts.find(
+                          (h) => h.id === rule.machineId,
+                        );
+                        const targetLabel =
+                          targetHost?.alias ||
+                          targetHost?.hostname ||
+                          rule.targetHost ||
+                          "host";
+                        return (
+                          <div key={rule.id} className="min-w-0">
+                            <div className="font-mono text-[10.5px] font-semibold text-foreground truncate tabular-nums">
+                              {modePrefix} :{rule.localPort} → {targetLabel}
+                            </div>
+                            <div className="font-mono text-[9.5px] text-muted-foreground truncate tabular-nums">
+                              {rule.status === "reconnecting"
+                                ? "reconnecting"
+                                : "healthy"}
+                              {typeof rule.latencyMs === "number"
+                                ? ` · ${rule.latencyMs}ms`
+                                : ""}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {activeTunnels.length > 2 && (
+                        <div className="font-mono text-[9.5px] text-primary tabular-nums">
+                          +{activeTunnels.length - 2} more
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground tabular-nums">
+                      <span>No active tunnels</span>
+                      <span>{resources.portForwardingRules.length} saved</span>
+                    </div>
+                  )}
+                  <div className="border-t border-border/60 pt-1.5 flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-[var(--hl-info-fg)] truncate">
+                      {hosts.some((h) => h.source === "sshconfig")
+                        ? "~/.ssh/config synced"
+                        : `${hosts.length} hosts ready`}
+                    </span>
+                  </div>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setWorkspaceView("settings")}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
-                    "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
-                  }`}
+                  className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
                 >
                   <span className="flex items-center gap-3">
                     <Settings className="w-4 h-4 text-primary" />
                     <span>{t.navSettings}</span>
                   </span>
-                  <kbd className="text-[10px] font-mono text-muted-foreground">
+                  <kbd className="text-[10px] font-mono tabular-nums text-muted-foreground">
                     {shortcutHint("openSettings")}
                   </kbd>
                 </button>
@@ -3528,8 +3657,129 @@ export default function App() {
         />
       )}
 
+      {/* Bottom Status Bar (~28px) */}
+      <footer className="h-7 shrink-0 px-3.5 bg-header/95 border-t border-border/80 flex items-center justify-between gap-3 text-[10.5px] font-mono tabular-nums text-muted-foreground z-30 select-none">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 text-foreground/85 shrink-0">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                workspaceView === "terminal" && activeLeaf?.status === "connected"
+                  ? "bg-success shadow-[0_0_6px_rgba(52,211,153,0.75)]"
+                  : workspaceView === "terminal" && activeLeaf?.status === "connecting"
+                    ? "bg-warning animate-pulse"
+                    : "bg-success/80"
+              }`}
+            />
+            <span>
+              {workspaceView === "terminal"
+                ? "WebGL GPU"
+                : `SSH Box${appVersion ? ` v${appVersion}` : ""}`}
+            </span>
+          </span>
+
+          <span className="text-border">·</span>
+
+          {currentTerminalMetrics ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (workspaceView === "terminal") {
+                  setTelemetryDrawerOpen((p) => {
+                    const next = !p;
+                    if (next) {
+                      setAiDrawerOpen(false);
+                      setNoteDrawerOpen(false);
+                    }
+                    return next;
+                  });
+                }
+              }}
+              title={
+                workspaceView === "terminal"
+                  ? "Toggle Side Monitor Drawer"
+                  : undefined
+              }
+              className={`inline-flex items-center gap-2.5 min-w-0 truncate ${
+                workspaceView === "terminal"
+                  ? "hover:text-foreground cursor-pointer transition-colors"
+                  : "cursor-default"
+              }`}
+            >
+              <span>CPU {Math.round(currentTerminalMetrics.cpuPercent)}%</span>
+              <span className="text-border">·</span>
+              <span className="hidden sm:inline">
+                RAM {(currentTerminalMetrics.memUsedMb / 1024).toFixed(1)} /{" "}
+                {(currentTerminalMetrics.memTotalMb / 1024).toFixed(1)} GB
+              </span>
+              <span className="hidden sm:inline text-border">·</span>
+              <span className="hidden md:inline text-[var(--hl-info-fg)]">
+                RX {formatStatusRate(currentTerminalMetrics.netRxKbps)}
+              </span>
+              <span className="hidden md:inline text-success">
+                TX {formatStatusRate(currentTerminalMetrics.netTxKbps)}
+              </span>
+            </button>
+          ) : workspaceView === "terminal" && activeLeaf ? (
+            <button
+              type="button"
+              onClick={() =>
+                setTelemetryDrawerOpen((p) => {
+                  const next = !p;
+                  if (next) {
+                    setAiDrawerOpen(false);
+                    setNoteDrawerOpen(false);
+                  }
+                  return next;
+                })
+              }
+              className="inline-flex items-center gap-2 hover:text-foreground cursor-pointer transition-colors truncate"
+            >
+              <span className="truncate">{activeTelemetryLabel}</span>
+              <span className="text-border">·</span>
+              <span className="opacity-75">Telemetry idle</span>
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-2 truncate">
+              <span>{hosts.length} hosts</span>
+              <span className="text-border">·</span>
+              <span>{tabs.length} sessions</span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          {runningTunnelsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setResourceSubTab("portForwarding");
+                setWorkspaceView("resources");
+              }}
+              className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-success/12 border border-success/30 text-success hover:bg-success/20 transition-colors cursor-pointer"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
+              <span>Tunnels: {runningTunnelsCount}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setResourceSubTab("identities");
+              setWorkspaceView("resources");
+            }}
+            className="inline-flex items-center gap-1.5 text-foreground/85 hover:text-foreground cursor-pointer transition-colors"
+          >
+            <Lock className="w-3 h-3 text-success shrink-0" />
+            <span className="hidden sm:inline">OS Keychain Protected</span>
+            {keychainItemsCount > 0 && (
+              <span className="text-muted-foreground">({keychainItemsCount})</span>
+            )}
+          </button>
+        </div>
+      </footer>
+
       {workspaceNotice && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-sm px-3.5 py-2.5 rounded-xl bg-popover border border-warning/40 text-xs text-foreground shadow-2xl flex items-center gap-2.5">
+        <div className="fixed bottom-10 right-4 z-50 max-w-sm px-3.5 py-2.5 rounded-xl bg-popover border border-warning/40 text-xs text-foreground shadow-2xl flex items-center gap-2.5">
           <span className="w-2 h-2 rounded-full bg-warning shrink-0" />
           <span className="flex-1">{workspaceNotice}</span>
           <button

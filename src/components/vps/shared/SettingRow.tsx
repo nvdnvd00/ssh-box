@@ -25,9 +25,19 @@ export const SettingRow: React.FC<{
   </div>
 );
 
-export const SettingGroup: React.FC<{ title: string; children: ReactNode }> = ({ title, children }) => (
-  <section className="space-y-2">
-    <h2 className="text-sm font-semibold text-foreground px-1">{title}</h2>
-    <div className="rounded-2xl border border-border/80 bg-card/65 divide-y divide-border/60">{children}</div>
+export const SettingGroup: React.FC<{
+  title: string;
+  accent?: "emerald" | "cyan" | "indigo" | "violet" | "amber" | "rose";
+  children: ReactNode;
+}> = ({ title, accent = "emerald", children }) => (
+  <section
+    className={`surface-card card-accent-top card-accent-${accent} rounded-2xl`}
+  >
+    <div className="px-4 py-2.5 border-b border-border/70 bg-header/45 flex items-center justify-between gap-2">
+      <h2 className="text-[11px] font-mono font-bold uppercase tracking-wider text-foreground/90">
+        {title}
+      </h2>
+    </div>
+    <div className="divide-y divide-border/60">{children}</div>
   </section>
 );

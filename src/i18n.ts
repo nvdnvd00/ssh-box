@@ -557,6 +557,32 @@ export interface AppI18nStrings {
   settingsHighlightsColorAccent: string;
   settingsHighlightsColorPurple: string;
   settingsHighlightsPreviewLabel: string;
+  machineNoteTitle: string;
+  machineNoteOpenBtn: string;
+  machineNoteEdit: string;
+  machineNotePreview: string;
+  machineNotePlaceholder: string;
+  machineNoteEmptyTitle: string;
+  machineNoteEmptyDesc: string;
+  machineNoteUnsavedHostTitle: string;
+  machineNoteUnsavedHostDesc: string;
+  machineNoteSaving: string;
+  machineNoteSaved: string;
+  machineNoteUnsaved: string;
+  machineNoteSaveFailed: string;
+  machineNoteUpdatedAt: string;
+  machineNoteExportPlainHint: string;
+  machineNoteCopyCode: string;
+  machineNoteCopied: string;
+  machineNotePasteTerminal: string;
+  machineNoteBadge: string;
+  machineNoteExportSummary: string;
+  machineNoteImportSummary: string;
+  machineNoteToolbarHeading: string;
+  machineNoteToolbarBold: string;
+  machineNoteToolbarCode: string;
+  machineNoteToolbarCodeBlock: string;
+  machineNoteToolbarChecklist: string;
 }
 
 const VI_STRINGS: AppI18nStrings = {
@@ -1163,6 +1189,32 @@ const VI_STRINGS: AppI18nStrings = {
   settingsHighlightsColorAccent: "Xanh ngọc (Nhấn)",
   settingsHighlightsColorPurple: "Tím (Môi trường)",
   settingsHighlightsPreviewLabel: "Xem trước",
+  machineNoteTitle: "Ghi chú máy",
+  machineNoteOpenBtn: "Ghi chú",
+  machineNoteEdit: "Chỉnh sửa",
+  machineNotePreview: "Xem trước",
+  machineNotePlaceholder: "# Dịch vụ & Port\n- Nginx: 443\n- API: 8080\n\n## Checklist vận hành\n- [ ] Kiểm tra dung lượng đĩa\n\n```bash\nsystemctl status nginx\n```",
+  machineNoteEmptyTitle: "Chưa có ghi chú",
+  machineNoteEmptyDesc: "Lưu runbook, port dịch vụ, checklist xử lý sự cố hoặc lệnh thường dùng cho máy này.",
+  machineNoteUnsavedHostTitle: "Chưa hỗ trợ ghi chú",
+  machineNoteUnsavedHostDesc: "Ghi chú chỉ được lưu cho các machine đã lưu trong danh sách (không áp dụng cho Local Terminal hoặc Quick Connect).",
+  machineNoteSaving: "Đang lưu...",
+  machineNoteSaved: "Đã lưu",
+  machineNoteUnsaved: "Chưa lưu",
+  machineNoteSaveFailed: "Lưu thất bại",
+  machineNoteUpdatedAt: "Cập nhật {t}",
+  machineNoteExportPlainHint: "Đi kèm file Export dạng plain text (không mã hoá) — không nên lưu mật khẩu tại đây.",
+  machineNoteCopyCode: "Sao chép",
+  machineNoteCopied: "Đã chép",
+  machineNotePasteTerminal: "Dán vào Terminal",
+  machineNoteBadge: "Note",
+  machineNoteExportSummary: "Bao gồm ghi chú của {n}/{total} máy đã chọn (plain text trong JSON).",
+  machineNoteImportSummary: "Có ghi chú cho {n}/{total} máy đã chọn (bản backup không có note sẽ giữ nguyên note hiện có).",
+  machineNoteToolbarHeading: "Tiêu đề",
+  machineNoteToolbarBold: "In đậm",
+  machineNoteToolbarCode: "Mã nội dòng",
+  machineNoteToolbarCodeBlock: "Khối mã",
+  machineNoteToolbarChecklist: "Checklist",
 };
 
 const EN_STRINGS: AppI18nStrings = {
@@ -1769,6 +1821,32 @@ const EN_STRINGS: AppI18nStrings = {
   settingsHighlightsColorAccent: "Teal (Accent)",
   settingsHighlightsColorPurple: "Violet (Env)",
   settingsHighlightsPreviewLabel: "Preview",
+  machineNoteTitle: "Machine Note",
+  machineNoteOpenBtn: "Note",
+  machineNoteEdit: "Edit",
+  machineNotePreview: "Preview",
+  machineNotePlaceholder: "# Services & Ports\n- Nginx: 443\n- API: 8080\n\n## Ops Checklist\n- [ ] Check disk usage\n\n```bash\nsystemctl status nginx\n```",
+  machineNoteEmptyTitle: "No note yet",
+  machineNoteEmptyDesc: "Keep runbooks, service ports, troubleshooting checklists, or common commands for this machine.",
+  machineNoteUnsavedHostTitle: "Notes unavailable",
+  machineNoteUnsavedHostDesc: "Notes are stored on saved machines only (not available for Local Terminal or Quick Connect panes).",
+  machineNoteSaving: "Saving...",
+  machineNoteSaved: "Saved",
+  machineNoteUnsaved: "Unsaved",
+  machineNoteSaveFailed: "Save failed",
+  machineNoteUpdatedAt: "Updated {t}",
+  machineNoteExportPlainHint: "Included in machine exports as plain text — avoid storing passwords or secrets here.",
+  machineNoteCopyCode: "Copy",
+  machineNoteCopied: "Copied",
+  machineNotePasteTerminal: "Paste to terminal",
+  machineNoteBadge: "Note",
+  machineNoteExportSummary: "Includes notes for {n}/{total} selected machines (plain text in JSON).",
+  machineNoteImportSummary: "Contains notes for {n}/{total} selected machines (empty notes in backup preserve existing local notes).",
+  machineNoteToolbarHeading: "Heading",
+  machineNoteToolbarBold: "Bold",
+  machineNoteToolbarCode: "Inline code",
+  machineNoteToolbarCodeBlock: "Code block",
+  machineNoteToolbarChecklist: "Checklist",
 };
 
 export function getI18n(lang?: AppLanguage): AppI18nStrings {

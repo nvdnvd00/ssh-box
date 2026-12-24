@@ -2,20 +2,33 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.2.9] - 2026-12-24
+
+### Added
+- **Per-Machine Markdown Notes**: Keep one Markdown runbook page per saved machine (`custom` and `~/.ssh/config`) with Edit/Preview toggle, quick formatting toolbar, interactive task checklists (`- [ ]` / `- [x]`), zero-dependency XSS-safe Markdown rendering (safe `http`/`https` links only), fenced code blocks with 1-click Copy and Paste-to-Terminal (without auto-Enter), debounced auto-save with safe host-switch flushing, and full bilingual VI/EN UI.
+- **Terminal Right Drawer & Machines Modal**: Access and edit notes directly alongside an active SSH session (mutually exclusive with Monitor and AI drawers, with an amber indicator dot when a host has a note) or from Machines List and Grid views (`Esc` to close), plus note search across Machines, Host Sidebar, and Command Palette.
+- **Export & Import Bundle Support**: Machine notes (`note`, `noteUpdatedAt`) are automatically included in machine export/import JSON bundles with Note badges and summary counts in the transfer modal; importing legacy backups with empty notes preserves existing local notes.
+
+## [0.2.8] - 2026-12-19
+
+### Added
+- **Built-in AI Assistant (Sidebar & Embedded Terminal)**: Opt-in AI Sidebar supporting API Key / Local Ollama (Ollama, OpenAI-compatible, Anthropic, MiniMax) and ACP tools (OpenCode, Gemini CLI, Claude Agent, Codex), plus embedded interactive AI Terminal (Claude Code, Codex, OpenCode) with full macOS Vietnamese IME support (Telex/VNI, EVKey/OpenKey).
+- **Local Session-Scoped MCP Bridge (19 Structured Tools)**: Ephemeral loopback MCP server (`127.0.0.1` + 256-bit Bearer token) exposing 19 host-scoped tools: active context, terminal tail, host diagnostics, Docker logs & gated lifecycle (`start`/`stop`/`restart`), systemd/journalctl inspection & gated lifecycle (`start`/`stop`/`restart`/`reload`), listening ports, SFTP directory listing/search/read, **SFTP Diff-Preview file edits with automatic timestamped backup & 1-click Rollback**, read-only **VPS Security Audit** & **`vps_guard` anti-lockout dry-run**, Snippets search, Port Forwarding rules, and host-scoped Session Logs search.
+- **Safety, Audit Persistence & 1-to-1 Split-Pane Isolation**: Approval Gate with `PROD` host protection and deterministic risk classification, pure-Rust secret redactor, persistent redacted AI Audit Log (`ai-audit.jsonl` + `session-logs/ai-audit-<host>.log`), per-pane isolated chat threads with `#1`/`#2` & `✦ AI` badges, and pinned Terminal AI target with explicit switch banner.
+
+### Changed
+- Optimized desktop layouts across Settings, VPS Config, Dashboard, and Resources; simplified AI settings into mode-scoped progressive disclosure; fixed approval queue overflow clipping and MCP server restart/StrictMode lifecycle race.
+
 ## [0.2.7] - 2026-12-19
 
 ### Added
 - **Automatic Zero-Click Updates**: Downloads new releases automatically on launch with a live progress pill in the header. Installs and relaunches immediately when no SSH/terminal tabs are open; when active SSH sessions exist, defers restart without interrupting sessions (applies silently on disk for macOS/Linux, applies on window close for Windows NSIS, plus a header restart pill to restart immediately).
 - **Post-Update Changelog Popup**: Automatically opens a bilingual "What's New" modal on the first launch after upgrading to a newer version (never shown on fresh installs or dev downgrades), supporting multi-version jumps, bundled `CHANGELOG.md` entries, and fallback release notes from `latest.json`.
 - **In-App Changelog History**: Added a **View Changelog** button in **Settings → About** to browse full release history anytime (`Esc` to close).
-- **Built-in AI Assistant (Sidebar & Embedded Terminal)**: Opt-in AI Sidebar supporting API Key / Local Ollama (Ollama, OpenAI-compatible, Anthropic, MiniMax) and ACP tools (OpenCode, Gemini CLI, Claude Agent, Codex), plus embedded interactive AI Terminal (Claude Code, Codex, OpenCode) with full macOS Vietnamese IME support (Telex/VNI, EVKey/OpenKey).
-- **Local Session-Scoped MCP Bridge (19 Structured Tools)**: Ephemeral loopback MCP server (`127.0.0.1` + 256-bit Bearer token) exposing 19 host-scoped tools: active context, terminal tail, host diagnostics, Docker logs & gated lifecycle (`start`/`stop`/`restart`), systemd/journalctl inspection & gated lifecycle (`start`/`stop`/`restart`/`reload`), listening ports, SFTP directory listing/search/read, **SFTP Diff-Preview file edits with automatic timestamped backup & 1-click Rollback**, read-only **VPS Security Audit** & **`vps_guard` anti-lockout dry-run**, Snippets search, Port Forwarding rules, and host-scoped Session Logs search.
-- **Safety, Audit Persistence & 1-to-1 Split-Pane Isolation**: Approval Gate with `PROD` host protection and deterministic risk classification, pure-Rust secret redactor, persistent redacted AI Audit Log (`ai-audit.jsonl` + `session-logs/ai-audit-<host>.log`), per-pane isolated chat threads with `#1`/`#2` & `✦ AI` badges, and pinned Terminal AI target with explicit switch banner.
 
 ### Changed
 - Updated `.github/workflows/release.yml` to populate the `notes` field in `latest.json` from `CHANGELOG.md` (with automatic GitHub release notes fallback).
 - Added `core:window:allow-destroy` to `src-tauri/capabilities/desktop.json` to support deferred update installation on Windows window close.
-- Optimized desktop layouts across Settings, VPS Config, Dashboard, and Resources; simplified AI settings into mode-scoped progressive disclosure; fixed approval queue overflow clipping and MCP server restart/StrictMode lifecycle race.
 
 ## [0.2.6] - 2026-12-19
 

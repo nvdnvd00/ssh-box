@@ -29,6 +29,8 @@ export interface HostEntry {
   agentForwarding?: boolean;
   startupCommand?: string;
   envVars?: string;
+  note?: string;
+  noteUpdatedAt?: number;
   createdDate?: number;
 }
 

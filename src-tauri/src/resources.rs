@@ -1313,6 +1313,17 @@ pub fn import_machines_bundle_at(
             host.ssh_key_id = existing.and_then(|ex| ex.ssh_key_id.clone());
         }
 
+        if host.note.trim().is_empty() {
+            if let Some(ex) = existing {
+                if !ex.note.trim().is_empty() {
+                    host.note = ex.note.clone();
+                    host.note_updated_at = ex.note_updated_at;
+                }
+            }
+        } else if host.note_updated_at == 0 {
+            host.note_updated_at = now_unix();
+        }
+
         crate::host_store::upsert_custom_host_at(custom_hosts_path, host)?;
     }
 
@@ -1837,6 +1848,149 @@ mod tests {
         assert!(deleted.groups.iter().any(|g| g.name == "Prod"));
         assert!(!deleted.groups.iter().any(|g| g.name == "Prod/EU"));
         assert!(!deleted.groups.iter().any(|g| g.name == "Prod/EU/Web"));
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn export_and_import_preserves_machine_notes_and_keeps_local_note_on_legacy_import() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("ssh-box-note-export-{}", uuid::Uuid::new_v4()));
+        let src_dir = tmp_dir.join("src");
+        let dst_dir = tmp_dir.join("dst");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::create_dir_all(&dst_dir).unwrap();
+
+        let src_res = src_dir.join("resources.json");
+        let dst_res = dst_dir.join("resources.json");
+        let dst_ssh_cfg = dst_dir.join("config");
+        let dst_hosts = dst_dir.join("hosts.json");
+        let dst_keys = dst_dir.join("keys");
+
+        let host_with_note = HostEntry {
+            id: "custom:n1".into(),
+            alias: "api-1".into(),
+            hostname: "10.0.1.1".into(),
+            user: "ubuntu".into(),
+            port: 22,
+            group: "Prod".into(),
+            note: "# API 1\n- [ ] Restart service".into(),
+            note_updated_at: 1_700_000_123,
+            ..Default::default()
+        };
+        let host_without_note = HostEntry {
+            id: "custom:n2".into(),
+            alias: "api-2".into(),
+            hostname: "10.0.1.2".into(),
+            user: "ubuntu".into(),
+            port: 22,
+            group: "Prod".into(),
+            ..Default::default()
+        };
+
+        let bundle = export_machines_bundle_at(
+            &src_res,
+            vec![host_with_note.clone(), host_without_note.clone()],
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(bundle.items[0].note, "# API 1\n- [ ] Restart service");
+        assert_eq!(bundle.items[0].note_updated_at, 1_700_000_123);
+        assert!(bundle.items[1].note.is_empty());
+
+        // 1. Round-trip import into a fresh store
+        import_machines_bundle_at(
+            &dst_ssh_cfg,
+            &dst_hosts,
+            &dst_res,
+            &dst_keys,
+            bundle,
+            vec![0, 1],
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let imported = crate::host_store::load_merged_hosts(&dst_ssh_cfg, &dst_hosts);
+        let n1 = imported.iter().find(|h| h.id == "custom:n1").unwrap();
+        let n2 = imported.iter().find(|h| h.id == "custom:n2").unwrap();
+        assert_eq!(n1.note, "# API 1\n- [ ] Restart service");
+        assert_eq!(n1.note_updated_at, 1_700_000_123);
+        assert_eq!(n2.note, "");
+        assert_eq!(n2.note_updated_at, 0);
+
+        // 2. Legacy backup import (empty note) must preserve existing local note
+        let legacy_bundle = MachinesExportBundle {
+            bundle_type: "ssh-box/machines".into(),
+            items: vec![HostEntry {
+                id: "custom:n1".into(),
+                alias: "api-1-renamed".into(),
+                hostname: "10.0.1.1".into(),
+                user: "ubuntu".into(),
+                port: 22,
+                group: "Prod".into(),
+                note: String::new(),
+                note_updated_at: 0,
+                ..Default::default()
+            }],
+            has_identities: false,
+            has_ssh_keys: false,
+            encrypted_secrets: None,
+        };
+        import_machines_bundle_at(
+            &dst_ssh_cfg,
+            &dst_hosts,
+            &dst_res,
+            &dst_keys,
+            legacy_bundle,
+            vec![0],
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let after_legacy = crate::host_store::load_merged_hosts(&dst_ssh_cfg, &dst_hosts);
+        let n1_legacy = after_legacy.iter().find(|h| h.id == "custom:n1").unwrap();
+        assert_eq!(n1_legacy.alias, "api-1-renamed");
+        assert_eq!(n1_legacy.note, "# API 1\n- [ ] Restart service");
+        assert_eq!(n1_legacy.note_updated_at, 1_700_000_123);
+
+        // 3. Re-import with a non-empty note updates local note
+        let updated_bundle = MachinesExportBundle {
+            bundle_type: "ssh-box/machines".into(),
+            items: vec![HostEntry {
+                id: "custom:n1".into(),
+                alias: "api-1-renamed".into(),
+                hostname: "10.0.1.1".into(),
+                user: "ubuntu".into(),
+                port: 22,
+                group: "Prod".into(),
+                note: "Updated runbook".into(),
+                note_updated_at: 0,
+                ..Default::default()
+            }],
+            has_identities: false,
+            has_ssh_keys: false,
+            encrypted_secrets: None,
+        };
+        import_machines_bundle_at(
+            &dst_ssh_cfg,
+            &dst_hosts,
+            &dst_res,
+            &dst_keys,
+            updated_bundle,
+            vec![0],
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let after_update = crate::host_store::load_merged_hosts(&dst_ssh_cfg, &dst_hosts);
+        let n1_updated = after_update.iter().find(|h| h.id == "custom:n1").unwrap();
+        assert_eq!(n1_updated.note, "Updated runbook");
+        assert!(n1_updated.note_updated_at > 0);
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

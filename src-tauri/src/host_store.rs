@@ -146,6 +146,10 @@ pub struct HostEntry {
     #[serde(default)]
     pub env_vars: String,
     #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub note_updated_at: u64,
+    #[serde(default)]
     pub created_date: u64,
 }
 
@@ -183,6 +187,8 @@ impl Default for HostEntry {
             agent_forwarding: false,
             startup_command: String::new(),
             env_vars: String::new(),
+            note: String::new(),
+            note_updated_at: 0,
             created_date: 0,
         }
     }
@@ -415,6 +421,39 @@ pub fn delete_custom_host_at(
     list.retain(|h| h.id != host_id);
     write_custom_hosts(custom_json_path, &list)?;
     Ok(list)
+}
+
+pub fn update_host_note_at(
+    ssh_cfg_path: &Path,
+    custom_json_path: &Path,
+    host_id: &str,
+    note: &str,
+) -> Result<Vec<HostEntry>, String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let updated_at = if note.trim().is_empty() { 0 } else { now };
+
+    let mut list = read_custom_hosts(custom_json_path);
+    if let Some(entry) = list.iter_mut().find(|h| h.id == host_id) {
+        entry.note = note.to_string();
+        entry.note_updated_at = updated_at;
+    } else {
+        let merged = load_merged_hosts(ssh_cfg_path, custom_json_path);
+        let Some(mut cloned) = merged.into_iter().find(|h| h.id == host_id) else {
+            return Err(format!("Host not found: {host_id}"));
+        };
+        if cloned.created_date == 0 {
+            cloned.created_date = now;
+        }
+        cloned.note = note.to_string();
+        cloned.note_updated_at = updated_at;
+        list.push(cloned);
+    }
+
+    write_custom_hosts(custom_json_path, &list)?;
+    Ok(load_merged_hosts(ssh_cfg_path, custom_json_path))
 }
 
 pub fn remove_tag_from_hosts_at(custom_json_path: &Path, tag_name: &str) -> Result<(), String> {
@@ -714,6 +753,11 @@ pub fn delete_custom_host(host_id: &str) -> Result<Vec<HostEntry>, String> {
     let (ssh_cfg, custom_cfg) = default_paths();
     delete_custom_host_at(&custom_cfg, host_id)?;
     Ok(load_merged_hosts(&ssh_cfg, &custom_cfg))
+}
+
+pub fn update_host_note(host_id: &str, note: &str) -> Result<Vec<HostEntry>, String> {
+    let (ssh_cfg, custom_cfg) = default_paths();
+    update_host_note_at(&ssh_cfg, &custom_cfg, host_id, note)
 }
 
 pub fn bulk_update_hosts(
@@ -1118,5 +1162,75 @@ mod tests {
         );
         assert_eq!(find("app-direct").jump_host_id, None);
         assert_eq!(find("app-inherited").jump_host_id.as_deref(), Some("sshcfg:bastion"));
+    }
+
+    #[test]
+    fn update_host_note_persists_for_custom_and_sshconfig_hosts() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("ssh-box-note-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let ssh_cfg = tmp_dir.join("config");
+        let custom_json = tmp_dir.join("hosts.json");
+
+        std::fs::write(
+            &ssh_cfg,
+            "Host bastion\n    HostName 203.0.113.10\n    User ops\n",
+        )
+        .unwrap();
+
+        upsert_custom_host_at(
+            &custom_json,
+            HostEntry {
+                id: "custom:web1".into(),
+                alias: "web1".into(),
+                hostname: "10.0.0.1".into(),
+                user: "root".into(),
+                port: 22,
+                group: "Prod".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // Custom host note save
+        let after_custom = update_host_note_at(
+            &ssh_cfg,
+            &custom_json,
+            "custom:web1",
+            "# Web 1\n- [ ] Check nginx",
+        )
+        .unwrap();
+        let web1 = after_custom.iter().find(|h| h.id == "custom:web1").unwrap();
+        assert_eq!(web1.note, "# Web 1\n- [ ] Check nginx");
+        assert!(web1.note_updated_at > 0);
+
+        // ~/.ssh/config host note save (creates override in hosts.json)
+        let after_sshcfg = update_host_note_at(
+            &ssh_cfg,
+            &custom_json,
+            "sshcfg:bastion",
+            "Bastion jump node",
+        )
+        .unwrap();
+        let bastion = after_sshcfg
+            .iter()
+            .find(|h| h.id == "sshcfg:bastion")
+            .unwrap();
+        assert_eq!(bastion.note, "Bastion jump node");
+        assert!(bastion.note_updated_at > 0);
+        assert_eq!(bastion.source, HostSource::SshConfig);
+
+        // Clearing note (whitespace) resets note_updated_at to 0
+        let after_clear =
+            update_host_note_at(&ssh_cfg, &custom_json, "custom:web1", "   \n  ").unwrap();
+        let web1_cleared = after_clear.iter().find(|h| h.id == "custom:web1").unwrap();
+        assert_eq!(web1_cleared.note, "   \n  ");
+        assert_eq!(web1_cleared.note_updated_at, 0);
+
+        // Unknown host returns Err
+        let err = update_host_note_at(&ssh_cfg, &custom_json, "missing:id", "hi");
+        assert!(err.is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

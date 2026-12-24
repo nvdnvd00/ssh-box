@@ -204,10 +204,105 @@ export interface ResourcesStoreData {
   snippets: SnippetItem[];
   snippetHistory: SnippetExecutionRecord[];
   savedWorkspaces: SavedWorkspace[];
+  topologies?: TopologyDiagram[];
+}
+
+export type TopologyNodeKind = "machine" | "service";
+
+export type TopologyServiceIcon =
+  | "internet"
+  | "loadBalancer"
+  | "database"
+  | "cache"
+  | "gateway"
+  | "firewall"
+  | "storage"
+  | "service";
+
+export interface TopologyNode {
+  id: string;
+  kind: TopologyNodeKind;
+  hostId?: string | null;
+  label: string;
+  subtitle: string;
+  serviceIcon?: TopologyServiceIcon | null;
+  x: number;
+  y: number;
+  groupId?: string | null;
+  color?: string | null;
+}
+
+export interface TopologyGroup {
+  id: string;
+  title: string;
+  color: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type TopologyEdgeDirection = "forward" | "both" | "none";
+export type TopologyEdgeStyle = "solid" | "dashed";
+export type TopologyAnchorSide = "top" | "right" | "bottom" | "left";
+export type TopologyEdgeRouting = "curved" | "straight" | "orthogonal";
+
+export interface TopologyEdgeAnchor {
+  side: TopologyAnchorSide;
+  offset: number;
+}
+
+export interface TopologyPointOffset {
+  dx: number;
+  dy: number;
+}
+
+export interface TopologyEdge {
+  id: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  label: string;
+  direction: TopologyEdgeDirection;
+  style: TopologyEdgeStyle;
+  color: string;
+  sourceAnchor?: TopologyEdgeAnchor | null;
+  targetAnchor?: TopologyEdgeAnchor | null;
+  controlOffset?: TopologyPointOffset | null;
+  routing?: TopologyEdgeRouting;
+}
+
+export interface TopologyDiagram {
+  id: string;
+  name: string;
+  description: string;
+  nodes: TopologyNode[];
+  groups: TopologyGroup[];
+  edges: TopologyEdge[];
+  showAutoRoutes: boolean;
+  createdDate: number;
+  updatedDate: number;
+}
+
+export interface TopologyExportHostRef {
+  id: string;
+  alias: string;
+  hostname: string;
+  user: string;
+  port: number;
+  group: string;
+}
+
+export interface TopologyExportBundle {
+  type: "ssh-box/topology";
+  version: 1;
+  exportedAt: number;
+  diagram: TopologyDiagram;
+  hostRefs: TopologyExportHostRef[];
 }
 
 export type TabResources =
   | "machines"
+  | "topology"
   | "identities"
   | "keys"
   | "knownHosts"

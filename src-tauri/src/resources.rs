@@ -204,6 +204,110 @@ pub struct SavedWorkspace {
     pub created_date: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyNode {
+    pub id: String,
+    pub kind: String, // "machine" | "service"
+    #[serde(default)]
+    pub host_id: Option<String>,
+    pub label: String,
+    #[serde(default)]
+    pub subtitle: String,
+    #[serde(default)]
+    pub service_icon: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    #[serde(default)]
+    pub group_id: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyGroup {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub color: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+fn default_edge_direction() -> String {
+    "forward".to_string()
+}
+
+fn default_edge_style() -> String {
+    "solid".to_string()
+}
+
+fn default_edge_routing() -> String {
+    "curved".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyEdgeAnchor {
+    pub side: String, // "top" | "right" | "bottom" | "left"
+    pub offset: f64,  // 0.08..=0.92
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyPointOffset {
+    pub dx: f64,
+    pub dy: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyEdge {
+    pub id: String,
+    pub source_node_id: String,
+    pub target_node_id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default = "default_edge_direction")]
+    pub direction: String, // "forward" | "both" | "none"
+    #[serde(default = "default_edge_style")]
+    pub style: String, // "solid" | "dashed"
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub source_anchor: Option<TopologyEdgeAnchor>,
+    #[serde(default)]
+    pub target_anchor: Option<TopologyEdgeAnchor>,
+    #[serde(default)]
+    pub control_offset: Option<TopologyPointOffset>,
+    #[serde(default = "default_edge_routing")]
+    pub routing: String, // "curved" | "straight" | "orthogonal"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TopologyDiagram {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub nodes: Vec<TopologyNode>,
+    #[serde(default)]
+    pub groups: Vec<TopologyGroup>,
+    #[serde(default)]
+    pub edges: Vec<TopologyEdge>,
+    #[serde(default = "default_true_pf")]
+    pub show_auto_routes: bool,
+    #[serde(default)]
+    pub created_date: u64,
+    #[serde(default)]
+    pub updated_date: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SnippetPackage {
@@ -265,6 +369,8 @@ pub struct ResourcesStoreData {
     pub snippet_history: Vec<SnippetExecutionRecord>,
     #[serde(default)]
     pub saved_workspaces: Vec<SavedWorkspace>,
+    #[serde(default)]
+    pub topologies: Vec<TopologyDiagram>,
 }
 
 pub fn default_resources_dir() -> PathBuf {
@@ -854,6 +960,46 @@ pub fn upsert_snippet_at(
 pub fn delete_snippet_at(path: &Path, snippet_id: &str) -> Result<ResourcesStoreData, String> {
     let mut store = load_resources_at(path);
     store.snippets.retain(|s| s.id != snippet_id);
+    save_resources_at(path, &store)?;
+    Ok(store)
+}
+
+pub fn upsert_topology_at(
+    path: &Path,
+    mut diagram: TopologyDiagram,
+) -> Result<ResourcesStoreData, String> {
+    diagram.name = diagram.name.trim().to_string();
+    if diagram.name.is_empty() {
+        return Err("Topology name cannot be empty".to_string());
+    }
+    let mut store = load_resources_at(path);
+    let now = now_unix();
+    if diagram.id.trim().is_empty() {
+        diagram.id = format!("topo:{}", uuid::Uuid::new_v4());
+    }
+    if let Some(existing) = store.topologies.iter_mut().find(|t| t.id == diagram.id) {
+        if diagram.created_date == 0 {
+            diagram.created_date = existing.created_date;
+        }
+        if diagram.created_date == 0 {
+            diagram.created_date = now;
+        }
+        diagram.updated_date = now;
+        *existing = diagram;
+    } else {
+        if diagram.created_date == 0 {
+            diagram.created_date = now;
+        }
+        diagram.updated_date = now;
+        store.topologies.push(diagram);
+    }
+    save_resources_at(path, &store)?;
+    Ok(store)
+}
+
+pub fn delete_topology_at(path: &Path, topology_id: &str) -> Result<ResourcesStoreData, String> {
+    let mut store = load_resources_at(path);
+    store.topologies.retain(|t| t.id != topology_id);
     save_resources_at(path, &store)?;
     Ok(store)
 }
@@ -1991,6 +2137,121 @@ mod tests {
         let n1_updated = after_update.iter().find(|h| h.id == "custom:n1").unwrap();
         assert_eq!(n1_updated.note, "Updated runbook");
         assert!(n1_updated.note_updated_at > 0);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn crud_topologies_and_backward_compat_defaults() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("ssh-box-topo-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let store_path = tmp_dir.join("resources.json");
+
+        // Legacy resources.json without `topologies` deserializes cleanly.
+        std::fs::write(&store_path, r#"{"groups":[],"tags":[]}"#).unwrap();
+        let legacy = load_resources_at(&store_path);
+        assert!(legacy.topologies.is_empty());
+
+        // Reject empty name.
+        let bad = upsert_topology_at(
+            &store_path,
+            TopologyDiagram {
+                id: String::new(),
+                name: "   ".into(),
+                description: String::new(),
+                nodes: vec![],
+                groups: vec![],
+                edges: vec![],
+                show_auto_routes: true,
+                created_date: 0,
+                updated_date: 0,
+            },
+        );
+        assert!(bad.is_err());
+
+        // Create.
+        let created = upsert_topology_at(
+            &store_path,
+            TopologyDiagram {
+                id: String::new(),
+                name: "Prod Cluster".into(),
+                description: "Web + DB".into(),
+                nodes: vec![TopologyNode {
+                    id: "n1".into(),
+                    kind: "machine".into(),
+                    host_id: Some("custom:web1".into()),
+                    label: "web-1".into(),
+                    subtitle: "10.0.0.1".into(),
+                    service_icon: None,
+                    x: 64.0,
+                    y: 96.0,
+                    group_id: Some("g1".into()),
+                    color: None,
+                }],
+                groups: vec![TopologyGroup {
+                    id: "g1".into(),
+                    title: "Frontend".into(),
+                    color: "#38bdf8".into(),
+                    x: 32.0,
+                    y: 32.0,
+                    width: 320.0,
+                    height: 220.0,
+                }],
+                edges: vec![TopologyEdge {
+                    id: "e1".into(),
+                    source_node_id: "n1".into(),
+                    target_node_id: "n2".into(),
+                    label: "HTTPS".into(),
+                    direction: "forward".into(),
+                    style: "solid".into(),
+                    color: "#38bdf8".into(),
+                    source_anchor: Some(TopologyEdgeAnchor {
+                        side: "right".into(),
+                        offset: 0.35,
+                    }),
+                    target_anchor: Some(TopologyEdgeAnchor {
+                        side: "top".into(),
+                        offset: 0.72,
+                    }),
+                    control_offset: Some(TopologyPointOffset { dx: 18.0, dy: -24.0 }),
+                    routing: "curved".into(),
+                }],
+                show_auto_routes: true,
+                created_date: 0,
+                updated_date: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(created.topologies.len(), 1);
+        let t0 = &created.topologies[0];
+        assert!(t0.id.starts_with("topo:"));
+        assert!(t0.created_date > 0);
+        assert!(t0.updated_date > 0);
+        let saved_id = t0.id.clone();
+        let saved_created = t0.created_date;
+
+        // Update preserves created_date.
+        let mut updated_diag = t0.clone();
+        updated_diag.name = "Prod EU".into();
+        updated_diag.created_date = 0;
+        let updated = upsert_topology_at(&store_path, updated_diag).unwrap();
+        assert_eq!(updated.topologies.len(), 1);
+        assert_eq!(updated.topologies[0].name, "Prod EU");
+        assert_eq!(updated.topologies[0].created_date, saved_created);
+        let saved_edge = &updated.topologies[0].edges[0];
+        assert_eq!(saved_edge.routing, "curved");
+        assert_eq!(saved_edge.source_anchor.as_ref().unwrap().side, "right");
+        assert!((saved_edge.source_anchor.as_ref().unwrap().offset - 0.35).abs() < 1e-6);
+        assert_eq!(saved_edge.target_anchor.as_ref().unwrap().side, "top");
+        assert_eq!(
+            saved_edge.control_offset,
+            Some(TopologyPointOffset { dx: 18.0, dy: -24.0 })
+        );
+
+        // Delete.
+        let deleted = delete_topology_at(&store_path, &saved_id).unwrap();
+        assert!(deleted.topologies.is_empty());
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

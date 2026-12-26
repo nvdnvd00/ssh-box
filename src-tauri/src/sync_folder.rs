@@ -169,6 +169,7 @@ impl SyncTransport for SharedFolderTransport {
             ));
         }
 
+        let mut written_or_deleted = 0usize;
         for (rel, content) in files {
             validate_canonical_rel_path(rel)?;
             if content.len() > MAX_SYNC_FILE_BYTES {
@@ -178,7 +179,13 @@ impl SyncTransport for SharedFolderTransport {
                 ));
             }
             let target = self.folder_path.join(rel);
+            if target.is_file()
+                && std::fs::read_to_string(&target).ok().as_deref() == Some(content.as_str())
+            {
+                continue;
+            }
             write_atomic(&target, content.as_bytes())?;
+            written_or_deleted += 1;
         }
 
         // Clean stale canonical files ONLY inside SYNC_ENTITY_DIRS (never touch unrelated user files)
@@ -204,14 +211,16 @@ impl SyncTransport for SharedFolderTransport {
                     }
                     let rel = format!("{dir_name}/{name}");
                     if !files.contains_key(&rel) {
-                        let _ = std::fs::remove_file(&path);
+                        if std::fs::remove_file(&path).is_ok() {
+                            written_or_deleted += 1;
+                        }
                     }
                 }
             }
         }
 
         Ok(TransportPushResult {
-            pushed_files: files.len(),
+            pushed_files: written_or_deleted,
             commit_hash: None,
             non_fast_forward: false,
         })
@@ -360,7 +369,7 @@ mod tests {
         files.insert("machines/custom__1.json".into(), "{\"id\":\"custom:1\"}\n".into());
 
         let push = transport.push_snapshot(&files, "sync").await.unwrap();
-        assert_eq!(push.pushed_files, 2);
+        assert_eq!(push.pushed_files, 3); // 2 written + 1 stale deleted
         assert!(dir.join("workspace.json").exists());
         assert!(dir.join("machines/custom__1.json").exists());
         assert!(!dir.join("machines/custom__stale.json").exists());
@@ -416,6 +425,33 @@ mod tests {
             .await;
         assert!(err.is_err());
         assert!(!dir.join("workspace.json").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn shared_folder_push_skips_unchanged_files_delta_write() {
+        let dir = temp_dir("delta");
+        let transport = SharedFolderTransport::new(&dir, false);
+        let mut files = BTreeMap::new();
+        files.insert("workspace.json".into(), "{\"schemaVersion\":1}\n".into());
+        files.insert("machines/custom__1.json".into(), "{\"id\":\"custom:1\"}\n".into());
+
+        let first = transport.push_snapshot(&files, "first").await.unwrap();
+        assert_eq!(first.pushed_files, 2);
+        let mtime_before = std::fs::metadata(dir.join("machines/custom__1.json"))
+            .unwrap()
+            .modified()
+            .unwrap();
+
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let second = transport.push_snapshot(&files, "second").await.unwrap();
+        assert_eq!(second.pushed_files, 0);
+        let mtime_after = std::fs::metadata(dir.join("machines/custom__1.json"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(mtime_before, mtime_after);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -18,13 +18,16 @@ import type { AppI18nStrings } from "../i18n";
 import type {
   GitAuthMode,
   SshKeyItem,
+  SyncScopeConfig,
   TransportTestResult,
   WorkspaceInviteConfig,
   WorkspaceMeta,
   WorkspaceSyncConfig,
 } from "../types";
 import {
+  DEFAULT_SYNC_SCOPES,
   hasEmbeddedUrlCredentials,
+  normalizeSyncScopes,
   parseInviteConfigJson,
   PERSONAL_WORKSPACE_ID,
 } from "../utils/workspaceSync";
@@ -63,7 +66,9 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
   const [folderPath, setFolderPath] = useState("");
   const [readOnly, setReadOnly] = useState(false);
   const [autoSyncOnLaunch, setAutoSyncOnLaunch] = useState(true);
-  const [autoSyncOnChange, setAutoSyncOnChange] = useState(true);
+  const [autoSyncOnChange, setAutoSyncOnChange] = useState(false);
+  const [autoSyncDelaySecs, setAutoSyncDelaySecs] = useState(60);
+  const [syncScopes, setSyncScopes] = useState<SyncScopeConfig>(DEFAULT_SYNC_SCOPES);
 
   // Git Repo state
   const [repoUrl, setRepoUrl] = useState("");
@@ -104,7 +109,9 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
         setFolderPath(initialWorkspace.sync.folderPath);
         setReadOnly(initialWorkspace.sync.readOnly);
         setAutoSyncOnLaunch(initialWorkspace.sync.autoSyncOnLaunch);
-        setAutoSyncOnChange(initialWorkspace.sync.autoSyncOnChange ?? true);
+        setAutoSyncOnChange(initialWorkspace.sync.autoSyncOnChange ?? false);
+        setAutoSyncDelaySecs(initialWorkspace.sync.autoSyncDelaySecs ?? 30);
+        setSyncScopes(normalizeSyncScopes(initialWorkspace.sync.syncScopes));
       } else if (initialWorkspace.sync.kind === "git") {
         setChannel("git");
         setRepoUrl(initialWorkspace.sync.repoUrl);
@@ -113,6 +120,8 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
         setReadOnly(initialWorkspace.sync.readOnly);
         setAutoSyncOnLaunch(initialWorkspace.sync.autoPullOnLaunch);
         setAutoSyncOnChange(initialWorkspace.sync.autoSyncOnChange ?? false);
+        setAutoSyncDelaySecs(initialWorkspace.sync.autoSyncDelaySecs ?? 60);
+        setSyncScopes(normalizeSyncScopes(initialWorkspace.sync.syncScopes));
         setAutoSyncIntervalMins(initialWorkspace.sync.autoSyncIntervalMins ?? 0);
         const am = initialWorkspace.sync.authMode;
         setGitAuthType(am.type);
@@ -128,7 +137,9 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
         setFolderPath("");
         setReadOnly(false);
         setAutoSyncOnLaunch(true);
-        setAutoSyncOnChange(true);
+        setAutoSyncOnChange(false);
+        setAutoSyncDelaySecs(60);
+        setSyncScopes(DEFAULT_SYNC_SCOPES);
         setRepoUrl("");
         setBranch("main");
         setSubdir("");
@@ -145,6 +156,8 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
       setReadOnly(false);
       setAutoSyncOnLaunch(true);
       setAutoSyncOnChange(false);
+      setAutoSyncDelaySecs(60);
+      setSyncScopes(DEFAULT_SYNC_SCOPES);
       setRepoUrl("");
       setBranch("main");
       setSubdir("");
@@ -179,7 +192,60 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
       autoPullOnLaunch: autoSyncOnLaunch,
       autoSyncIntervalMins: Math.max(0, Math.floor(autoSyncIntervalMins || 0)),
       autoSyncOnChange,
+      autoSyncDelaySecs,
+      syncScopes: normalizeSyncScopes(syncScopes),
     };
+  };
+
+  const renderScopesSection = () => {
+    const scopeItems: { key: keyof SyncScopeConfig; label: string; disabled?: boolean }[] = [
+      { key: "machines", label: t.wsScopeMachines },
+      { key: "notes", label: t.wsScopeNotes, disabled: !syncScopes.machines },
+      { key: "topologies", label: t.wsScopeTopologies },
+      { key: "snippets", label: t.wsScopeSnippets },
+      { key: "portForwards", label: t.wsScopePortForwards },
+      { key: "layouts", label: t.wsScopeLayouts },
+    ];
+    return (
+      <div className="pt-2 border-t border-border/60 space-y-1.5">
+        <div className="text-[11px] font-medium text-muted-foreground">
+          {t.wsSyncScopesLabel}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+          {scopeItems.map((item) => (
+            <label
+              key={item.key}
+              className={`inline-flex items-center gap-2 px-2 py-1.5 rounded-lg border text-[11px] cursor-pointer ${
+                item.disabled
+                  ? "opacity-45 cursor-not-allowed bg-background/40 border-border/50 text-muted-foreground"
+                  : syncScopes[item.key]
+                    ? "bg-primary/10 border-primary/30 text-foreground"
+                    : "bg-background/60 border-border/60 text-muted-foreground"
+              }`}
+            >
+              <input
+                type="checkbox"
+                disabled={item.disabled}
+                checked={item.key === "notes" ? syncScopes.machines && syncScopes.notes : syncScopes[item.key]}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setSyncScopes((prev) =>
+                    normalizeSyncScopes({ ...prev, [item.key]: checked }),
+                  );
+                }}
+                className="rounded border-border"
+              />
+              <span className="truncate">{item.label}</span>
+            </label>
+          ))}
+        </div>
+        {syncScopes.portForwards && !syncScopes.machines && (
+          <div className="text-[10.5px] text-amber-400">
+            {t.wsScopePfNoMachinesWarn}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const handleBrowseFolder = async () => {
@@ -208,6 +274,8 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
               readOnly,
               autoSyncOnLaunch,
               autoSyncOnChange,
+              autoSyncDelaySecs,
+              syncScopes: normalizeSyncScopes(syncScopes),
             }
           : buildGitSyncConfig();
       const res = await invoke<TransportTestResult>(
@@ -302,6 +370,8 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
           readOnly,
           autoSyncOnLaunch,
           autoSyncOnChange,
+          autoSyncDelaySecs,
+          syncScopes: normalizeSyncScopes(syncScopes),
         };
       } else if (channel === "git") {
         if (!repoUrl.trim()) {
@@ -504,7 +574,8 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
                         setTestResult(null);
                         setErrorMsg(null);
                         if (mode === "create") {
-                          setAutoSyncOnChange(tab.id === "sharedFolder");
+                          setAutoSyncOnChange(false);
+                          setAutoSyncDelaySecs(tab.id === "sharedFolder" ? 30 : 60);
                         }
                       }}
                       className={`px-2.5 py-2 rounded-xl border text-[11px] font-medium flex flex-col items-center gap-1 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
@@ -720,6 +791,22 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
                       />
                       <span>{t.wsAutoSyncOnChangeGitLabel}</span>
                     </label>
+                    {autoSyncOnChange && !readOnly && (
+                      <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <span>{t.wsAutoSyncIdleDelayLabel}</span>
+                        <select
+                          value={autoSyncDelaySecs}
+                          onChange={(e) => setAutoSyncDelaySecs(Number(e.target.value) || 60)}
+                          className="h-7 px-2 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                        >
+                          <option value={15}>15s</option>
+                          <option value={30}>30s</option>
+                          <option value={60}>60s</option>
+                          <option value={120}>2m</option>
+                          <option value={300}>5m</option>
+                        </select>
+                      </label>
+                    )}
                     <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
                       <span>{t.wsGitAutoSyncIntervalLabel}</span>
                       <input
@@ -734,6 +821,8 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
                       />
                     </label>
                   </div>
+
+                  {renderScopesSection()}
 
                   <div className="flex items-center gap-2 flex-wrap">
                     <button
@@ -828,7 +917,25 @@ export const WorkspaceConfigModal: React.FC<WorkspaceConfigModalProps> = ({
                       />
                       <span>{t.wsAutoSyncOnChangeFolderLabel}</span>
                     </label>
+                    {autoSyncOnChange && !readOnly && (
+                      <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <span>{t.wsAutoSyncIdleDelayLabel}</span>
+                        <select
+                          value={autoSyncDelaySecs}
+                          onChange={(e) => setAutoSyncDelaySecs(Number(e.target.value) || 30)}
+                          className="h-7 px-2 rounded-lg bg-background border border-border text-xs font-mono text-foreground"
+                        >
+                          <option value={15}>15s</option>
+                          <option value={30}>30s</option>
+                          <option value={60}>60s</option>
+                          <option value={120}>2m</option>
+                          <option value={300}>5m</option>
+                        </select>
+                      </label>
+                    )}
                   </div>
+
+                  {renderScopesSection()}
 
                   <div className="flex items-center gap-2 flex-wrap">
                     <button

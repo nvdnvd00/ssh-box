@@ -64,6 +64,7 @@ import {
   updateSplitRatioInTree,
   WorkspaceMeta,
   WorkspacesStoreData,
+  WorkspaceSyncMode,
   WorkspaceSyncStatus,
   WorkspaceTab,
 } from "./types";
@@ -324,11 +325,17 @@ export default function App() {
   const [pendingSyncConflicts, setPendingSyncConflicts] = useState<{
     workspaceId: string;
     conflicts: SyncConflict[];
+    mode?: WorkspaceSyncMode;
+    selectedChangeIds?: string[] | null;
+    commitMessage?: string | null;
   } | null>(null);
   const [pendingSecretFindings, setPendingSecretFindings] = useState<{
     workspaceId: string;
     resolutions: SyncConflictResolution[] | null;
     findings: SecretGuardFinding[];
+    mode?: WorkspaceSyncMode;
+    selectedChangeIds?: string[] | null;
+    commitMessage?: string | null;
   } | null>(null);
   const [lastSyncedAtByWorkspace, setLastSyncedAtByWorkspace] = useState<
     Record<string, number>
@@ -338,8 +345,11 @@ export default function App() {
       pendingChanges: 0,
       localHash: "",
       readOnly: false,
+      changes: [],
+      hasBase: false,
     });
   const lastAutoSyncedHashRef = useRef<string>("");
+  const lastInteractionAtRef = useRef<number>(0);
 
   const activeWorkspace = useMemo<WorkspaceMeta>(() => {
     return (
@@ -1017,6 +1027,8 @@ export default function App() {
           pendingChanges: 0,
           localHash: "",
           readOnly: false,
+          changes: [],
+          hasBase: false,
         });
         return;
       }
@@ -1131,9 +1143,21 @@ export default function App() {
       wsId: string,
       res: SyncWorkspaceResult,
       resolutions: SyncConflictResolution[] | null,
+      opts?: {
+        mode?: WorkspaceSyncMode;
+        selectedChangeIds?: string[] | null;
+        commitMessage?: string | null;
+        silent?: boolean;
+      },
     ) => {
       if (res.status === "conflict") {
-        setPendingSyncConflicts({ workspaceId: wsId, conflicts: res.conflicts });
+        setPendingSyncConflicts({
+          workspaceId: wsId,
+          conflicts: res.conflicts,
+          mode: opts?.mode,
+          selectedChangeIds: opts?.selectedChangeIds ?? null,
+          commitMessage: opts?.commitMessage ?? null,
+        });
         return;
       }
       if (res.status === "secretBlocked") {
@@ -1141,13 +1165,25 @@ export default function App() {
           workspaceId: wsId,
           resolutions,
           findings: res.secretFindings,
+          mode: opts?.mode,
+          selectedChangeIds: opts?.selectedChangeIds ?? null,
+          commitMessage: opts?.commitMessage ?? null,
         });
         return;
       }
-      loadHosts();
-      loadResources();
+      const hasRemoteUpdate =
+        res.summary.pulled > 0 ||
+        res.summary.autoMerged > 0 ||
+        res.summary.deleted > 0;
+      if (hasRemoteUpdate || !opts?.silent) {
+        loadHosts();
+        loadResources();
+      }
       setLastSyncedAtByWorkspace((prev) => ({ ...prev, [wsId]: Date.now() }));
       refreshWorkspaceSyncStatus(wsId, false);
+      if (opts?.silent && !hasRemoteUpdate && res.warnings.length === 0) {
+        return;
+      }
       const msg = t.wsSyncedToast
         .replace("{p}", String(res.summary.pushed))
         .replace("{l}", String(res.summary.pulled))
@@ -1160,15 +1196,31 @@ export default function App() {
   );
 
   const handleSyncWorkspace = useCallback(
-    async (wsId?: string, overrideSecretIds?: string[]) => {
-      const targetId = wsId ?? activeWorkspaceId;
+    async (opts?: {
+      wsId?: string;
+      mode?: WorkspaceSyncMode;
+      selectedChangeIds?: string[] | null;
+      commitMessage?: string | null;
+      overrideSecretIds?: string[];
+      silent?: boolean;
+    }) => {
+      const targetId = opts?.wsId ?? activeWorkspaceId;
+      const mode: WorkspaceSyncMode = opts?.mode ?? "sync";
       setSyncingWorkspace(true);
       try {
         const res = await invoke<SyncWorkspaceResult>("sync_workspace", {
           workspaceId: targetId,
-          overrideSecretIds: overrideSecretIds ?? null,
+          mode,
+          selectedChangeIds: opts?.selectedChangeIds ?? null,
+          commitMessage: opts?.commitMessage ?? null,
+          overrideSecretIds: opts?.overrideSecretIds ?? null,
         });
-        applySyncOutcome(targetId, res, null);
+        applySyncOutcome(targetId, res, null, {
+          mode,
+          selectedChangeIds: opts?.selectedChangeIds ?? null,
+          commitMessage: opts?.commitMessage ?? null,
+          silent: opts?.silent,
+        });
       } catch (err) {
         setWorkspaceNotice(String(err));
       } finally {
@@ -1181,11 +1233,26 @@ export default function App() {
   const handleResolveSyncConflicts = useCallback(
     async (
       resolutions: SyncConflictResolution[],
-      wsId?: string,
-      overrideSecretIds?: string[],
+      opts?: {
+        wsId?: string;
+        mode?: WorkspaceSyncMode;
+        selectedChangeIds?: string[] | null;
+        commitMessage?: string | null;
+        overrideSecretIds?: string[];
+      },
     ) => {
-      const targetId = wsId ?? pendingSyncConflicts?.workspaceId;
+      const current = pendingSyncConflicts;
+      const targetId = opts?.wsId ?? current?.workspaceId;
       if (!targetId) return;
+      const mode = opts?.mode ?? current?.mode ?? "sync";
+      const selectedChangeIds =
+        opts?.selectedChangeIds !== undefined
+          ? opts.selectedChangeIds
+          : (current?.selectedChangeIds ?? null);
+      const commitMessage =
+        opts?.commitMessage !== undefined
+          ? opts.commitMessage
+          : (current?.commitMessage ?? null);
       setPendingSyncConflicts(null);
       setSyncingWorkspace(true);
       try {
@@ -1194,10 +1261,17 @@ export default function App() {
           {
             workspaceId: targetId,
             resolutions,
-            overrideSecretIds: overrideSecretIds ?? null,
+            mode,
+            selectedChangeIds,
+            commitMessage,
+            overrideSecretIds: opts?.overrideSecretIds ?? null,
           },
         );
-        applySyncOutcome(targetId, res, resolutions);
+        applySyncOutcome(targetId, res, resolutions, {
+          mode,
+          selectedChangeIds,
+          commitMessage,
+        });
       } catch (err) {
         setWorkspaceNotice(String(err));
       } finally {
@@ -1207,11 +1281,32 @@ export default function App() {
     [applySyncOutcome, pendingSyncConflicts],
   );
 
+  const handleRevertSyncChanges = useCallback(
+    async (changeIds: string[]) => {
+      if (changeIds.length === 0) return;
+      try {
+        const status = await invoke<WorkspaceSyncStatus>(
+          "revert_workspace_sync_changes",
+          {
+            workspaceId: activeWorkspaceId,
+            changeIds,
+          },
+        );
+        setWorkspaceSyncStatus(status);
+        loadHosts();
+        loadResources();
+      } catch (err) {
+        setWorkspaceNotice(String(err));
+      }
+    },
+    [activeWorkspaceId, loadHosts, loadResources],
+  );
+
   const handleOpenEditWorkspaceConfig = useCallback((ws: WorkspaceMeta) => {
     setWorkspaceConfigModal({ mode: "edit", workspace: ws });
   }, []);
 
-  // Auto-sync active Shared Folder or Git workspace once on Desktop launch (non-blocking)
+  // Auto-pull active Shared Folder or Git workspace once on Desktop launch (pullOnly + silent)
   const autoSyncedWsRef = useRef(false);
   useEffect(() => {
     if (isMobileApp || autoSyncedWsRef.current) return;
@@ -1222,16 +1317,21 @@ export default function App() {
         activeWorkspace.sync.autoPullOnLaunch);
     if (shouldAuto) {
       autoSyncedWsRef.current = true;
-      void handleSyncWorkspace(activeWorkspace.id);
+      void handleSyncWorkspace({
+        wsId: activeWorkspace.id,
+        mode: "pullOnly",
+        silent: true,
+      });
     }
   }, [activeWorkspace, handleSyncWorkspace, isMobileApp]);
 
-  // Periodic auto-sync interval for active Git workspace on Desktop
+  // Periodic auto-sync interval for active Git workspace on Desktop (silent pullOnly unless autoSyncOnChange is enabled)
   useEffect(() => {
     if (isMobileApp) return;
     if (activeWorkspace.sync.kind !== "git") return;
     const mins = activeWorkspace.sync.autoSyncIntervalMins ?? 0;
     if (mins <= 0) return;
+    const syncCfg = activeWorkspace.sync;
     const timer = window.setInterval(() => {
       if (
         syncingWorkspace ||
@@ -1240,7 +1340,11 @@ export default function App() {
       ) {
         return;
       }
-      void handleSyncWorkspace(activeWorkspace.id);
+      void handleSyncWorkspace({
+        wsId: activeWorkspace.id,
+        mode: syncCfg.autoSyncOnChange && !syncCfg.readOnly ? "sync" : "pullOnly",
+        silent: true,
+      });
     }, mins * 60 * 1000);
     return () => window.clearInterval(timer);
   }, [
@@ -1260,16 +1364,35 @@ export default function App() {
     );
   }, [activeWorkspace, hosts, resources, refreshWorkspaceSyncStatus]);
 
-  // Option 1: debounced auto-sync on edit (default ON 3s for Shared Folder, opt-in 5s for Git)
+  // Track user interactions for smart idle auto-sync deferral
+  useEffect(() => {
+    if (isMobileApp) return;
+    const syncCfg = activeWorkspace.sync;
+    if (syncCfg.kind === "localOnly" || syncCfg.readOnly || !syncCfg.autoSyncOnChange) {
+      return;
+    }
+    let lastRecorded = 0;
+    const markActive = () => {
+      const now = Date.now();
+      if (now - lastRecorded > 500) {
+        lastRecorded = now;
+        lastInteractionAtRef.current = now;
+      }
+    };
+    window.addEventListener("keydown", markActive, { passive: true });
+    window.addEventListener("pointerdown", markActive, { passive: true });
+    return () => {
+      window.removeEventListener("keydown", markActive);
+      window.removeEventListener("pointerdown", markActive);
+    };
+  }, [activeWorkspace, isMobileApp]);
+
+  // Opt-in Smart Idle Auto-Sync (default OFF for both Shared Folder and Git)
   useEffect(() => {
     if (isMobileApp) return;
     const syncCfg = activeWorkspace.sync;
     if (syncCfg.kind === "localOnly" || syncCfg.readOnly) return;
-    const enabled =
-      syncCfg.kind === "sharedFolder"
-        ? (syncCfg.autoSyncOnChange ?? true)
-        : (syncCfg.autoSyncOnChange ?? false);
-    if (!enabled) return;
+    if (!syncCfg.autoSyncOnChange) return;
     if (
       syncingWorkspace ||
       pendingSyncConflicts ||
@@ -1280,14 +1403,45 @@ export default function App() {
     ) {
       return;
     }
-    const delayMs = syncCfg.kind === "sharedFolder" ? 3000 : 5000;
+    const delayMs =
+      (syncCfg.autoSyncDelaySecs ||
+        (syncCfg.kind === "sharedFolder" ? 30 : 60)) * 1000;
     const targetHash = workspaceSyncStatus.localHash;
     const targetWsId = activeWorkspace.id;
-    const timer = window.setTimeout(() => {
-      lastAutoSyncedHashRef.current = targetHash;
-      void handleSyncWorkspace(targetWsId);
-    }, delayMs);
-    return () => window.clearTimeout(timer);
+    let timer: number | null = null;
+
+    const isActivelyEditing = () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        el.isContentEditable
+      );
+    };
+
+    const schedule = (ms: number) => {
+      timer = window.setTimeout(() => {
+        const idleElapsed = Date.now() - lastInteractionAtRef.current;
+        if (isActivelyEditing() || idleElapsed < delayMs / 2) {
+          schedule(Math.max(5000, Math.round(delayMs / 2)));
+          return;
+        }
+        lastAutoSyncedHashRef.current = targetHash;
+        void handleSyncWorkspace({
+          wsId: targetWsId,
+          mode: "sync",
+          silent: true,
+        });
+      }, ms);
+    };
+
+    schedule(delayMs);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [
     activeWorkspace,
     handleSyncWorkspace,
@@ -2852,6 +3006,7 @@ export default function App() {
             isMobileApp={isMobileApp}
             syncing={syncingWorkspace}
             pendingChanges={workspaceSyncStatus.pendingChanges}
+            syncStatus={workspaceSyncStatus}
             lastSyncedAt={lastSyncedAtByWorkspace[activeWorkspaceId] ?? null}
             t={t}
             onSelectWorkspace={handleSelectWorkspace}
@@ -2864,7 +3019,23 @@ export default function App() {
               })
             }
             onOpenEditConfig={(ws) => handleOpenEditWorkspaceConfig(ws)}
-            onSyncNow={() => void handleSyncWorkspace(activeWorkspaceId)}
+            onPullOnly={() =>
+              void handleSyncWorkspace({
+                wsId: activeWorkspaceId,
+                mode: "pullOnly",
+              })
+            }
+            onSyncSelected={(selectedIds, commitMessage) =>
+              void handleSyncWorkspace({
+                wsId: activeWorkspaceId,
+                mode: "sync",
+                selectedChangeIds: selectedIds,
+                commitMessage: commitMessage ?? null,
+              })
+            }
+            onRevertChange={(changeId) =>
+              handleRevertSyncChanges([changeId])
+            }
           />
 
           {tabs.length > 0 && (
@@ -4682,13 +4853,21 @@ export default function App() {
             const current = pendingSecretFindings;
             setPendingSecretFindings(null);
             if (current.resolutions) {
-              await handleResolveSyncConflicts(
-                current.resolutions,
-                current.workspaceId,
-                overrideIds,
-              );
+              await handleResolveSyncConflicts(current.resolutions, {
+                wsId: current.workspaceId,
+                mode: current.mode,
+                selectedChangeIds: current.selectedChangeIds,
+                commitMessage: current.commitMessage,
+                overrideSecretIds: overrideIds,
+              });
             } else {
-              await handleSyncWorkspace(current.workspaceId, overrideIds);
+              await handleSyncWorkspace({
+                wsId: current.workspaceId,
+                mode: current.mode,
+                selectedChangeIds: current.selectedChangeIds,
+                commitMessage: current.commitMessage,
+                overrideSecretIds: overrideIds,
+              });
             }
           }}
         />

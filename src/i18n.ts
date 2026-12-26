@@ -559,6 +559,29 @@ export interface AppI18nStrings {
   wsAutoSyncOnChangeFolderLabel: string;
   wsAutoSyncOnChangeGitLabel: string;
   wsPendingChangesTooltip: string;
+  wsSyncScopesLabel: string;
+  wsScopeMachines: string;
+  wsScopeNotes: string;
+  wsScopeTopologies: string;
+  wsScopeSnippets: string;
+  wsScopePortForwards: string;
+  wsScopeLayouts: string;
+  wsScopePfNoMachinesWarn: string;
+  wsAutoSyncIdleDelayLabel: string;
+  wsReviewTitle: string;
+  wsReviewUpToDate: string;
+  wsReviewPullOnlyBtn: string;
+  wsReviewSyncSelectedBtn: string;
+  wsReviewSelectAll: string;
+  wsReviewClearAll: string;
+  wsReviewRevertBtn: string;
+  wsReviewRevertConfirm: string;
+  wsReviewCommitPlaceholder: string;
+  wsReviewConfigureScopes: string;
+  wsReviewReadOnlyHint: string;
+  wsReviewActionAdded: string;
+  wsReviewActionModified: string;
+  wsReviewActionDeleted: string;
   pfStartAll: string;
   pfStopAll: string;
   pfNewRule: string;
@@ -1470,9 +1493,32 @@ const VI_STRINGS: AppI18nStrings = {
   wsAuthSourceWorkspace: "Workspace",
   wsAuthSourceSuggested: "Gợi ý",
   wsAuthSourceDefault: "Mặc định",
-  wsAutoSyncOnChangeFolderLabel: "Tự đồng bộ khi sửa dữ liệu (3s)",
-  wsAutoSyncOnChangeGitLabel: "Tự commit & push khi sửa dữ liệu (5s)",
-  wsPendingChangesTooltip: "{n} thay đổi chưa đồng bộ — bấm để đồng bộ ngay",
+  wsAutoSyncOnChangeFolderLabel: "Tự đồng bộ thông minh khi rảnh",
+  wsAutoSyncOnChangeGitLabel: "Tự commit & push thông minh khi rảnh",
+  wsPendingChangesTooltip: "{n} thay đổi chưa đồng bộ — bấm để xem & chọn lọc",
+  wsSyncScopesLabel: "Phạm vi tài nguyên đồng bộ",
+  wsScopeMachines: "Máy (Nhóm & Thẻ)",
+  wsScopeNotes: "Ghi chú máy (.md)",
+  wsScopeTopologies: "Sơ đồ Topology",
+  wsScopeSnippets: "Snippets",
+  wsScopePortForwards: "Port Forwards",
+  wsScopeLayouts: "Terminal Layouts",
+  wsScopePfNoMachinesWarn: "Port Forwards đang bật nhưng Máy bị tắt — tunnel mới có thể tham chiếu host chưa tồn tại trên máy đồng đội.",
+  wsAutoSyncIdleDelayLabel: "Chờ rảnh",
+  wsReviewTitle: "Kiểm tra & Đồng bộ",
+  wsReviewUpToDate: "Tất cả thay đổi đã đồng bộ.",
+  wsReviewPullOnlyBtn: "Kéo từ Team",
+  wsReviewSyncSelectedBtn: "Đồng bộ đã chọn ({n})",
+  wsReviewSelectAll: "Chọn tất cả",
+  wsReviewClearAll: "Bỏ chọn",
+  wsReviewRevertBtn: "Hoàn tác",
+  wsReviewRevertConfirm: "Hoàn tác thay đổi của \"{name}\" về bản đã đồng bộ gần nhất?",
+  wsReviewCommitPlaceholder: "Commit message (tuỳ chọn)...",
+  wsReviewConfigureScopes: "Cấu hình phạm vi",
+  wsReviewReadOnlyHint: "Chế độ chỉ đọc — chỉ kéo thay đổi từ Team",
+  wsReviewActionAdded: "Thêm",
+  wsReviewActionModified: "Sửa",
+  wsReviewActionDeleted: "Xoá",
   pfStartAll: "Bật tất cả",
   pfStopAll: "Dừng tất cả",
   pfNewRule: "Thêm Tunnel",
@@ -2383,9 +2429,32 @@ const EN_STRINGS: AppI18nStrings = {
   wsAuthSourceWorkspace: "Workspace",
   wsAuthSourceSuggested: "Suggested",
   wsAuthSourceDefault: "Default",
-  wsAutoSyncOnChangeFolderLabel: "Auto-sync on edit (3s)",
-  wsAutoSyncOnChangeGitLabel: "Auto-commit & push on edit (5s)",
-  wsPendingChangesTooltip: "{n} unsynced change(s) — click to sync now",
+  wsAutoSyncOnChangeFolderLabel: "Smart auto-sync when idle",
+  wsAutoSyncOnChangeGitLabel: "Smart auto-commit & push when idle",
+  wsPendingChangesTooltip: "{n} unsynced change(s) — click to review & sync",
+  wsSyncScopesLabel: "Synced Data Scopes",
+  wsScopeMachines: "Machines (Groups & Tags)",
+  wsScopeNotes: "Machine Notes (.md)",
+  wsScopeTopologies: "Topologies",
+  wsScopeSnippets: "Snippets",
+  wsScopePortForwards: "Port Forwards",
+  wsScopeLayouts: "Terminal Layouts",
+  wsScopePfNoMachinesWarn: "Port Forwards is enabled without Machines — new tunnels may reference hosts missing on teammates' machines.",
+  wsAutoSyncIdleDelayLabel: "Idle delay",
+  wsReviewTitle: "Sync Review",
+  wsReviewUpToDate: "All changes are synced.",
+  wsReviewPullOnlyBtn: "Pull from Team",
+  wsReviewSyncSelectedBtn: "Sync Selected ({n})",
+  wsReviewSelectAll: "Select all",
+  wsReviewClearAll: "Clear",
+  wsReviewRevertBtn: "Revert",
+  wsReviewRevertConfirm: "Revert \"{name}\" back to the last synced version?",
+  wsReviewCommitPlaceholder: "Commit message (optional)...",
+  wsReviewConfigureScopes: "Configure scopes",
+  wsReviewReadOnlyHint: "Read-only — pull updates from Team only",
+  wsReviewActionAdded: "Added",
+  wsReviewActionModified: "Modified",
+  wsReviewActionDeleted: "Deleted",
   pfStartAll: "Start All",
   pfStopAll: "Stop All",
   pfNewRule: "New Rule",

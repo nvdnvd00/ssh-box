@@ -21,6 +21,65 @@ fn default_true() -> bool {
     true
 }
 
+fn default_git_auto_sync_delay_secs() -> u32 {
+    60
+}
+
+fn default_folder_auto_sync_delay_secs() -> u32 {
+    30
+}
+
+fn clamp_auto_sync_delay_secs(secs: u32, default_secs: u32) -> u32 {
+    if secs == 0 {
+        default_secs
+    } else {
+        secs.clamp(10, 300)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncScopeConfig {
+    #[serde(default = "default_true")]
+    pub machines: bool,
+    #[serde(default = "default_true")]
+    pub notes: bool,
+    #[serde(default = "default_true")]
+    pub topologies: bool,
+    #[serde(default = "default_true")]
+    pub snippets: bool,
+    #[serde(default = "default_true")]
+    pub port_forwards: bool,
+    #[serde(default = "default_true")]
+    pub layouts: bool,
+}
+
+impl Default for SyncScopeConfig {
+    fn default() -> Self {
+        Self {
+            machines: true,
+            notes: true,
+            topologies: true,
+            snippets: true,
+            port_forwards: true,
+            layouts: true,
+        }
+    }
+}
+
+impl SyncScopeConfig {
+    pub fn effective(&self) -> Self {
+        Self {
+            machines: self.machines,
+            notes: self.notes && self.machines,
+            topologies: self.topologies,
+            snippets: self.snippets,
+            port_forwards: self.port_forwards,
+            layouts: self.layouts,
+        }
+    }
+}
+
 fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -54,6 +113,16 @@ pub enum WorkspaceSyncConfig {
     SharedFolder(FolderSyncConfig),
 }
 
+impl WorkspaceSyncConfig {
+    pub fn effective_scopes(&self) -> SyncScopeConfig {
+        match self {
+            WorkspaceSyncConfig::LocalOnly => SyncScopeConfig::default(),
+            WorkspaceSyncConfig::Git(cfg) => cfg.sync_scopes.effective(),
+            WorkspaceSyncConfig::SharedFolder(cfg) => cfg.sync_scopes.effective(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitSyncConfig {
@@ -71,6 +140,10 @@ pub struct GitSyncConfig {
     pub auto_sync_interval_mins: u32,
     #[serde(default)]
     pub auto_sync_on_change: bool,
+    #[serde(default = "default_git_auto_sync_delay_secs")]
+    pub auto_sync_delay_secs: u32,
+    #[serde(default)]
+    pub sync_scopes: SyncScopeConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -95,8 +168,12 @@ pub struct FolderSyncConfig {
     pub read_only: bool,
     #[serde(default = "default_true")]
     pub auto_sync_on_launch: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub auto_sync_on_change: bool,
+    #[serde(default = "default_folder_auto_sync_delay_secs")]
+    pub auto_sync_delay_secs: u32,
+    #[serde(default)]
+    pub sync_scopes: SyncScopeConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -483,12 +560,22 @@ pub fn upsert_workspace_meta_at(
                 } else {
                     cfg.branch = cfg.branch.trim().to_string();
                 }
+                cfg.auto_sync_delay_secs = clamp_auto_sync_delay_secs(
+                    cfg.auto_sync_delay_secs,
+                    default_git_auto_sync_delay_secs(),
+                );
+                cfg.sync_scopes = cfg.sync_scopes.effective();
             }
             WorkspaceSyncConfig::SharedFolder(cfg) => {
                 cfg.folder_path = cfg.folder_path.trim().to_string();
                 if cfg.folder_path.is_empty() {
                     return Err("Shared folder path cannot be empty".to_string());
                 }
+                cfg.auto_sync_delay_secs = clamp_auto_sync_delay_secs(
+                    cfg.auto_sync_delay_secs,
+                    default_folder_auto_sync_delay_secs(),
+                );
+                cfg.sync_scopes = cfg.sync_scopes.effective();
             }
         }
     }
@@ -1173,6 +1260,8 @@ mod tests {
             auto_pull_on_launch: true,
             auto_sync_interval_mins: 15,
             auto_sync_on_change: false,
+            auto_sync_delay_secs: 60,
+            sync_scopes: SyncScopeConfig::default(),
         });
         let git_json = serde_json::to_string(&git).unwrap();
         assert!(git_json.contains(r#""kind":"git""#));
@@ -1186,7 +1275,9 @@ mod tests {
             folder_path: "/tmp/shared-ws".into(),
             read_only: false,
             auto_sync_on_launch: true,
-            auto_sync_on_change: true,
+            auto_sync_on_change: false,
+            auto_sync_delay_secs: 30,
+            sync_scopes: SyncScopeConfig::default(),
         });
         let folder_json = serde_json::to_string(&folder).unwrap();
         assert!(folder_json.contains(r#""kind":"sharedFolder""#));
@@ -1194,6 +1285,80 @@ mod tests {
             serde_json::from_str::<WorkspaceSyncConfig>(&folder_json).unwrap(),
             folder
         );
+    }
+
+    #[test]
+    fn sync_scopes_default_effective_and_backward_compat_serde() {
+        let def = SyncScopeConfig::default();
+        assert!(def.machines && def.notes && def.topologies && def.snippets && def.port_forwards && def.layouts);
+
+        let no_machines = SyncScopeConfig {
+            machines: false,
+            notes: true,
+            ..Default::default()
+        };
+        assert!(!no_machines.effective().notes);
+
+        // Legacy folder config omitting new fields defaults auto_sync_on_change to false and all scopes true
+        let legacy_folder: WorkspaceSyncConfig =
+            serde_json::from_str(r#"{"kind":"sharedFolder","folderPath":"/tmp/s"}"#).unwrap();
+        match legacy_folder {
+            WorkspaceSyncConfig::SharedFolder(cfg) => {
+                assert!(!cfg.auto_sync_on_change);
+                assert_eq!(cfg.auto_sync_delay_secs, 30);
+                assert_eq!(cfg.sync_scopes, SyncScopeConfig::default());
+            }
+            _ => panic!("expected SharedFolder"),
+        }
+
+        // Legacy git config omitting new fields
+        let legacy_git: WorkspaceSyncConfig = serde_json::from_str(
+            r#"{"kind":"git","repoUrl":"https://github.com/org/repo.git","authMode":{"type":"system"}}"#,
+        )
+        .unwrap();
+        match legacy_git {
+            WorkspaceSyncConfig::Git(cfg) => {
+                assert!(!cfg.auto_sync_on_change);
+                assert_eq!(cfg.auto_sync_delay_secs, 60);
+                assert_eq!(cfg.sync_scopes, SyncScopeConfig::default());
+            }
+            _ => panic!("expected Git"),
+        }
+
+        // Clamping via upsert_workspace_meta_at
+        let dir = temp_dir("clamp");
+        let path = dir.join("workspaces.json");
+        let meta = WorkspaceMeta {
+            id: "team-clamp".into(),
+            name: "Clamp".into(),
+            remark: String::new(),
+            icon: None,
+            color: None,
+            sync: WorkspaceSyncConfig::SharedFolder(FolderSyncConfig {
+                folder_path: "/tmp/s".into(),
+                read_only: false,
+                auto_sync_on_launch: true,
+                auto_sync_on_change: true,
+                auto_sync_delay_secs: 2,
+                sync_scopes: SyncScopeConfig {
+                    machines: false,
+                    notes: true,
+                    ..Default::default()
+                },
+            }),
+            created_date: 1,
+            updated_date: 1,
+        };
+        let store = upsert_workspace_meta_at(&path, meta).unwrap();
+        let saved = store.workspaces.iter().find(|w| w.id == "team-clamp").unwrap();
+        match &saved.sync {
+            WorkspaceSyncConfig::SharedFolder(cfg) => {
+                assert_eq!(cfg.auto_sync_delay_secs, 10);
+                assert!(!cfg.sync_scopes.notes);
+            }
+            _ => panic!("expected SharedFolder"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1131,6 +1131,20 @@ pub fn delete_snippet_at(path: &Path, snippet_id: &str) -> Result<ResourcesStore
     Ok(store)
 }
 
+pub fn topology_content_eq(a: &TopologyDiagram, b: &TopologyDiagram) -> bool {
+    a.id == b.id
+        && a.name == b.name
+        && a.description == b.description
+        && a.nodes == b.nodes
+        && a.groups == b.groups
+        && a.edges == b.edges
+        && a.show_auto_routes == b.show_auto_routes
+        && a.workspace_id == b.workspace_id
+        && a.category == b.category
+        && a.note == b.note
+        && a.tags == b.tags
+}
+
 pub fn upsert_topology_at(
     path: &Path,
     mut diagram: TopologyDiagram,
@@ -1154,7 +1168,11 @@ pub fn upsert_topology_at(
         if diagram.created_date == 0 {
             diagram.created_date = now;
         }
-        diagram.updated_date = now;
+        diagram.updated_date = if topology_content_eq(existing, &diagram) {
+            existing.updated_date
+        } else {
+            now
+        };
         *existing = diagram;
     } else {
         if diagram.created_date == 0 {
@@ -1194,7 +1212,11 @@ pub fn upsert_topologies_batch_at(
             if diagram.created_date == 0 {
                 diagram.created_date = now;
             }
-            diagram.updated_date = now;
+            diagram.updated_date = if topology_content_eq(existing, &diagram) {
+                existing.updated_date
+            } else {
+                now
+            };
             *existing = diagram;
         } else {
             if diagram.created_date == 0 {

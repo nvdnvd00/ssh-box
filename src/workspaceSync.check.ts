@@ -1,14 +1,19 @@
 // Self-check for Unified Workspace & Sync helpers. Run: node src/workspaceSync.check.ts
 import {
+  countEnabledScopes,
+  DEFAULT_SYNC_SCOPES,
   filterByWorkspace,
+  filterDependentSelection,
   filterResourcesByWorkspace,
   hasEmbeddedUrlCredentials,
+  normalizeSyncScopes,
   parseInviteConfigJson,
   PERSONAL_WORKSPACE_ID,
   resolveEffectiveLocalAuth,
 } from "./utils/workspaceSync.ts";
 import type {
   IdentityItem,
+  PendingSyncChange,
   ResourcesStoreData,
   SshKeyItem,
   WorkspaceLocalBinding,
@@ -204,5 +209,32 @@ check(teamStore.identities.length === 3, "Identities stay global");
 check(teamStore.sshKeys.length === 1, "SSH keys stay global");
 check(teamStore.proxyProfiles.length === 1, "Proxy profiles stay global");
 check(teamStore.snippetHistory.length === 1, "Snippet history stays global");
+
+// 5. Sync scopes normalization & dependent selection
+const normDefault = normalizeSyncScopes(undefined);
+check(countEnabledScopes(normDefault) === 6, "All 6 scopes enabled by default");
+const normNoMachines = normalizeSyncScopes({ ...DEFAULT_SYNC_SCOPES, machines: false, notes: true });
+check(!normNoMachines.notes, "Disabling machines forces notes off");
+check(countEnabledScopes(normNoMachines) === 4, "4 scopes remain enabled");
+
+const sampleChanges: PendingSyncChange[] = [
+  { id: "machine:m1", scope: "machines", entityKind: "machine", entityId: "m1", entityName: "web-1", action: "added", detail: "10.0.0.1:22" },
+  { id: "note:m1", scope: "notes", entityKind: "note", entityId: "m1", entityName: "web-1", action: "added", detail: "12 chars" },
+  { id: "topology:t1", scope: "topologies", entityKind: "topology", entityId: "t1", entityName: "Main", action: "modified", detail: "2 nodes, 1 edges" },
+];
+const uncheckedMachine = filterDependentSelection(
+  sampleChanges,
+  new Set(["machine:m1", "note:m1", "topology:t1"]),
+  "machine:m1",
+  false,
+);
+check(!uncheckedMachine.has("machine:m1") && !uncheckedMachine.has("note:m1") && uncheckedMachine.has("topology:t1"), "Unchecking added machine also unchecks its added note");
+const recheckedNote = filterDependentSelection(
+  sampleChanges,
+  new Set(["topology:t1"]),
+  "note:m1",
+  true,
+);
+check(recheckedNote.has("note:m1") && recheckedNote.has("machine:m1"), "Checking added note also checks its added machine");
 
 console.log("workspaceSync.check.ts: all checks passed");

@@ -8,17 +8,27 @@ import {
   computeEdgeGeometry,
   computeGroupBoundsForNodes,
   computeMinGroupSizeForMembers,
+  computeOneHopNeighborhood,
+  countExternalNodes,
+  diagramHasNote,
+  diagramHasStagingOrTest,
+  diagramIsCrossVps,
   findContainingGroupId,
   fitGroupsToMembers,
   getNodesIntersectingRect,
+  importTopologiesFromJson,
   importTopologyFromBundle,
   NODE_HEIGHT,
   NODE_WIDTH,
   projectPointToNodePerimeter,
   reassignNodeGroups,
+  resolveGroupBorderStyle,
+  resolveNodeEffectiveHostId,
+  searchTopologyDiagram,
   snapToGrid,
   upsertConnectionBetweenNodes,
 } from "./utils/topology.ts";
+import { buildTopologySvg } from "./utils/topologyExport.ts";
 import type {
   HostEntry,
   PortForwardingRule,
@@ -562,5 +572,364 @@ check(
   dupImport.edges.length === 1 && dupImport.edges[0].direction === "both",
   "import merges reverse edges between same node pair into one bidirectional edge",
 );
+
+// 16. Extended schema round-trip + secret key stripping on import
+const extendedDiag: TopologyDiagram = {
+  id: "topo:rr88",
+  name: "RR88 Core",
+  description: "Process-level map",
+  category: "RR88",
+  note: "# Overview\nMain prod topology",
+  tags: ["prod", "pm2"],
+  showAutoRoutes: true,
+  createdDate: 10,
+  updatedDate: 20,
+  groups: [
+    {
+      id: "g-vps1",
+      title: "VPS-13",
+      subtitle: "16vCPU · 31GB · WG 10.203.70.13",
+      hostId: "h1",
+      kind: "vps",
+      color: "#38bdf8",
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 300,
+    },
+    {
+      id: "g-cross",
+      title: "Cross Infra",
+      kind: "cross-vps",
+      color: "#a78bfa",
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+    },
+    {
+      id: "g-db",
+      title: "DB Replica",
+      kind: "vps",
+      color: "#10b981",
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+    },
+    {
+      id: "g-ext",
+      title: "EXTERNAL",
+      kind: "external",
+      color: "#f43f5e",
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+    },
+  ],
+  nodes: [
+    {
+      id: "p-nginx",
+      kind: "process",
+      role: "proxy",
+      runtime: "systemd",
+      env: "prod",
+      ports: [80, 443],
+      domains: ["api.rr88.test", "admin.rr88.test"],
+      label: "nginx",
+      subtitle: "Reverse proxy",
+      groupId: "g-vps1",
+      x: 0,
+      y: 0,
+    },
+    {
+      id: "p-fe",
+      kind: "process",
+      role: "fe",
+      runtime: "pm2",
+      env: "staging",
+      ports: [3000],
+      label: "web-fe",
+      subtitle: "",
+      groupId: "g-vps1",
+      x: 0,
+      y: 0,
+    },
+    {
+      id: "p-be",
+      kind: "process",
+      role: "be",
+      runtime: "docker",
+      env: "prod",
+      ports: [4000],
+      label: "api-be",
+      subtitle: "",
+      groupId: "g-vps1",
+      note: "Core REST API",
+      metadata: { cwd: "/opt/api", inboundCallers: ["nginx"] },
+      x: 0,
+      y: 0,
+    },
+    {
+      id: "p-mon",
+      kind: "process",
+      role: "monitor",
+      runtime: "docker",
+      ports: [9090],
+      label: "prometheus",
+      subtitle: "",
+      groupId: "g-cross",
+      x: 0,
+      y: 0,
+    },
+    {
+      id: "p-db",
+      kind: "process",
+      role: "db",
+      runtime: "systemd",
+      ports: [27017],
+      label: "mongo-primary",
+      subtitle: "",
+      groupId: "g-db",
+      x: 0,
+      y: 0,
+    },
+    {
+      id: "p-ext",
+      kind: "external",
+      role: "external",
+      env: "external",
+      label: "partner-webhook",
+      subtitle: "",
+      note: "External — chưa có thông tin hạ tầng",
+      groupId: "g-ext",
+      x: 0,
+      y: 0,
+    },
+  ],
+  edges: [
+    {
+      id: "e1",
+      sourceNodeId: "p-nginx",
+      targetNodeId: "p-fe",
+      label: "https",
+      protocol: "https",
+      port: 443,
+      evidence: ["nginx:api.rr88.test"],
+      direction: "forward",
+      style: "solid",
+      color: "#38bdf8",
+    },
+    {
+      id: "e2",
+      sourceNodeId: "p-nginx",
+      targetNodeId: "p-be",
+      label: "http",
+      protocol: "http",
+      port: 4000,
+      direction: "forward",
+      style: "solid",
+      color: "#6366f1",
+    },
+    {
+      id: "e3",
+      sourceNodeId: "p-be",
+      targetNodeId: "p-db",
+      label: "mongo:27017",
+      protocol: "mongo",
+      port: 27017,
+      evidence: ["env:MONGO_URI"],
+      note: "Replica set connection",
+      direction: "forward",
+      style: "solid",
+      color: "#10b981",
+    },
+    {
+      id: "e4",
+      sourceNodeId: "p-be",
+      targetNodeId: "p-ext",
+      label: "webhook",
+      protocol: "external",
+      direction: "forward",
+      style: "dashed",
+      color: "#f43f5e",
+    },
+    {
+      id: "e5",
+      sourceNodeId: "p-mon",
+      targetNodeId: "p-be",
+      label: "metrics",
+      protocol: "metrics",
+      port: 9090,
+      direction: "forward",
+      style: "dashed",
+      color: "#8b5cf6",
+    },
+  ],
+};
+
+check(resolveGroupBorderStyle(extendedDiag.groups[0]) === "solid", "vps group defaults to solid");
+check(resolveGroupBorderStyle(extendedDiag.groups[1]) === "dashed", "cross-vps group defaults to dashed");
+check(resolveGroupBorderStyle(extendedDiag.groups[3]) === "dashed", "external group defaults to dashed");
+check(resolveNodeEffectiveHostId(extendedDiag.nodes[0], extendedDiag.groups) === "h1", "process inherits hostId from cluster");
+check(countExternalNodes(extendedDiag) === 1, "counts external nodes");
+check(diagramIsCrossVps(extendedDiag) === true, "detects cross-vps diagram");
+check(diagramHasStagingOrTest(extendedDiag) === true, "detects staging/test diagram");
+check(diagramHasNote(extendedDiag) === true, "detects diagram with notes");
+
+// 17. Small 6-node role-tiered & macro-column auto-layout
+const smallArranged = autoArrangeTopology(extendedDiag, hosts);
+const smallNginx = smallArranged.nodes.find((n) => n.id === "p-nginx")!;
+const smallFe = smallArranged.nodes.find((n) => n.id === "p-fe")!;
+const smallBe = smallArranged.nodes.find((n) => n.id === "p-be")!;
+check(
+  smallNginx.x < smallFe.x && smallFe.x < smallBe.x,
+  "small cluster arranges Proxy -> FE -> BE left to right",
+);
+const gVps = smallArranged.groups.find((g) => g.id === "g-vps1")!;
+const gCross = smallArranged.groups.find((g) => g.id === "g-cross")!;
+const gDb = smallArranged.groups.find((g) => g.id === "g-db")!;
+const gExt = smallArranged.groups.find((g) => g.id === "g-ext")!;
+check(
+  gVps.x < gCross.x && gCross.x < gDb.x && gDb.x < gExt.x,
+  "macro columns arrange Primary VPS -> Cross-VPS -> DB -> EXTERNAL",
+);
+
+// 18. 1-hop neighborhood highlight & global search
+const nb = computeOneHopNeighborhood("p-be", extendedDiag.edges);
+check(
+  nb.neighborNodeIds.has("p-be") &&
+    nb.neighborNodeIds.has("p-nginx") &&
+    nb.neighborNodeIds.has("p-db") &&
+    nb.neighborNodeIds.has("p-ext") &&
+    nb.neighborNodeIds.has("p-mon") &&
+    !nb.neighborNodeIds.has("p-fe") &&
+    nb.connectedEdgeIds.size === 4,
+  "1-hop neighborhood selects direct inbound/outbound peers only",
+);
+check(
+  searchTopologyDiagram(extendedDiag, "api.rr88.test").matchedNodeIds.has("p-nginx"),
+  "search finds node by domain",
+);
+check(
+  searchTopologyDiagram(extendedDiag, ":27017").matchedNodeIds.has("p-db"),
+  "search finds node by port",
+);
+check(
+  searchTopologyDiagram(extendedDiag, "external").matchedNodeIds.has("p-ext"),
+  "search finds external nodes by keyword",
+);
+check(
+  searchTopologyDiagram(extendedDiag, "env:MONGO_URI").matchedEdgeIds.has("e3"),
+  "search finds edge by evidence",
+);
+
+// 19. Flexible single & batch JSON import + secret stripping
+const rawWithSecret = {
+  ...extendedDiag,
+  nodes: [
+    ...extendedDiag.nodes.slice(0, 1).map((n) => ({
+      ...n,
+      metadata: { cwd: "/opt/nginx", password: "leaked", api_key: "secret" },
+    })),
+    ...extendedDiag.nodes.slice(1),
+  ],
+};
+const batchImported = importTopologiesFromJson([rawWithSecret, messy], hosts);
+check(batchImported.length === 2, "batch import accepts raw JSON array");
+check(
+  batchImported[0].category === "RR88" &&
+    batchImported[0].nodes[0].metadata?.cwd === "/opt/nginx" &&
+    !("password" in (batchImported[0].nodes[0].metadata ?? {})) &&
+    !("api_key" in (batchImported[0].nodes[0].metadata ?? {})),
+  "import preserves extended fields and strips secret metadata keys",
+);
+
+// 20. Large-scale stress test: 135 nodes & 320 edges (auto-layout + routing + SVG dark/light)
+const bigNodes: TopologyNode[] = [];
+const bigEdges: TopologyDiagram["edges"] = [];
+const bigGroups: TopologyGroup[] = [
+  { id: "big-vps", title: "Big VPS", kind: "vps", color: "#38bdf8", x: 0, y: 0, width: 400, height: 300 },
+  { id: "big-db", title: "DB Cluster", kind: "vps", color: "#10b981", x: 0, y: 0, width: 400, height: 300 },
+  { id: "big-ext", title: "EXTERNAL", kind: "external", color: "#f43f5e", x: 0, y: 0, width: 400, height: 300 },
+];
+for (let i = 0; i < 135; i += 1) {
+  const gid = i < 100 ? "big-vps" : i < 125 ? "big-db" : "big-ext";
+  bigNodes.push({
+    id: `bn-${i}`,
+    kind: gid === "big-ext" ? "external" : "process",
+    role: gid === "big-ext" ? "external" : gid === "big-db" ? "db" : i % 3 === 0 ? "fe" : "be",
+    runtime: gid === "big-ext" ? "external" : i % 2 === 0 ? "pm2" : "docker",
+    env: i % 10 === 0 ? "staging" : "prod",
+    ports: [3000 + i],
+    domains: i % 5 === 0 ? [`svc-${i}.example.com`, `alt-${i}.example.com`] : undefined,
+    label: `service-${i}`,
+    subtitle: "",
+    groupId: gid,
+    x: 0,
+    y: 0,
+  });
+}
+for (let i = 0; i < 320; i += 1) {
+  const s = i % 135;
+  const t = (i * 7 + 13) % 135;
+  if (s === t) continue;
+  bigEdges.push({
+    id: `be-${i}`,
+    sourceNodeId: `bn-${s}`,
+    targetNodeId: `bn-${t}`,
+    label: `edge-${i}`,
+    protocol: "http",
+    port: 3000 + t,
+    direction: "forward",
+    style: "solid",
+    color: "#38bdf8",
+  });
+}
+const bigDiagram: TopologyDiagram = {
+  id: "topo:big",
+  name: "Scale 135n 320e",
+  description: "",
+  category: "Scale",
+  groups: bigGroups,
+  nodes: bigNodes,
+  edges: bigEdges,
+  showAutoRoutes: false,
+  createdDate: 1,
+  updatedDate: 1,
+};
+
+const t0 = Date.now();
+const bigArranged = autoArrangeTopology(bigDiagram, hosts);
+const bigGeoms = computeAllEdgeGeometries(bigArranged.edges, bigArranged.nodes);
+const elapsedMs = Date.now() - t0;
+check(bigGeoms.size === bigEdges.length, `routed all ${bigEdges.length} edges on 135-node graph`);
+check(elapsedMs < 2000, `large layout + routing took ${elapsedMs}ms (< 2000ms)`);
+const bigVpsGroup = bigArranged.groups.find((g) => g.id === "big-vps")!;
+check(
+  bigVpsGroup.width > bigVpsGroup.height * 0.8,
+  "large cluster (>20 nodes) uses compact multi-column grid",
+);
+
+const darkSvg = buildTopologySvg(smallArranged, hosts, [], {
+  themeMode: "dark",
+  bgHex: "#0b0e14",
+  cardHex: "#101520",
+  borderHex: "#232f46",
+  fgHex: "#f1f5f9",
+  mutedFgHex: "#94a3b8",
+});
+const lightSvg = buildTopologySvg(bigArranged, hosts, [], {
+  themeMode: "light",
+  bgHex: "#f8fafc",
+  cardHex: "#ffffff",
+  borderHex: "#cbd5e1",
+  fgHex: "#0f172a",
+  mutedFgHex: "#64748b",
+});
+check(darkSvg.svg.includes("<svg") && darkSvg.svg.includes("RR88"), "dark SVG renders small extended diagram");
+check(lightSvg.svg.includes("<svg") && lightSvg.svg.includes("Scale 135n 320e"), "light SVG renders 135-node diagram");
+check(!lightSvg.svg.includes("edge-0"), "SVG auto-hides edge labels on dense 320-edge diagram");
 
 console.log("topology.check.ts passed");

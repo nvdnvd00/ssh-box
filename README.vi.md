@@ -131,9 +131,9 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
   <img alt="Sơ đồ Cluster Topology Map với cụm nhóm dính kết, luồng gói tin động, lớp ProxyJump / Port Forwarding và thẻ Auto-Map Servers" src="docs/readme/feature-topology-dark.svg" width="100%" />
 </picture>
 
-- **Không gian sơ đồ hạ tầng trực quan:** Xây dựng bản đồ cụm máy chủ trong mục **Tài nguyên** với cụm nhóm dính kết (sticky clusters), thẻ máy và biểu tượng dịch vụ có sẵn (`Internet`, `Load Balancer`, `Firewall`, `Gateway`, `Database`, `Cache`, `Storage`, `Service`).
-- **Tự động phủ đường đi (Auto-Routes):** Hiển thị trực tiếp các tuyến **SSH Jump (`ProxyJump`)** và **Port Forwarding** lên bản đồ với mũi tên cong/thẳng/vuông góc kéo neo tự do.
-- **Tự động dựng sơ đồ 1 chạm:** Quét các phiên kết nối đang mở để gợi ý thêm node và liên kết mới—luôn hiển thị bản xem trước để bạn duyệt trước khi cập nhật. Hỗ trợ xuất/nhập bản đồ dạng JSON.
+- **Sơ đồ kiến trúc mức tiến trình & Cluster:** Gom các tiến trình/container chung 1 VPS thành cluster (`vps`, `cross-vps`, `external`, `logical` kèm phụ đề CPU/RAM/IP, viền liền/nét đứt, mở SSH nhanh), hỗ trợ node `machine`, `service`, `process`, và `External` với thanh màu theo `role`, badge `runtime`/`env`, chip `:ports` và domain.
+- **Điều hướng mật độ cao & Auto-Layout thông minh:** Làm việc mượt với 30–60 sơ đồ và map 130+ node / 300+ edge nhờ **1-hop highlight**, chế độ **Focus-only edges**, tự ẩn nhãn cạnh khi quá dày, **Auto-Layout** theo tầng `role` / lưới gọn nhiều cột cho cluster lớn, **Fit to Screen** tránh đè UI nổi, sidebar gom nhóm `category`, tìm kiếm toàn cục và lọc nhanh (`Có External`, `Xuyên VPS`, `Staging/Test`, `Có Note`).
+- **Inspector 2 tab (Chi tiết / Ghi chú Markdown) & Xuất/Nhập:** Xem đầy đủ metadata, danh sách domain (tìm/copy nhanh), liên kết Inbound/Outbound nhảy focus, và ghi chú Markdown tự lưu cho từng Node/Edge/Group/Topology (đồng bộ qua Git, tương thích ngược hoàn toàn với file `kind: "machine"` cũ). Hỗ trợ **tự động dựng sơ đồ 1 chạm**, **Import JSON đơn/batch** và **Export SVG/PNG** theo theme.
 
 <br />
 

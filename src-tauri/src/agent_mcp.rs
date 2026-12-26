@@ -3447,13 +3447,11 @@ mod tests {
             id: "topo:prod".into(),
             name: "Prod".into(),
             description: "saved".into(),
-            nodes: vec![],
-            groups: vec![],
-            edges: vec![],
             show_auto_routes: true,
             created_date: 1,
             updated_date: 1,
             workspace_id: crate::host_store::default_personal_workspace_id(),
+            ..Default::default()
         };
         let active_prod = TopologyDiagram {
             description: "draft".into(),
@@ -3511,7 +3509,6 @@ mod tests {
         let diagram = TopologyDiagram {
             id: "topo:1".into(),
             name: "Prod".into(),
-            description: String::new(),
             workspace_id: crate::host_store::default_personal_workspace_id(),
             groups: vec![crate::resources::TopologyGroup {
                 id: "g-empty".into(),
@@ -3521,6 +3518,7 @@ mod tests {
                 y: 0.0,
                 width: 240.0,
                 height: 160.0,
+                ..Default::default()
             }],
             nodes: vec![
                 crate::resources::TopologyNode {
@@ -3528,42 +3526,29 @@ mod tests {
                     kind: "machine".into(),
                     host_id: Some("h-bastion".into()),
                     label: "bastion".into(),
-                    subtitle: String::new(),
-                    service_icon: None,
-                    x: 0.0,
-                    y: 0.0,
-                    group_id: None,
-                    color: None,
+                    ..Default::default()
                 },
                 crate::resources::TopologyNode {
                     id: "n-a".into(),
                     kind: "machine".into(),
                     host_id: Some("h-app".into()),
                     label: "app-1".into(),
-                    subtitle: String::new(),
-                    service_icon: None,
                     x: 300.0,
-                    y: 0.0,
-                    group_id: None,
-                    color: None,
+                    ..Default::default()
                 },
                 crate::resources::TopologyNode {
                     id: "n-ghost".into(),
                     kind: "machine".into(),
                     host_id: Some("deleted-host".into()),
                     label: "old".into(),
-                    subtitle: String::new(),
-                    service_icon: None,
                     x: 600.0,
-                    y: 0.0,
-                    group_id: None,
-                    color: None,
+                    ..Default::default()
                 },
             ],
-            edges: vec![],
             show_auto_routes: true,
             created_date: 1,
             updated_date: 1,
+            ..Default::default()
         };
         let store = ResourcesStoreData::default();
         let audit = build_topology_audit_json(&diagram, &hosts, &store);

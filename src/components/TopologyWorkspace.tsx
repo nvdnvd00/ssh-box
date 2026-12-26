@@ -1,10 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronRight,
+  Cpu,
   Download,
   Edit3,
+  ExternalLink,
+  Eye,
+  FileImage,
+  FileCode2,
   FolderPlus,
+  Info,
   LayoutGrid,
   MoreHorizontal,
   Network,
@@ -14,6 +23,7 @@ import {
   Search,
   Server,
   Sparkles,
+  StickyNote,
   Trash2,
   Undo2,
   Upload,
@@ -38,18 +48,30 @@ import {
   computeAutoRouteOverlays,
   computeGroupBoundsForNodes,
   computeMinGroupSizeForMembers,
+  countExternalNodes,
+  diagramHasNote,
+  diagramHasStagingOrTest,
+  diagramIsCrossVps,
+  EDGE_LABEL_AUTO_HIDE_THRESHOLD,
   findContainingGroupId,
   fitGroupsToMembers,
   GROUP_MIN_HEIGHT,
   GROUP_MIN_WIDTH,
-  importTopologyFromBundle,
+  importTopologiesFromJson,
   NODE_HEIGHT,
   NODE_WIDTH,
+  ROLE_COLORS,
+  searchTopologyDiagram,
   snapToGrid,
   TOPOLOGY_COLORS,
   TOPOLOGY_SERVICE_PRESETS,
   upsertConnectionBetweenNodes,
 } from "../utils/topology";
+import {
+  buildTopologySvg,
+  svgToPngBase64,
+  TopologySvgTheme,
+} from "../utils/topologyExport";
 import { buildTopologyPreview } from "../utils/topologyAi";
 import { SelectField } from "./SelectField";
 import {
@@ -76,6 +98,8 @@ interface TopologyWorkspaceProps {
   registerApplyProposalHandler?: (fn: ((proposalId: string) => Promise<void>) | null) => void;
 }
 
+type QuickFilterId = "all" | "external" | "crossVps" | "stagingTest" | "hasNote";
+
 const DEFAULT_VIEWPORT: TopologyViewport = { x: 40, y: 40, zoom: 1 };
 const AUTOSAVE_MS = 500;
 const MAX_UNDO_STEPS = 40;
@@ -83,6 +107,23 @@ const UNDO_COALESCE_MS = 600;
 
 function makeId(prefix: string): string {
   return `${prefix}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function readSvgThemeFromDom(): TopologySvgTheme {
+  const root = document.documentElement;
+  const cs = getComputedStyle(root);
+  const scheme = cs.colorScheme || "";
+  const themeId = root.getAttribute("data-app-theme") || "";
+  const isLight =
+    scheme.includes("light") || themeId.includes("light");
+  return {
+    themeMode: isLight ? "light" : "dark",
+    bgHex: cs.getPropertyValue("--background").trim() || (isLight ? "#f8fafc" : "#0b0e14"),
+    cardHex: cs.getPropertyValue("--card").trim() || (isLight ? "#ffffff" : "#101520"),
+    borderHex: cs.getPropertyValue("--border").trim() || (isLight ? "#cbd5e1" : "#232f46"),
+    fgHex: cs.getPropertyValue("--foreground").trim() || (isLight ? "#0f172a" : "#f1f5f9"),
+    mutedFgHex: cs.getPropertyValue("--muted-foreground").trim() || (isLight ? "#64748b" : "#94a3b8"),
+  };
 }
 
 export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
@@ -114,10 +155,18 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
   const [interactionMode, setInteractionMode] = useState<"select" | "pan">(
     "select",
   );
+  const [focusOnlyEdges, setFocusOnlyEdges] = useState<boolean>(
+    () => (topologies[0]?.edges.length ?? 0) > EDGE_LABEL_AUTO_HIDE_THRESHOLD,
+  );
   const [selection, setSelection] = useState<TopologySelection>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [diagramMenuOpen, setDiagramMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<"diagrams" | "palette">("diagrams");
+  const [globalSearch, setGlobalSearch] = useState("");
+  const [quickFilter, setQuickFilter] = useState<QuickFilterId>("all");
+  const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
+  const [searchCursor, setSearchCursor] = useState(0);
   const [paletteSearch, setPaletteSearch] = useState("");
   const [renamingName, setRenamingName] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -147,6 +196,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
   }>({ past: [], future: [], lastCoalesceAt: 0 });
   const prevAiDrawerOpenRef = useRef(aiDrawerOpen);
   const lastFittedProposalIdRef = useRef<string | null>(null);
+  const lastAutoFittedDiagramIdRef = useRef<string | null>(null);
 
   const resetHistory = useCallback(() => {
     historyRef.current = { past: [], future: [], lastCoalesceAt: 0 };
@@ -251,11 +301,14 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       setActiveDiagramId(first.id);
       setDraft(first);
       latestDraftRef.current = first;
+      setFocusOnlyEdges(first.edges.length > EDGE_LABEL_AUTO_HIDE_THRESHOLD);
       setSelection(null);
-      setViewport(DEFAULT_VIEWPORT);
+      lastAutoFittedDiagramIdRef.current = null;
     } else if (!dirtyRef.current && latestDraftRef.current?.id !== found.id) {
       setDraft(found);
       latestDraftRef.current = found;
+      setFocusOnlyEdges(found.edges.length > EDGE_LABEL_AUTO_HIDE_THRESHOLD);
+      lastAutoFittedDiagramIdRef.current = null;
     }
   }, [topologies, activeDiagramId]);
 
@@ -333,6 +386,82 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     mutateDraft(() => next, { history: "skip" });
   }, [mutateDraft]);
 
+  const computeFitViewport = useCallback(
+    (target: TopologyDiagram, reserveInspector = false): TopologyViewport => {
+      const rect = canvasWrapRef.current?.getBoundingClientRect();
+      const cw = Math.max(320, rect?.width ?? 900);
+      const ch = Math.max(240, rect?.height ?? 600);
+      if (target.nodes.length === 0 && target.groups.length === 0) {
+        return DEFAULT_VIEWPORT;
+      }
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const g of target.groups) {
+        minX = Math.min(minX, g.x);
+        minY = Math.min(minY, g.y);
+        maxX = Math.max(maxX, g.x + g.width);
+        maxY = Math.max(maxY, g.y + g.height);
+      }
+      for (const n of target.nodes) {
+        minX = Math.min(minX, n.x);
+        minY = Math.min(minY, n.y);
+        maxX = Math.max(maxX, n.x + NODE_WIDTH);
+        maxY = Math.max(maxY, n.y + NODE_HEIGHT);
+      }
+      // Reserve padding to avoid overlapping floating toolbar, bottom dock/legend, or right Inspector
+      const leftPad = 48;
+      const rightPad = reserveInspector ? 404 : 48;
+      const topPad = 68;
+      const bottomPad = 76;
+      const availW = Math.max(180, cw - leftPad - rightPad);
+      const availH = Math.max(140, ch - topPad - bottomPad);
+      const bw = Math.max(200, maxX - minX);
+      const bh = Math.max(150, maxY - minY);
+      const zoom = Math.min(1.25, Math.max(0.12, Math.min(availW / bw, availH / bh)));
+      const x = leftPad + (availW - bw * zoom) / 2 - minX * zoom;
+      const y = topPad + (availH - bh * zoom) / 2 - minY * zoom;
+      return { x, y, zoom };
+    },
+    [],
+  );
+
+  const handleFitView = useCallback(() => {
+    if (!draft) return;
+    animateViewportTo(computeFitViewport(draft, inspectorOpen));
+  }, [draft, inspectorOpen, computeFitViewport, animateViewportTo]);
+
+  // Auto-fit reliably when opening or switching diagrams
+  useEffect(() => {
+    if (!draft || activeAiProposal) return;
+    if (lastAutoFittedDiagramIdRef.current === draft.id) return;
+    lastAutoFittedDiagramIdRef.current = draft.id;
+    const raf = window.requestAnimationFrame(() => {
+      setViewport(computeFitViewport(draft, false));
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [draft, activeAiProposal, computeFitViewport]);
+
+  const handleJumpToNode = useCallback(
+    (nodeId: string) => {
+      if (!draft) return;
+      const target = draft.nodes.find((n) => n.id === nodeId);
+      if (!target) return;
+      setSelection({ kind: "nodes", ids: [nodeId] });
+      setInspectorOpen(true);
+      const rect = canvasWrapRef.current?.getBoundingClientRect();
+      const cw = rect?.width ?? 900;
+      const ch = rect?.height ?? 600;
+      const usableW = Math.max(260, cw - 396);
+      const targetZoom = Math.min(1.2, Math.max(0.75, viewport.zoom));
+      const x = usableW / 2 - (target.x + NODE_WIDTH / 2) * targetZoom;
+      const y = ch / 2 - (target.y + NODE_HEIGHT / 2) * targetZoom;
+      animateViewportTo({ x, y, zoom: targetZoom });
+    },
+    [draft, viewport.zoom, animateViewportTo],
+  );
+
   const switchDiagram = useCallback(
     async (nextId: string) => {
       if (nextId === activeDiagramId) return;
@@ -344,10 +473,12 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       setActiveDiagramId(target?.id ?? "");
       setDraft(target);
       latestDraftRef.current = target;
+      setFocusOnlyEdges((target?.edges.length ?? 0) > EDGE_LABEL_AUTO_HIDE_THRESHOLD);
       setSelection(null);
       setInspectorOpen(false);
       setRenamingName(null);
-      setViewport(DEFAULT_VIEWPORT);
+      setSearchCursor(0);
+      lastAutoFittedDiagramIdRef.current = null;
       setSaveState("idle");
     },
     [activeDiagramId, persistDiagram, topologies, resetHistory],
@@ -380,8 +511,10 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         setActiveDiagramId(saved.id);
         setDraft(saved);
         latestDraftRef.current = saved;
+        setFocusOnlyEdges(false);
         setSelection(null);
         setInspectorOpen(false);
+        lastAutoFittedDiagramIdRef.current = null;
         setViewport(DEFAULT_VIEWPORT);
       }
     } catch (err) {
@@ -407,8 +540,10 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       setActiveDiagramId(next?.id ?? "");
       setDraft(next);
       latestDraftRef.current = next;
+      setFocusOnlyEdges((next?.edges.length ?? 0) > EDGE_LABEL_AUTO_HIDE_THRESHOLD);
       setSelection(null);
       setInspectorOpen(false);
+      lastAutoFittedDiagramIdRef.current = null;
       setViewport(DEFAULT_VIEWPORT);
     } catch (err) {
       setStatusBanner({ kind: "error", text: String(err) });
@@ -433,50 +568,15 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     };
   }, [viewport]);
 
-  const handleFitView = useCallback(() => {
-    if (!draft) return;
-    const rect = canvasWrapRef.current?.getBoundingClientRect();
-    const cw = rect?.width ?? 900;
-    const ch = rect?.height ?? 600;
-    if (draft.nodes.length === 0 && draft.groups.length === 0) {
-      animateViewportTo(DEFAULT_VIEWPORT);
-      return;
-    }
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const g of draft.groups) {
-      minX = Math.min(minX, g.x);
-      minY = Math.min(minY, g.y);
-      maxX = Math.max(maxX, g.x + g.width);
-      maxY = Math.max(maxY, g.y + g.height);
-    }
-    for (const n of draft.nodes) {
-      minX = Math.min(minX, n.x);
-      minY = Math.min(minY, n.y);
-      maxX = Math.max(maxX, n.x + NODE_WIDTH);
-      maxY = Math.max(maxY, n.y + NODE_HEIGHT);
-    }
-    const pad = 64;
-    const bw = Math.max(200, maxX - minX);
-    const bh = Math.max(150, maxY - minY);
-    const zoom = Math.min(
-      1.25,
-      Math.max(0.35, Math.min((cw - pad * 2) / bw, (ch - pad * 2) / bh)),
-    );
-    const x = (cw - bw * zoom) / 2 - minX * zoom;
-    const y = (ch - bh * zoom) / 2 - minY * zoom;
-    animateViewportTo({ x, y, zoom });
-  }, [draft, animateViewportTo]);
-
   const handleAddGroup = () => {
     if (!draft) return;
     const center = getViewportCenterWorld();
     const newGroup: TopologyGroup = {
       id: makeId("grp"),
-      title: `${t.topoDefaultName} ${draft.groups.length + 1}`,
+      title: `VPS-${draft.groups.length + 1}`,
       color: TOPOLOGY_COLORS[draft.groups.length % TOPOLOGY_COLORS.length],
+      kind: "vps",
+      borderStyle: "solid",
       x: snapToGrid(center.x - 60),
       y: snapToGrid(center.y - 60),
       width: 384,
@@ -484,6 +584,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     };
     mutateDraft((prev) => ({ ...prev, groups: [...prev.groups, newGroup] }));
     setSelection({ kind: "group", id: newGroup.id });
+    setInspectorOpen(true);
   };
 
   const handleGroupSelectedNodes = useCallback(() => {
@@ -498,8 +599,10 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     const groupId = makeId("grp");
     const newGroup: TopologyGroup = {
       id: groupId,
-      title: `${t.topoDefaultName} ${draft.groups.length + 1}`,
+      title: `Cluster ${draft.groups.length + 1}`,
       color: TOPOLOGY_COLORS[draft.groups.length % TOPOLOGY_COLORS.length],
+      kind: "vps",
+      borderStyle: "solid",
       ...bounds,
     };
 
@@ -509,15 +612,18 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       nodes: prev.nodes.map((n) => (idSet.has(n.id) ? { ...n, groupId } : n)),
     }));
     setSelection({ kind: "group", id: groupId });
-    setInspectorOpen(false);
-  }, [draft, selection, t.topoDefaultName, mutateDraft]);
+    setInspectorOpen(true);
+  }, [draft, selection, mutateDraft]);
 
   const handleFitGroupToMembers = useCallback(
     (groupId: string) => {
       if (!draft) return;
       const members = draft.nodes.filter((n) => n.groupId === groupId);
       if (members.length === 0) return;
-      const bounds = computeGroupBoundsForNodes(members);
+      const targetGroup = draft.groups.find((g) => g.id === groupId);
+      const bounds = computeGroupBoundsForNodes(members, {
+        hasSubtitle: Boolean(targetGroup?.subtitle?.trim()),
+      });
       mutateDraft((prev) => ({
         ...prev,
         groups: prev.groups.map((g) =>
@@ -537,7 +643,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         (n) => n.kind === "machine" && n.hostId === hostId,
       );
       if (existing) {
-        setSelection({ kind: "nodes", ids: [existing.id] });
+        handleJumpToNode(existing.id);
         return;
       }
       const pos =
@@ -560,7 +666,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       mutateDraft((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
       setSelection({ kind: "nodes", ids: [newNode.id] });
     },
-    [draft, hosts, getViewportCenterWorld, mutateDraft],
+    [draft, hosts, getViewportCenterWorld, mutateDraft, handleJumpToNode],
   );
 
   const handlePlaceService = useCallback(
@@ -590,6 +696,50 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       setSelection({ kind: "nodes", ids: [newNode.id] });
     },
     [draft, language, getViewportCenterWorld, mutateDraft],
+  );
+
+  const handlePlaceTypedNode = useCallback(
+    (kind: "process" | "external") => {
+      if (!draft) return;
+      const pos = getViewportCenterWorld();
+      const groupId = findContainingGroupId(pos, draft.groups);
+      const newNode: TopologyNode =
+        kind === "process"
+          ? {
+              id: makeId("proc"),
+              kind: "process",
+              hostId: null,
+              label: "app-service",
+              subtitle: "",
+              runtime: "pm2",
+              role: "be",
+              env: "prod",
+              ports: [3000],
+              x: pos.x,
+              y: pos.y,
+              groupId,
+              color: ROLE_COLORS.be,
+            }
+          : {
+              id: makeId("ext"),
+              kind: "external",
+              hostId: null,
+              label: "external-target",
+              subtitle: "",
+              runtime: "external",
+              role: "external",
+              env: "external",
+              note: t.topoExternalDefaultWarning,
+              x: pos.x,
+              y: pos.y,
+              groupId,
+              color: ROLE_COLORS.external,
+            };
+      mutateDraft((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
+      setSelection({ kind: "nodes", ids: [newNode.id] });
+      setInspectorOpen(true);
+    },
+    [draft, getViewportCenterWorld, mutateDraft, t.topoExternalDefaultWarning],
   );
 
   const handleAddFolderAsCluster = (folderName: string, folderHosts: HostEntry[]) => {
@@ -625,6 +775,8 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       id: groupId,
       title: folderName,
       color: TOPOLOGY_COLORS[draft.groups.length % TOPOLOGY_COLORS.length],
+      kind: "vps",
+      borderStyle: "solid",
       x: baseX,
       y: baseY,
       width,
@@ -743,7 +895,6 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     else if (selection.kind === "group") handleDeleteGroup(selection.id);
   }, [selection, handleDeleteNodes, handleDeleteEdge, handleDeleteGroup]);
 
-  // Canvas keyboard shortcuts (ignore when typing inside inputs/textareas/selects).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const el = document.activeElement;
@@ -830,19 +981,76 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     handleDeleteSelection,
   ]);
 
+  const safeDiagramSlug = (name: string) =>
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "topology";
+
   const handleExportJson = async () => {
     if (!draft) return;
     setStatusBanner(null);
     try {
       const bundle = buildTopologyExportBundle(draft, hosts);
-      const safeName =
-        draft.name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "") || "topology";
       const saved = await invoke<boolean>("export_topology_file", {
         payload: bundle,
-        fileName: `ssh-box-topology-${safeName}.json`,
+        fileName: `ssh-box-topology-${safeDiagramSlug(draft.name)}.json`,
+      });
+      if (saved) {
+        setStatusBanner({ kind: "info", text: t.topoExportSuccess });
+      }
+    } catch (err) {
+      setStatusBanner({ kind: "error", text: String(err) });
+    }
+  };
+
+  const handleExportSvg = async () => {
+    if (!draft) return;
+    setStatusBanner(null);
+    try {
+      const auto = computeAutoRouteOverlays(
+        draft.nodes,
+        hosts,
+        resources.portForwardingRules,
+      );
+      const { svg } = buildTopologySvg(draft, hosts, auto, readSvgThemeFromDom());
+      const saved = await invoke<boolean>("export_topology_asset", {
+        content: svg,
+        encoding: "utf8",
+        fileName: `ssh-box-topology-${safeDiagramSlug(draft.name)}.svg`,
+        filterName: "SVG",
+        extension: "svg",
+      });
+      if (saved) {
+        setStatusBanner({ kind: "info", text: t.topoExportSuccess });
+      }
+    } catch (err) {
+      setStatusBanner({ kind: "error", text: String(err) });
+    }
+  };
+
+  const handleExportPng = async () => {
+    if (!draft) return;
+    setStatusBanner(null);
+    try {
+      const auto = computeAutoRouteOverlays(
+        draft.nodes,
+        hosts,
+        resources.portForwardingRules,
+      );
+      const { svg, width, height } = buildTopologySvg(
+        draft,
+        hosts,
+        auto,
+        readSvgThemeFromDom(),
+      );
+      const pngBase64 = await svgToPngBase64(svg, width, height);
+      const saved = await invoke<boolean>("export_topology_asset", {
+        content: pngBase64,
+        encoding: "base64",
+        fileName: `ssh-box-topology-${safeDiagramSlug(draft.name)}.png`,
+        filterName: "PNG",
+        extension: "png",
       });
       if (saved) {
         setStatusBanner({ kind: "info", text: t.topoExportSuccess });
@@ -853,25 +1061,42 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
+    if (files.length === 0) return;
     setStatusBanner(null);
     try {
-      const parsed = JSON.parse(await file.text());
-      const imported = importTopologyFromBundle(parsed, hosts);
-      const nextStore = await invoke<ResourcesStoreData>("save_topology", {
-        diagram: imported,
+      const importedDiagrams: TopologyDiagram[] = [];
+      for (const file of files) {
+        const parsed = JSON.parse(await file.text());
+        const list = importTopologiesFromJson(parsed, hosts);
+        importedDiagrams.push(...list);
+      }
+      if (importedDiagrams.length === 0) {
+        throw new Error("No valid topology diagrams found");
+      }
+      const nextStore = await invoke<ResourcesStoreData>("save_topologies_batch", {
+        diagrams: importedDiagrams,
       });
       onUpdateResources(nextStore);
-      setActiveDiagramId(imported.id);
-      setDraft(imported);
-      latestDraftRef.current = imported;
+      const first = importedDiagrams[0];
+      resetHistory();
+      setActiveDiagramId(first.id);
+      setDraft(first);
+      latestDraftRef.current = first;
+      setFocusOnlyEdges(first.edges.length > EDGE_LABEL_AUTO_HIDE_THRESHOLD);
       setSelection(null);
       setInspectorOpen(false);
+      lastAutoFittedDiagramIdRef.current = null;
       setStatusBanner({
         kind: "info",
-        text: t.topoImportSuccess.replace("{name}", imported.name),
+        text:
+          importedDiagrams.length === 1
+            ? t.topoImportSuccess.replace("{name}", first.name)
+            : t.topoImportBatchSuccess.replace(
+                "{n}",
+                String(importedDiagrams.length),
+              ),
       });
     } catch (err) {
       setStatusBanner({ kind: "error", text: String(err) });
@@ -922,6 +1147,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
             latestDraftRef.current = saved;
             setSelection(null);
             setInspectorOpen(false);
+            lastAutoFittedDiagramIdRef.current = null;
           }
           onApplyAiProposal?.(proposalId);
         } catch (err) {
@@ -953,7 +1179,6 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     return () => registerApplyProposalHandler(null);
   }, [registerApplyProposalHandler, handleApplyPreview]);
 
-  // Auto-collapse Left Palette once when AI drawer opens on narrow screens (< 1280px).
   useEffect(() => {
     if (!prevAiDrawerOpenRef.current && aiDrawerOpen && window.innerWidth < 1280) {
       setPaletteOpen(false);
@@ -961,7 +1186,6 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     prevAiDrawerOpenRef.current = aiDrawerOpen;
   }, [aiDrawerOpen]);
 
-  // Close floating Inspector and fit viewport smoothly to changed elements on new AI preview.
   useEffect(() => {
     if (!activePreview) {
       lastFittedProposalIdRef.current = null;
@@ -1023,14 +1247,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     const bh = Math.max(150, maxY - minY);
     const zoom = Math.min(
       1.15,
-      Math.max(0.35, Math.min((cw - pad * 2) / bw, (ch - pad * 2) / bh)),
+      Math.max(0.15, Math.min((cw - pad * 2) / bw, (ch - pad * 2) / bh)),
     );
     const x = (cw - bw * zoom) / 2 - minX * zoom;
     const y = (ch - bh * zoom) / 2 - minY * zoom;
     window.requestAnimationFrame(() => animateViewportTo({ x, y, zoom }));
   }, [activePreview, animateViewportTo]);
 
-  // Debounced sync of active Topology context to AgentBridge when AI drawer is open.
   useEffect(() => {
     if (!onSyncTopologyContext || !aiDrawerOpen) return;
     const handle = window.setTimeout(() => {
@@ -1089,22 +1312,100 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
   }, [hosts, paletteSearch]);
 
+  // Precompute metadata, global search matches, and filter counts across ALL diagrams
+  const diagramIndex = useMemo(() => {
+    const counts = {
+      all: topologies.length,
+      external: 0,
+      crossVps: 0,
+      stagingTest: 0,
+      hasNote: 0,
+    };
+    const items = topologies.map((orig) => {
+      const d = draft && orig.id === draft.id ? draft : orig;
+      const extCount = countExternalNodes(d);
+      const isCross = diagramIsCrossVps(d);
+      const hasStg = diagramHasStagingOrTest(d);
+      const hasNote = diagramHasNote(d);
+      if (extCount > 0) counts.external += 1;
+      if (isCross) counts.crossVps += 1;
+      if (hasStg) counts.stagingTest += 1;
+      if (hasNote) counts.hasNote += 1;
+      const search = searchTopologyDiagram(d, globalSearch);
+      return { diagram: d, extCount, isCross, hasStg, hasNote, search };
+    });
+    return { counts, items };
+  }, [topologies, draft, globalSearch]);
+
+  const existingCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of diagramIndex.items) {
+      const cat = item.diagram.category?.trim();
+      if (cat) set.add(cat);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [diagramIndex.items]);
+
+  const categorizedDiagrams = useMemo(() => {
+    const groups = new Map<string, typeof diagramIndex.items>();
+    for (const item of diagramIndex.items) {
+      if (quickFilter === "external" && item.extCount === 0) continue;
+      if (quickFilter === "crossVps" && !item.isCross) continue;
+      if (quickFilter === "stagingTest" && !item.hasStg) continue;
+      if (quickFilter === "hasNote" && !item.hasNote) continue;
+      if (globalSearch.trim() && !item.search.matched) continue;
+      const cat = item.diagram.category?.trim() || t.topoUncategorized;
+      const list = groups.get(cat) ?? [];
+      list.push(item);
+      groups.set(cat, list);
+    }
+    return Array.from(groups.entries()).sort(([a], [b]) => {
+      if (a === t.topoUncategorized) return 1;
+      if (b === t.topoUncategorized) return -1;
+      return a.localeCompare(b);
+    });
+  }, [diagramIndex.items, quickFilter, globalSearch, t.topoUncategorized]);
+
+  const activeSearchResult = useMemo(() => {
+    if (!draft || !globalSearch.trim()) return null;
+    return searchTopologyDiagram(draft, globalSearch);
+  }, [draft, globalSearch]);
+
+  const matchedNodeIdList = useMemo(
+    () =>
+      activeSearchResult ? Array.from(activeSearchResult.matchedNodeIds) : [],
+    [activeSearchResult],
+  );
+
   const diagramOptions = useMemo(
-    () => topologies.map((d) => ({ value: d.id, label: d.name })),
+    () =>
+      topologies.map((d) => ({
+        value: d.id,
+        label: d.category ? `${d.category} · ${d.name}` : d.name,
+      })),
     [topologies],
   );
+
+  const filterChips: { id: QuickFilterId; label: string; count: number }[] = [
+    { id: "all", label: t.topoFilterAll, count: diagramIndex.counts.all },
+    { id: "external", label: t.topoFilterExternal, count: diagramIndex.counts.external },
+    { id: "crossVps", label: t.topoFilterCrossVps, count: diagramIndex.counts.crossVps },
+    { id: "stagingTest", label: t.topoFilterStagingTest, count: diagramIndex.counts.stagingTest },
+    { id: "hasNote", label: t.topoFilterHasNote, count: diagramIndex.counts.hasNote },
+  ];
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-background text-foreground">
       <input
         ref={fileInputRef}
         type="file"
+        multiple
         accept="application/json,.json"
         className="hidden"
         onChange={handleImportFile}
       />
 
-      {/* Slim Top Toolbar (no horizontal scroll; infrequent actions live in ⋯ menu, draw/zoom live in bottom dock) */}
+      {/* Top Toolbar */}
       <div className="px-3 py-2 border-b border-border bg-card/90 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <button
@@ -1115,13 +1416,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 ? "bg-primary/15 text-primary border-primary/40"
                 : "bg-secondary/70 text-muted-foreground border-border/80 hover:text-foreground"
             }`}
-            title={t.topoPaletteMachines}
+            title={t.topoTabDiagrams}
           >
             <PanelLeft className="w-4 h-4" />
           </button>
 
           {topologies.length > 0 && renamingName === null && (
-            <div className="w-36 sm:w-48 min-w-0">
+            <div className="w-40 sm:w-56 min-w-0">
               <SelectField
                 value={draft?.id ?? ""}
                 options={diagramOptions}
@@ -1141,7 +1442,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 if (e.key === "Enter") handleCommitRename();
                 if (e.key === "Escape") setRenamingName(null);
               }}
-              className="h-8 w-36 sm:w-48 px-2.5 rounded-xl bg-input border border-primary/60 text-xs text-foreground focus:outline-none"
+              className="h-8 w-40 sm:w-56 px-2.5 rounded-xl bg-input border border-primary/60 text-xs text-foreground focus:outline-none"
             />
           )}
 
@@ -1152,7 +1453,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
             className="h-8 shrink-0 inline-flex items-center gap-1.5 px-2 lg:px-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-95 cursor-pointer transition-all"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden lg:inline whitespace-nowrap">
+            <span className="hidden xl:inline whitespace-nowrap">
               {t.topoNewDiagram}
             </span>
           </button>
@@ -1168,7 +1469,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
               title={t.topoSaved}
             >
               <Check className="w-3 h-3" />
-              <span className="hidden xl:inline">{t.topoSaved}</span>
+              <span className="hidden 2xl:inline">{t.topoSaved}</span>
             </span>
           )}
         </div>
@@ -1200,6 +1501,22 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
               <button
                 type="button"
+                onClick={() => setFocusOnlyEdges((v) => !v)}
+                title={t.topoFocusOnlyEdges}
+                className={`h-8 inline-flex items-center gap-1.5 px-2 xl:px-2.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
+                  focusOnlyEdges
+                    ? "bg-primary/15 text-primary border-primary/40"
+                    : "bg-secondary/70 text-muted-foreground border-border/80 hover:text-foreground"
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden 2xl:inline whitespace-nowrap">
+                  {t.topoFocusOnlyEdges}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() =>
                   mutateDraft((prev) => ({
                     ...prev,
@@ -1209,16 +1526,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 title={t.topoAutoRoutes}
                 className={`h-8 inline-flex items-center gap-1.5 px-2 xl:px-2.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
                   draft.showAutoRoutes
-                    ? "bg-teal-500/15 text-teal-300 border-teal-500/40"
+                    ? "bg-teal-500/15 text-teal-400 border-teal-500/40"
                     : "bg-secondary/70 text-muted-foreground border-border/80 hover:text-foreground"
                 }`}
               >
                 <Waypoints className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline whitespace-nowrap">
-                  {t.topoAutoRoutes}
-                </span>
                 {autoRoutes.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-background/70 text-[10px] font-mono">
+                  <span className="px-1 py-0.2 rounded-full bg-background/70 text-[10px] font-mono">
                     {autoRoutes.length}
                   </span>
                 )}
@@ -1226,9 +1540,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
               <button
                 type="button"
-                onClick={() =>
-                  mutateDraft((prev) => autoArrangeTopology(prev, hosts))
-                }
+                onClick={() => {
+                  const arranged = autoArrangeTopology(draft, hosts);
+                  mutateDraft(() => arranged);
+                  window.requestAnimationFrame(() =>
+                    animateViewportTo(computeFitViewport(arranged, inspectorOpen)),
+                  );
+                }}
                 title={t.topoAutoArrange}
                 className="h-8 inline-flex items-center gap-1.5 px-2 xl:px-2.5 rounded-xl bg-secondary/80 hover:bg-accent text-foreground border border-border/80 text-xs font-medium cursor-pointer"
               >
@@ -1236,6 +1554,28 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 <span className="hidden xl:inline whitespace-nowrap">
                   {t.topoAutoArrange}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (inspectorOpen && !selection) {
+                    setInspectorOpen(false);
+                  } else {
+                    setSelection(null);
+                    setInspectorOpen(true);
+                  }
+                }}
+                title={t.topoDiagramInspector}
+                className={`h-8 w-8 inline-flex items-center justify-center rounded-xl border cursor-pointer transition-colors ${
+                  inspectorOpen && !selection
+                    ? "bg-primary/15 text-primary border-primary/40"
+                    : diagramHasNote(draft)
+                      ? "bg-warning/10 text-warning border-warning/35 hover:bg-warning/15"
+                      : "bg-secondary/80 hover:bg-accent text-foreground border-border/80"
+                }`}
+              >
+                <Info className="w-3.5 h-3.5" />
               </button>
 
               {onToggleAiDrawer && (
@@ -1270,7 +1610,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   <MoreHorizontal className="w-4 h-4" />
                 </button>
                 {diagramMenuOpen && (
-                  <div className="absolute right-0 top-10 w-44 rounded-xl bg-popover border border-border shadow-xl py-1 z-50 text-xs">
+                  <div className="absolute right-0 top-10 w-48 rounded-xl bg-popover border border-border shadow-xl py-1 z-50 text-xs">
                     <button
                       type="button"
                       onClick={() => {
@@ -1303,6 +1643,28 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     >
                       <Download className="w-3.5 h-3.5 text-muted-foreground" />
                       <span>{t.topoExportJson}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDiagramMenuOpen(false);
+                        void handleExportSvg();
+                      }}
+                      className="w-full px-3 py-2 flex items-center gap-2 hover:bg-secondary text-foreground cursor-pointer text-left"
+                    >
+                      <FileCode2 className="w-3.5 h-3.5 text-muted-foreground" />
+                      <span>{t.topoExportSvg}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDiagramMenuOpen(false);
+                        void handleExportPng();
+                      }}
+                      className="w-full px-3 py-2 flex items-center gap-2 hover:bg-secondary text-foreground cursor-pointer text-left"
+                    >
+                      <FileImage className="w-3.5 h-3.5 text-muted-foreground" />
+                      <span>{t.topoExportPng}</span>
                     </button>
                     <div className="my-1 border-t border-border/70" />
                     <button
@@ -1401,125 +1763,355 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         </div>
       ) : (
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Left Palette */}
+          {/* Left Sidebar (Diagrams Browser + Palette) */}
           {paletteOpen && (
-            <aside className="w-[252px] shrink-0 border-r border-border bg-card flex flex-col min-h-0">
-              <div className="p-3 border-b border-border/70 shrink-0">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={paletteSearch}
-                    onChange={(e) => setPaletteSearch(e.target.value)}
-                    placeholder={t.topoPaletteSearch}
-                    className="w-full h-8 pl-8 pr-2.5 rounded-xl bg-input border border-border text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary/60"
-                  />
-                </div>
+            <aside className="w-[272px] shrink-0 border-r border-border bg-card flex flex-col min-h-0">
+              <div className="p-2 border-b border-border/70 flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSidebarTab("diagrams")}
+                  className={`flex-1 h-7 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                    sidebarTab === "diagrams"
+                      ? "bg-primary/15 text-primary border border-primary/35"
+                      : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                  }`}
+                >
+                  {t.topoTabDiagrams} ({topologies.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSidebarTab("palette")}
+                  className={`flex-1 h-7 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
+                    sidebarTab === "palette"
+                      ? "bg-primary/15 text-primary border border-primary/35"
+                      : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+                  }`}
+                >
+                  {t.topoTabPalette}
+                </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3 space-y-4">
-                <div className="space-y-2">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1">
-                    {t.topoPaletteMachines}
-                  </div>
-                  {groupedPaletteHosts.map(([folder, folderHosts]) => (
-                    <div key={folder} className="space-y-1">
-                      <div className="flex items-center justify-between gap-1 px-1">
-                        <span className="text-[11px] font-medium text-muted-foreground truncate">
-                          {folder}
-                        </span>
+              {sidebarTab === "diagrams" ? (
+                <div className="flex-1 flex flex-col min-h-0">
+                  <div className="p-2.5 space-y-2 border-b border-border/70 shrink-0">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={globalSearch}
+                        onChange={(e) => {
+                          setGlobalSearch(e.target.value);
+                          setSearchCursor(0);
+                        }}
+                        placeholder={t.topoGlobalSearch}
+                        className="w-full h-8 pl-8 pr-7 rounded-xl bg-input border border-border text-[11.5px] text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary/60"
+                      />
+                      {globalSearch && (
                         <button
                           type="button"
-                          onClick={() =>
-                            handleAddFolderAsCluster(folder, folderHosts)
-                          }
-                          title={t.topoAddFolderCluster}
-                          className="p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-primary cursor-pointer shrink-0"
+                          onClick={() => {
+                            setGlobalSearch("");
+                            setSearchCursor(0);
+                          }}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
                         >
-                          <FolderPlus className="w-3.5 h-3.5" />
+                          <X className="w-3 h-3" />
                         </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {filterChips.map((chip) => {
+                        const active = quickFilter === chip.id;
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() => setQuickFilter(chip.id)}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border cursor-pointer transition-colors ${
+                              active
+                                ? "bg-primary/15 text-primary border-primary/40"
+                                : "bg-secondary/60 text-muted-foreground border-border/70 hover:text-foreground"
+                            }`}
+                          >
+                            <span>{chip.label}</span>
+                            <span className="font-mono text-[9px] opacity-80">
+                              {chip.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-2 space-y-2">
+                    {categorizedDiagrams.length === 0 ? (
+                      <div className="p-4 text-center text-[11px] text-muted-foreground">
+                        {t.topoNoMatchingDiagrams}
                       </div>
-                      <div className="space-y-1">
-                        {folderHosts.map((h) => {
-                          const onMap = placedHostIds.has(h.id);
-                          return (
-                            <div
-                              key={h.id}
-                              draggable={!onMap}
-                              onDragStart={(e) => {
-                                e.dataTransfer.setData(
-                                  "application/x-sshbox-machine",
-                                  h.id,
-                                );
-                                e.dataTransfer.effectAllowed = "copy";
-                              }}
-                              onClick={() => handlePlaceMachine(h.id)}
-                              className={`flex items-center gap-2 px-2 py-1.5 rounded-xl border text-xs cursor-pointer transition-colors ${
-                                onMap
-                                  ? "bg-secondary/40 border-border/50 text-muted-foreground hover:border-primary/40"
-                                  : "bg-background/60 border-border/80 text-foreground hover:border-primary/50"
-                              }`}
+                    ) : (
+                      categorizedDiagrams.map(([category, items]) => {
+                        const collapsed = Boolean(collapsedCategories[category]);
+                        return (
+                          <div key={category} className="space-y-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCollapsedCategories((prev) => ({
+                                  ...prev,
+                                  [category]: !prev[category],
+                                }))
+                              }
+                              className="w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg hover:bg-secondary/60 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground cursor-pointer"
                             >
-                              <Server className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                              <div className="min-w-0 flex-1">
-                                <div className="font-medium truncate">
-                                  {h.alias}
-                                </div>
-                                <div className="text-[10px] font-mono text-muted-foreground truncate">
-                                  {h.hostname}
-                                </div>
+                              <span className="flex items-center gap-1 min-w-0">
+                                {collapsed ? (
+                                  <ChevronRight className="w-3 h-3 shrink-0" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3 shrink-0" />
+                                )}
+                                <span className="truncate">{category}</span>
+                              </span>
+                              <span className="font-mono text-[10px] shrink-0">
+                                {items.length}
+                              </span>
+                            </button>
+
+                            {!collapsed && (
+                              <div className="space-y-1 pl-1">
+                                {items.map(
+                                  ({
+                                    diagram: item,
+                                    extCount,
+                                    hasNote,
+                                    search,
+                                  }) => {
+                                    const active = item.id === draft?.id;
+                                    return (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        onClick={() => void switchDiagram(item.id)}
+                                        className={`w-full text-left px-2.5 py-2 rounded-xl border cursor-pointer transition-colors space-y-1 ${
+                                          active
+                                            ? "bg-primary/12 border-primary/40 text-foreground"
+                                            : "bg-background/50 border-border/70 text-foreground hover:border-primary/40"
+                                        }`}
+                                      >
+                                        <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                          <span className="text-xs font-semibold truncate flex-1">
+                                            {item.name}
+                                          </span>
+                                          {hasNote && (
+                                            <StickyNote className="w-3 h-3 text-warning shrink-0" />
+                                          )}
+                                        </div>
+                                        <div className="flex items-center gap-1.5 flex-wrap text-[9.5px] font-mono">
+                                          <span className="px-1.5 py-0.2 rounded bg-secondary text-muted-foreground tabular-nums">
+                                            {item.nodes.length}n · {item.edges.length}e
+                                          </span>
+                                          {extCount > 0 && (
+                                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-danger/12 text-danger border border-danger/30 font-semibold">
+                                              <AlertTriangle className="w-2.5 h-2.5" />
+                                              {extCount}
+                                            </span>
+                                          )}
+                                          {globalSearch.trim() && search.matchCount > 0 && (
+                                            <span className="px-1.5 py-0.2 rounded bg-warning/15 text-warning border border-warning/35 font-semibold">
+                                              {t.topoSearchMatchPill.replace(
+                                                "{n}",
+                                                String(search.matchCount),
+                                              )}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </button>
+                                    );
+                                  },
+                                )}
                               </div>
-                              {onMap ? (
-                                <Check
-                                  className="w-3.5 h-3.5 text-emerald-400 shrink-0"
-                                  aria-label={t.topoAlreadyOnMap}
-                                />
-                              ) : (
-                                <Plus className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                              )}
-                            </div>
-                          );
-                        })}
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex-1 flex flex-col min-h-0">
+                  <div className="p-2.5 border-b border-border/70 shrink-0 space-y-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={paletteSearch}
+                        onChange={(e) => setPaletteSearch(e.target.value)}
+                        placeholder={t.topoPaletteSearch}
+                        className="w-full h-8 pl-8 pr-2.5 rounded-xl bg-input border border-border text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary/60"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handlePlaceTypedNode("process")}
+                        className="h-8 inline-flex items-center justify-center gap-1.5 px-2 rounded-lg bg-primary/12 hover:bg-primary/20 text-primary border border-primary/30 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Cpu className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{t.topoAddProcess}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePlaceTypedNode("external")}
+                        className="h-8 inline-flex items-center justify-center gap-1.5 px-2 rounded-lg bg-danger/10 hover:bg-danger/20 text-danger border border-danger/35 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{t.topoAddExternal}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-3 space-y-4">
+                    <div className="space-y-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1">
+                        {t.topoPaletteMachines}
+                      </div>
+                      {groupedPaletteHosts.map(([folder, folderHosts]) => (
+                        <div key={folder} className="space-y-1">
+                          <div className="flex items-center justify-between gap-1 px-1">
+                            <span className="text-[11px] font-medium text-muted-foreground truncate">
+                              {folder}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAddFolderAsCluster(folder, folderHosts)
+                              }
+                              title={t.topoAddFolderCluster}
+                              className="p-1 rounded-md hover:bg-secondary text-muted-foreground hover:text-primary cursor-pointer shrink-0"
+                            >
+                              <FolderPlus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="space-y-1">
+                            {folderHosts.map((h) => {
+                              const onMap = placedHostIds.has(h.id);
+                              return (
+                                <div
+                                  key={h.id}
+                                  draggable={!onMap}
+                                  onDragStart={(e) => {
+                                    e.dataTransfer.setData(
+                                      "application/x-sshbox-machine",
+                                      h.id,
+                                    );
+                                    e.dataTransfer.effectAllowed = "copy";
+                                  }}
+                                  onClick={() => handlePlaceMachine(h.id)}
+                                  className={`flex items-center gap-2 px-2 py-1.5 rounded-xl border text-xs cursor-pointer transition-colors ${
+                                    onMap
+                                      ? "bg-secondary/40 border-border/50 text-muted-foreground hover:border-primary/40"
+                                      : "bg-background/60 border-border/80 text-foreground hover:border-primary/50"
+                                  }`}
+                                >
+                                  <Server className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-medium truncate">
+                                      {h.alias}
+                                    </div>
+                                    <div className="text-[10px] font-mono text-muted-foreground truncate">
+                                      {h.hostname}
+                                    </div>
+                                  </div>
+                                  {onMap ? (
+                                    <Check
+                                      className="w-3.5 h-3.5 text-emerald-400 shrink-0"
+                                      aria-label={t.topoAlreadyOnMap}
+                                    />
+                                  ) : (
+                                    <Plus className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-border/70">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1">
+                        {t.topoPaletteServices}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {TOPOLOGY_SERVICE_PRESETS.map((preset) => (
+                          <div
+                            key={preset.icon}
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData(
+                                "application/x-sshbox-service",
+                                preset.icon,
+                              );
+                              e.dataTransfer.effectAllowed = "copy";
+                            }}
+                            onClick={() => handlePlaceService(preset.icon)}
+                            className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-background/60 border border-border/80 hover:border-primary/50 text-[11px] text-foreground cursor-pointer transition-colors"
+                          >
+                            <span style={{ color: preset.color }} className="shrink-0">
+                              {renderTopologyServiceIcon(preset.icon, "w-3.5 h-3.5")}
+                            </span>
+                            <span className="truncate">
+                              {language === "vi" ? preset.labelVi : preset.label}
+                            </span>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  ))}
-                </div>
-
-                <div className="space-y-2 pt-2 border-t border-border/70">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1">
-                    {t.topoPaletteServices}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {TOPOLOGY_SERVICE_PRESETS.map((preset) => (
-                      <div
-                        key={preset.icon}
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData(
-                            "application/x-sshbox-service",
-                            preset.icon,
-                          );
-                          e.dataTransfer.effectAllowed = "copy";
-                        }}
-                        onClick={() => handlePlaceService(preset.icon)}
-                        className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-background/60 border border-border/80 hover:border-primary/50 text-[11px] text-foreground cursor-pointer transition-colors"
-                      >
-                        <span style={{ color: preset.color }} className="shrink-0">
-                          {renderTopologyServiceIcon(preset.icon, "w-3.5 h-3.5")}
-                        </span>
-                        <span className="truncate">
-                          {language === "vi" ? preset.labelVi : preset.label}
-                        </span>
-                      </div>
-                    ))}
                   </div>
                 </div>
-              </div>
+              )}
             </aside>
           )}
 
-          {/* Canvas + Floating Inspector Overlay (zero reflow when selecting nodes!) */}
+          {/* Canvas + Floating Inspector Overlay */}
           <div ref={canvasWrapRef} className="relative flex-1 flex min-w-0 min-h-0 overflow-hidden">
+            {/* Search match pill on canvas */}
+            {!activePreview && matchedNodeIdList.length > 0 && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="absolute top-3 left-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-card/95 border border-warning/45 shadow-md text-[11px] z-30"
+              >
+                <Search className="w-3 h-3 text-warning shrink-0" />
+                <span className="font-semibold text-warning tabular-nums">
+                  {t.topoSearchMatchPill.replace(
+                    "{n}",
+                    String(matchedNodeIdList.length),
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const idx = searchCursor % matchedNodeIdList.length;
+                    handleJumpToNode(matchedNodeIdList[idx]);
+                    setSearchCursor((idx + 1) % matchedNodeIdList.length);
+                  }}
+                  className="px-2 py-0.5 rounded-md bg-warning/15 hover:bg-warning/25 text-warning font-medium cursor-pointer"
+                >
+                  Next →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGlobalSearch("");
+                    setSearchCursor(0);
+                  }}
+                  className="p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
             {activePreview && (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
@@ -1563,6 +2155,8 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
               smoothViewport={smoothViewport}
               interactionMode={interactionMode}
               selection={selection}
+              focusOnlyEdges={focusOnlyEdges}
+              matchedNodeIds={activeSearchResult?.matchedNodeIds}
               language={language}
               onChangeViewport={(next) => {
                 setSmoothViewport(false);
@@ -1571,14 +2165,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
               onChangeInteractionMode={setInteractionMode}
               onSelect={(sel) => {
                 setSelection(sel);
-                // Clicking an existing edge opens Edge Details; dragging/clicking nodes or groups never auto-opens Details.
-                if (!sel) {
-                  setInspectorOpen(false);
-                } else if (sel.kind === "edge") {
+                if (sel?.kind === "edge") {
                   setInspectorOpen(true);
-                } else {
-                  setInspectorOpen(false);
                 }
+              }}
+              onClickBlankCanvas={() => {
+                setSelection(null);
+                setInspectorOpen(false);
               }}
               onOpenNodeDetails={(nodeId) => {
                 setSelection({ kind: "nodes", ids: [nodeId] });
@@ -1674,8 +2267,8 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 }
                 if (result.edgeId) {
                   setSelection({ kind: "edge", id: result.edgeId });
+                  setInspectorOpen(true);
                 }
-                setInspectorOpen(false);
               }}
               onDropMachine={(hostId, x, y) => handlePlaceMachine(hostId, x, y)}
               onDropService={(icon, x, y) => handlePlaceService(icon, x, y)}
@@ -1695,21 +2288,27 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
               onZoomOut={() =>
                 animateViewportTo({
                   ...viewport,
-                  zoom: Math.max(0.35, viewport.zoom / 1.15),
+                  zoom: Math.max(0.12, viewport.zoom / 1.15),
                 })
               }
               onResetZoom={() => animateViewportTo({ ...viewport, zoom: 1 })}
             />
 
-            {/* Right Floating Inspector Overlay (opened explicitly via button or clicking an existing edge) */}
-            {!activePreview && inspectorOpen && selection && draft && (
+            {/* Right Floating Inspector Overlay (Node / Edge / Group / Topology) */}
+            {!activePreview && inspectorOpen && draft && (
               <TopologyInspector
                 diagram={draft}
                 selection={selection}
                 hosts={hosts}
                 proxyProfiles={resources.proxyProfiles}
+                existingCategories={existingCategories}
                 language={language}
                 onClose={() => setInspectorOpen(false)}
+                onUpdateDiagram={(patch) =>
+                  mutateDraft((prev) => ({ ...prev, ...patch }), {
+                    history: "coalesce",
+                  })
+                }
                 onUpdateNode={(nodeId, patch) =>
                   mutateDraft(
                     (prev) => ({
@@ -1766,6 +2365,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 }
                 onFitGroupToMembers={handleFitGroupToMembers}
                 onDeleteGroup={handleDeleteGroup}
+                onJumpToNode={handleJumpToNode}
                 onSaveHostNote={onSaveHostNote}
                 onConnectHost={onConnectHost}
               />

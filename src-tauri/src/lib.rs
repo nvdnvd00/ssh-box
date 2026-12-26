@@ -1032,6 +1032,21 @@ async fn save_topology(
 }
 
 #[tauri::command]
+async fn save_topologies_batch(
+    state: State<'_, AppState>,
+    mut diagrams: Vec<TopologyDiagram>,
+) -> Result<ResourcesStoreData, String> {
+    for diagram in &mut diagrams {
+        diagram.workspace_id =
+            resolve_new_item_workspace_id(diagram.id.trim().is_empty(), &diagram.workspace_id);
+        ensure_workspace_writable(&diagram.workspace_id)?;
+    }
+    let store =
+        resources::upsert_topologies_batch_at(&resources::default_resources_path(), diagrams)?;
+    Ok(enrich_resources(store, &state.ssh_pool))
+}
+
+#[tauri::command]
 async fn delete_topology(
     state: State<'_, AppState>,
     topology_id: String,
@@ -1074,6 +1089,47 @@ async fn export_topology_file(
         .open(picked, opts)
         .map_err(|e| format!("Cannot save to this location: {e}"))?;
     file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+#[tauri::command]
+async fn export_topology_asset(
+    app: tauri::AppHandle,
+    content: String,
+    encoding: String,
+    file_name: String,
+    filter_name: String,
+    extension: String,
+) -> Result<bool, String> {
+    use base64::Engine;
+    use std::io::Write;
+    use tauri_plugin_dialog::DialogExt;
+    use tauri_plugin_fs::FsExt;
+    let bytes = if encoding == "base64" {
+        base64::engine::general_purpose::STANDARD
+            .decode(content.trim())
+            .map_err(|e| format!("Invalid base64 payload: {e}"))?
+    } else if encoding == "utf8" {
+        content.into_bytes()
+    } else {
+        return Err(format!("Unsupported encoding: {encoding}"));
+    };
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .set_file_name(file_name)
+        .add_filter(filter_name, &[extension.as_str()])
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let mut opts = tauri_plugin_fs::OpenOptions::new();
+    opts.read(false).write(true).create(true).truncate(true);
+    let mut file = app
+        .fs()
+        .open(picked, opts)
+        .map_err(|e| format!("Cannot save to this location: {e}"))?;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -2779,8 +2835,10 @@ pub fn run() {
             save_workspace,
             delete_workspace,
             save_topology,
+            save_topologies_batch,
             delete_topology,
             export_topology_file,
+            export_topology_asset,
             save_machine_tag,
             delete_machine_tag,
             save_identity,

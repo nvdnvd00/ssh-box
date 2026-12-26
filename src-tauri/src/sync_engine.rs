@@ -2046,8 +2046,6 @@ mod tests {
         res.topologies.push(TopologyDiagram {
             id: "topo:1".into(),
             name: "Prod".into(),
-            description: String::new(),
-            nodes: vec![],
             groups: vec![TopologyGroup {
                 id: "g1".into(),
                 title: "Core".into(),
@@ -2056,12 +2054,13 @@ mod tests {
                 y: 0.0,
                 width: 100.0,
                 height: 100.0,
+                ..Default::default()
             }],
-            edges: vec![],
             show_auto_routes: true,
             created_date: 1,
             updated_date: 1,
             workspace_id: "team-prod".into(),
+            ..Default::default()
         });
 
         let sshcfg_host = sample_host("sshcfg:local", "team-prod");
@@ -2268,6 +2267,97 @@ mod tests {
             "10.0.1.50"
         );
         assert!(!resolved.merged.machines.contains_key("custom:2"));
+    }
+
+    #[test]
+    fn topology_sync_round_trip_legacy_and_extended_and_secret_scan() {
+        use crate::resources::{TopologyEdge, TopologyMetadataValue, TopologyNode};
+
+        let meta = sample_meta("team-topo");
+        let mut res = ResourcesStoreData::default();
+        let mut metadata = std::collections::BTreeMap::new();
+        metadata.insert("image".into(), TopologyMetadataValue::Single("nginx:1.25".into()));
+        metadata.insert(
+            "evidence".into(),
+            TopologyMetadataValue::List(vec!["nginx:api.example.com".into()]),
+        );
+        res.topologies.push(TopologyDiagram {
+            id: "topo:ext".into(),
+            name: "Extended".into(),
+            category: Some("RR88".into()),
+            note: Some("Architecture notes".into()),
+            tags: Some(vec!["prod".into()]),
+            groups: vec![TopologyGroup {
+                id: "g1".into(),
+                title: "VPS-1".into(),
+                subtitle: Some("8vCPU · 16GB".into()),
+                host_id: Some("custom:1".into()),
+                kind: Some("vps".into()),
+                border_style: Some("solid".into()),
+                note: Some("Cluster note".into()),
+                color: "#38bdf8".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 400.0,
+                height: 300.0,
+            }],
+            nodes: vec![TopologyNode {
+                id: "n1".into(),
+                kind: "process".into(),
+                label: "api".into(),
+                runtime: Some("docker".into()),
+                role: Some("be".into()),
+                env: Some("prod".into()),
+                ports: Some(vec![8080]),
+                domains: Some(vec!["api.example.com".into()]),
+                note: Some("API note".into()),
+                metadata: Some(metadata),
+                group_id: Some("g1".into()),
+                ..Default::default()
+            }],
+            edges: vec![TopologyEdge {
+                id: "e1".into(),
+                source_node_id: "n1".into(),
+                target_node_id: "n2".into(),
+                label: "https".into(),
+                direction: "forward".into(),
+                style: "solid".into(),
+                color: "#38bdf8".into(),
+                routing: "curved".into(),
+                protocol: Some("https".into()),
+                port: Some(443),
+                note: Some("TLS".into()),
+                evidence: Some(vec!["ss:est".into()]),
+                ..Default::default()
+            }],
+            show_auto_routes: true,
+            workspace_id: "team-topo".into(),
+            ..Default::default()
+        });
+
+        let snap = extract_workspace_snapshot(&meta, &[], &res);
+        let mut files = snapshot_to_files(&snap).unwrap();
+        // Inject a legacy topology file without any new optional fields.
+        files.insert(
+            "topologies/topo__legacy.json".into(),
+            r#"{"id":"topo:legacy","name":"Legacy","description":"","nodes":[],"groups":[],"edges":[],"showAutoRoutes":true,"createdDate":1,"updatedDate":1,"workspaceId":"team-topo"}"#.into(),
+        );
+
+        let parsed = files_to_snapshot(&files, &meta).unwrap();
+        assert!(parsed.topologies.contains_key("topo:legacy"));
+        let ext = parsed.topologies.get("topo:ext").unwrap();
+        assert_eq!(ext.category.as_deref(), Some("RR88"));
+        assert_eq!(ext.nodes[0].runtime.as_deref(), Some("docker"));
+        assert_eq!(ext.edges[0].port, Some(443));
+
+        // Secret guard catches secrets accidentally written into topology note/metadata.
+        let mut secret_files = BTreeMap::new();
+        secret_files.insert(
+            "topologies/topo__leak.json".into(),
+            r#"{"id":"topo:leak","note":"password=SuperSecret1234"}"#.into(),
+        );
+        let findings = scan_files_for_secrets(&secret_files, &[]);
+        assert!(!findings.is_empty(), "expected secret guard to flag topology note");
     }
 
     #[test]

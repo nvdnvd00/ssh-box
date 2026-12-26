@@ -9,6 +9,8 @@ import changelogRaw from "../CHANGELOG.md?raw";
 import {
   Activity,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Code2,
   Container,
   Download,
@@ -123,9 +125,23 @@ import {
   PendingAiPrompt,
 } from "./components/AiDrawer";
 import { ResourcesWorkspace } from "./components/ResourcesWorkspace";
+import type { MachinesViewSnapshot } from "./components/MachinesWorkspaceView";
 import { VpsConfigWorkspace } from "./components/VpsConfigWorkspace";
 import { TopologyWorkspace } from "./components/TopologyWorkspace";
 import { DashboardWorkspace } from "./components/DashboardWorkspace";
+import {
+  createNavHistory,
+  getContextualReturnTarget,
+  goBackNav,
+  goForwardNav,
+  peekBackNav,
+  peekForwardNav,
+  pushNav,
+  replaceCurrentNav,
+  type NavHistoryState,
+  type NavLocation,
+  type NavSource,
+} from "./utils/navigationHistory";
 import {
   clearPendingUpdateMeta,
   compareVersions,
@@ -358,15 +374,6 @@ export default function App() {
   // Resource & Dashboard are the core default experience; Terminal is opened on-demand
   const [workspaceView, setWorkspaceView] =
     useState<WorkspaceViewMode>("dashboard");
-  // Remembers which Home screen to return to when leaving a terminal tab
-  const lastHomeViewRef = useRef<WorkspaceViewMode>("dashboard");
-  // ...and which screen the Settings "Back" button returns to
-  const beforeSettingsViewRef = useRef<WorkspaceViewMode>("dashboard");
-  useEffect(() => {
-    if (workspaceView === "terminal") return;
-    lastHomeViewRef.current = workspaceView;
-    if (workspaceView !== "settings") beforeSettingsViewRef.current = workspaceView;
-  }, [workspaceView]);
   const [resourceSubTab, setResourceSubTab] =
     useState<TabResources>("machines");
   const [settingsSection, setSettingsSection] =
@@ -374,9 +381,118 @@ export default function App() {
   const [inspectedHostId, setInspectedHostId] = useState<string | null>(null);
   const [openCreateMachineSignal, setOpenCreateMachineSignal] = useState(0);
 
+  // Unified dual-stack navigation history (includes Terminal tabs)
+  const [navHistory, setNavHistory] = useState<NavHistoryState>(() =>
+    createNavHistory({ view: "dashboard", hostId: null }),
+  );
+  const navHistoryRef = useRef<NavHistoryState>(navHistory);
+  navHistoryRef.current = navHistory;
+
+  // Remembers last Home / non-Settings location for Home button & fallback exit
+  const lastHomeLocationRef = useRef<NavLocation>({
+    view: "dashboard",
+    hostId: null,
+  });
+  const beforeSettingsLocationRef = useRef<NavLocation>({
+    view: "dashboard",
+    hostId: null,
+  });
+
+  // View-state snapshots so returning preserves user context
+  const machinesSnapshotByWorkspaceRef = useRef<
+    Record<string, MachinesViewSnapshot>
+  >({});
+  const vpsStudioByHostRef = useRef<Record<string, import("./types").VpsStudioTab>>({});
+
   // Terminal tabs start empty and are spawned only when SSH-ing into a machine or opening a shell
   const [tabs, setTabs] = useState<WorkspaceTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>("");
+
+  const tabsRef = useRef<WorkspaceTab[]>(tabs);
+  tabsRef.current = tabs;
+  const activeWorkspaceHostsRef = useRef<HostEntry[]>(activeWorkspaceHosts);
+  activeWorkspaceHostsRef.current = activeWorkspaceHosts;
+
+  const isNavLocationValid = useCallback((loc: NavLocation): boolean => {
+    if (loc.view === "terminal") {
+      return tabsRef.current.some((tab) => tab.id === loc.tabId);
+    }
+    if (loc.view === "dashboard") {
+      return (
+        loc.hostId === null ||
+        activeWorkspaceHostsRef.current.some((h) => h.id === loc.hostId)
+      );
+    }
+    return true;
+  }, []);
+
+  const applyNavLocation = useCallback((loc: NavLocation) => {
+    if (loc.view === "dashboard") {
+      setInspectedHostId(loc.hostId);
+      setWorkspaceView("dashboard");
+      return;
+    }
+    if (loc.view === "resources") {
+      if (loc.hostId !== undefined) {
+        setInspectedHostId(loc.hostId);
+      }
+      setResourceSubTab(loc.subTab);
+      setWorkspaceView("resources");
+      return;
+    }
+    if (loc.view === "settings") {
+      setSettingsSection(loc.section);
+      setWorkspaceView("settings");
+      return;
+    }
+    setActiveTabId(loc.tabId);
+    setWorkspaceView("terminal");
+  }, []);
+
+  const navigateTo = useCallback(
+    (loc: NavLocation, via: NavSource) => {
+      const next = pushNav(navHistoryRef.current, loc, via);
+      navHistoryRef.current = next;
+      setNavHistory(next);
+      applyNavLocation(next.current.location);
+    },
+    [applyNavLocation],
+  );
+
+  const replaceCurrentLocation = useCallback(
+    (loc: NavLocation, via?: NavSource) => {
+      const next = replaceCurrentNav(navHistoryRef.current, loc, via);
+      navHistoryRef.current = next;
+      setNavHistory(next);
+      applyNavLocation(next.current.location);
+    },
+    [applyNavLocation],
+  );
+
+  const handleNavigateBack = useCallback(() => {
+    const next = goBackNav(navHistoryRef.current, isNavLocationValid);
+    if (next === navHistoryRef.current) return;
+    navHistoryRef.current = next;
+    setNavHistory(next);
+    applyNavLocation(next.current.location);
+  }, [applyNavLocation, isNavLocationValid]);
+
+  const handleNavigateForward = useCallback(() => {
+    const next = goForwardNav(navHistoryRef.current, isNavLocationValid);
+    if (next === navHistoryRef.current) return;
+    navHistoryRef.current = next;
+    setNavHistory(next);
+    applyNavLocation(next.current.location);
+  }, [applyNavLocation, isNavLocationValid]);
+
+  useEffect(() => {
+    const loc = navHistory.current.location;
+    if (loc.view === "terminal") return;
+    lastHomeLocationRef.current = loc;
+    if (loc.view !== "settings") {
+      beforeSettingsLocationRef.current = loc;
+    }
+  }, [navHistory]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("ssh-box:sidebar-collapsed") === "true";
@@ -927,14 +1043,26 @@ export default function App() {
         }));
         loadHosts();
         loadResources();
-        setInspectedHostId((prev) =>
-          prev && payload.hosts.some((h) => h.id === prev) ? prev : null,
-        );
+        const nextInspected =
+          inspectedHostId && payload.hosts.some((h) => h.id === inspectedHostId)
+            ? inspectedHostId
+            : null;
+        setInspectedHostId(nextInspected);
+        const curLoc = navHistoryRef.current.current.location;
+        const resetLoc: NavLocation =
+          curLoc.view === "dashboard"
+            ? { view: "dashboard", hostId: nextInspected }
+            : curLoc.view === "resources"
+              ? { view: "resources", subTab: curLoc.subTab, hostId: nextInspected }
+              : curLoc;
+        const resetHistory = createNavHistory(resetLoc);
+        navHistoryRef.current = resetHistory;
+        setNavHistory(resetHistory);
       } catch (err) {
         setWorkspaceNotice(String(err));
       }
     },
-    [loadHosts, loadResources],
+    [inspectedHostId, loadHosts, loadResources],
   );
 
   const handleCreateWorkspace = useCallback(
@@ -1396,9 +1524,8 @@ export default function App() {
       activePaneId: leaf.paneId,
     };
     setTabs((prev) => [...prev, newTab]);
-    setActiveTabId(newTab.id);
-    setWorkspaceView("terminal");
-  }, []);
+    navigateTo({ view: "terminal", tabId: newTab.id }, "jump");
+  }, [navigateTo]);
   const openLocalTab = isMobileApp ? undefined : handleOpenLocalTab;
 
   const handleConnectHostTab = useCallback(
@@ -1425,15 +1552,14 @@ export default function App() {
         activePaneId: leaf.paneId,
       };
       setTabs((prev) => [...prev, newTab]);
-      setActiveTabId(newTab.id);
       if (appSettings.autoOpenMonitorOnSsh) {
         setAiDrawerOpen(false);
         setNoteDrawerOpen(false);
         setTelemetryDrawerOpen(true);
       }
-      setWorkspaceView("terminal");
+      navigateTo({ view: "terminal", tabId: newTab.id }, "jump");
     },
-    [appSettings.autoOpenMonitorOnSsh],
+    [appSettings.autoOpenMonitorOnSsh, navigateTo],
   );
 
   useEffect(() => {
@@ -1547,8 +1673,7 @@ export default function App() {
       const result = materializeWorkspaceTabs(ws, hosts, !isMobileApp);
       if (result.tabs.length > 0) {
         setTabs((prev) => [...prev, ...result.tabs]);
-        setActiveTabId(result.activeTabId);
-        setWorkspaceView("terminal");
+        navigateTo({ view: "terminal", tabId: result.activeTabId }, "jump");
       }
       if (result.skippedPanes > 0) {
         setWorkspaceNotice(
@@ -1557,7 +1682,7 @@ export default function App() {
       }
       setWorkspacesOpen(false);
     },
-    [hosts, isMobileApp, t.workspaceSkippedNotice],
+    [hosts, isMobileApp, navigateTo, t.workspaceSkippedNotice],
   );
 
   const handleDeleteWorkspace = useCallback(async (workspaceId: string) => {
@@ -1634,10 +1759,9 @@ export default function App() {
         activePaneId: leaf.paneId,
       };
       setTabs((prev) => [...prev, newTab]);
-      setActiveTabId(newTab.id);
-      setWorkspaceView("terminal");
+      navigateTo({ view: "terminal", tabId: newTab.id }, "jump");
     },
-    [hosts],
+    [hosts, navigateTo],
   );
 
   const handleSplitPane = useCallback(
@@ -1670,32 +1794,35 @@ export default function App() {
     (paneId: string) => {
       invoke("close_pane", { paneId }).catch(() => undefined);
 
-      setTabs((prev) => {
-        const currentTab = prev.find((t) => t.id === activeTabId);
-        if (!currentTab) return prev;
+      const prevTabs = tabsRef.current;
+      const currentTab = prevTabs.find((t) => t.id === activeTabId);
+      if (!currentTab) return;
 
-        const nextRoot = removePaneFromTree(currentTab.root, paneId);
-        if (!nextRoot) {
-          const remainingTabs = prev.filter((t) => t.id !== activeTabId);
-          if (remainingTabs.length === 0) {
-            setActiveTabId("");
-            setTelemetryDrawerOpen(false);
-            setNoteDrawerOpen(false);
-            setWorkspaceView(lastHomeViewRef.current);
-            return [];
-          }
-          setActiveTabId(remainingTabs[remainingTabs.length - 1].id);
-          return remainingTabs;
+      const nextRoot = removePaneFromTree(currentTab.root, paneId);
+      if (!nextRoot) {
+        const remainingTabs = prevTabs.filter((t) => t.id !== activeTabId);
+        setTabs(remainingTabs);
+        if (remainingTabs.length === 0) {
+          setActiveTabId("");
+          setTelemetryDrawerOpen(false);
+          setNoteDrawerOpen(false);
+          replaceCurrentLocation(lastHomeLocationRef.current, "system");
+          return;
         }
+        const fallbackTabId = remainingTabs[remainingTabs.length - 1].id;
+        replaceCurrentLocation({ view: "terminal", tabId: fallbackTabId }, "tab");
+        return;
+      }
 
-        const remainingLeaves = collectLeaves(nextRoot);
-        const nextActivePaneId = remainingLeaves.some(
-          (l) => l.paneId === currentTab.activePaneId,
-        )
-          ? currentTab.activePaneId
-          : (remainingLeaves[0]?.paneId ?? "");
+      const remainingLeaves = collectLeaves(nextRoot);
+      const nextActivePaneId = remainingLeaves.some(
+        (l) => l.paneId === currentTab.activePaneId,
+      )
+        ? currentTab.activePaneId
+        : (remainingLeaves[0]?.paneId ?? "");
 
-        return prev.map((t) =>
+      setTabs((prev) =>
+        prev.map((t) =>
           t.id === activeTabId
             ? {
                 ...t,
@@ -1703,39 +1830,43 @@ export default function App() {
                 activePaneId: nextActivePaneId,
               }
             : t,
-        );
-      });
+        ),
+      );
     },
-    [activeTabId],
+    [activeTabId, replaceCurrentLocation],
   );
 
   const handleCloseTab = useCallback(
     (tabId: string, e: React.MouseEvent) => {
       e.stopPropagation();
-      const targetTab = tabs.find((t) => t.id === tabId);
+      const prevTabs = tabsRef.current;
+      const targetTab = prevTabs.find((t) => t.id === tabId);
       if (targetTab) {
         for (const leaf of collectLeaves(targetTab.root)) {
           invoke("close_pane", { paneId: leaf.paneId }).catch(() => undefined);
         }
       }
-      setTabs((prev) => {
-        const remaining = prev.filter((t) => t.id !== tabId);
-        if (remaining.length === 0) {
-          setActiveTabId("");
-          setTelemetryDrawerOpen(false);
-          setNoteDrawerOpen(false);
-          if (workspaceView === "terminal") {
-            setWorkspaceView(lastHomeViewRef.current);
-          }
-          return [];
+      const remaining = prevTabs.filter((t) => t.id !== tabId);
+      setTabs(remaining);
+      if (remaining.length === 0) {
+        setActiveTabId("");
+        setTelemetryDrawerOpen(false);
+        setNoteDrawerOpen(false);
+        if (workspaceView === "terminal") {
+          replaceCurrentLocation(lastHomeLocationRef.current, "system");
         }
-        if (tabId === activeTabId) {
-          setActiveTabId(remaining[remaining.length - 1].id);
+        return;
+      }
+      if (tabId === activeTabId) {
+        const fallbackTabId = remaining[remaining.length - 1].id;
+        if (workspaceView === "terminal") {
+          replaceCurrentLocation({ view: "terminal", tabId: fallbackTabId }, "tab");
+        } else {
+          setActiveTabId(fallbackTabId);
         }
-        return remaining;
-      });
+      }
     },
-    [tabs, activeTabId, workspaceView],
+    [activeTabId, replaceCurrentLocation, workspaceView],
   );
 
   const handleFocusPane = useCallback(
@@ -1886,9 +2017,11 @@ export default function App() {
           () => undefined,
         );
       }
-      setWorkspaceView("terminal");
+      if (activeLeaf) {
+        navigateTo({ view: "terminal", tabId: activeTabId }, "jump");
+      }
     },
-    [broadcastTargetPaneIds, activeLeaf],
+    [activeLeaf, activeTabId, broadcastTargetPaneIds, navigateTo],
   );
 
   const handleRunSnippetInActivePane = useCallback(
@@ -2061,9 +2194,10 @@ export default function App() {
       } else if (item.kind === "host") {
         setCommandPaletteOpen(false);
         if (opts?.shiftKey) {
-          setInspectedHostId(item.host.id);
-          setResourceSubTab("sftp");
-          setWorkspaceView("resources");
+          navigateTo(
+            { view: "resources", subTab: "sftp", hostId: item.host.id },
+            "palette",
+          );
         } else {
           handleConnectHostTab(item.host);
         }
@@ -2087,7 +2221,7 @@ export default function App() {
         }
       }
     },
-    [handleConnectHostTab, handleLaunchWorkspace, handleRunSnippetInActivePane, openLocalTab],
+    [handleConnectHostTab, handleLaunchWorkspace, handleRunSnippetInActivePane, navigateTo, openLocalTab],
   );
 
   // Runs during render (idempotent) so hints rendered below already show the new keys.
@@ -2109,8 +2243,7 @@ export default function App() {
     const showTab = (index: number) => {
       const tab = tabs[(index + tabs.length) % tabs.length];
       if (!tab) return;
-      setActiveTabId(tab.id);
-      setWorkspaceView("terminal");
+      navigateTo({ view: "terminal", tabId: tab.id }, "tab");
     };
     const focusPane = (step: number) => {
       if (!activeTab || !activeLeaf || workspaceView !== "terminal") return;
@@ -2186,9 +2319,19 @@ export default function App() {
           }
           break;
         case "openSettings":
-          setWorkspaceView((prev) =>
-            prev === "settings" ? beforeSettingsViewRef.current : "settings",
-          );
+          if (workspaceView === "settings") {
+            const back = peekBackNav(navHistoryRef.current, isNavLocationValid);
+            if (back) handleNavigateBack();
+            else navigateTo(beforeSettingsLocationRef.current, "sidebar");
+          } else {
+            navigateTo({ view: "settings", section: settingsSection }, "sidebar");
+          }
+          break;
+        case "navigateBack":
+          handleNavigateBack();
+          break;
+        case "navigateForward":
+          handleNavigateForward();
           break;
         default:
           if (!action.startsWith("goToTab")) return;
@@ -2206,12 +2349,43 @@ export default function App() {
     activeTab,
     activeLeaf,
     workspaceView,
+    settingsSection,
     handleSplitPane,
     handleClosePane,
     handleFocusPane,
     handleToggleSidebar,
+    handleNavigateBack,
+    handleNavigateForward,
+    isNavLocationValid,
+    navigateTo,
     openLocalTab,
   ]);
+
+  const hasBlockingOverlay = Boolean(
+    commandPaletteOpen ||
+      workspaceConfigModal ||
+      pendingSyncConflicts ||
+      pendingSecretFindings ||
+      changelogModal ||
+      sessionLogsModalOpen ||
+      pendingVarSnippet,
+  );
+
+  // Mouse side buttons (Back = 3, Forward = 4)
+  useEffect(() => {
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.defaultPrevented || hasBlockingOverlay) return;
+      if (e.button === 3) {
+        e.preventDefault();
+        handleNavigateBack();
+      } else if (e.button === 4) {
+        e.preventDefault();
+        handleNavigateForward();
+      }
+    };
+    window.addEventListener("mouseup", onMouseUp);
+    return () => window.removeEventListener("mouseup", onMouseUp);
+  }, [hasBlockingOverlay, handleNavigateBack, handleNavigateForward]);
 
   const currentTerminalMetrics = metricsMap[activeTerminalHostId] ?? null;
   const activeTerminalHost = useMemo(
@@ -2531,6 +2705,73 @@ export default function App() {
     broadcastMode === "off" ? 0 : broadcastMode === "tab" ? 1 : 2;
   const hostHasNote = hasNoteContent(activeTerminalHost?.note);
 
+  const formatNavLabel = useCallback(
+    (loc: NavLocation): string => {
+      if (loc.view === "dashboard") {
+        if (loc.hostId) {
+          const h = hosts.find((item) => item.id === loc.hostId);
+          return h ? `${h.alias || h.hostname}` : t.navDashboard;
+        }
+        return t.navDashboard;
+      }
+      if (loc.view === "settings") {
+        return t.navSettings;
+      }
+      if (loc.view === "terminal") {
+        const tab = tabs.find((item) => item.id === loc.tabId);
+        return tab ? tab.title : t.navTerminal;
+      }
+      const tabLabels: Record<TabResources, string> = {
+        machines: t.navMachines,
+        topology: t.navTopology,
+        identities: t.navIdentities,
+        keys: t.navSshKeys,
+        knownHosts: t.navKnownHosts,
+        connectionProxyProfiles: t.navProxyProfiles,
+        portForwarding: t.navPortForwarding,
+        snippets: t.navSnippets,
+        docker: t.navDocker,
+        sftp: t.navSftp,
+        sessionLogs: t.navSessionLogs,
+        vpsConfig: t.navVpsConfig,
+      };
+      return tabLabels[loc.subTab] ?? t.navMachines;
+    },
+    [hosts, tabs, t],
+  );
+
+  const backTarget = peekBackNav(navHistory, isNavLocationValid);
+  const forwardTarget = peekForwardNav(navHistory, isNavLocationValid);
+  const contextualReturnTarget = getContextualReturnTarget(
+    navHistory,
+    isNavLocationValid,
+  );
+  const backTargetLabel = backTarget ? formatNavLabel(backTarget.location) : null;
+  const forwardTargetLabel = forwardTarget
+    ? formatNavLabel(forwardTarget.location)
+    : null;
+  const backTooltip = backTargetLabel
+    ? withShortcutHint(
+        t.navBackTo.replace("{target}", backTargetLabel),
+        "navigateBack",
+      )
+    : withShortcutHint(t.navBack, "navigateBack");
+  const forwardTooltip = forwardTargetLabel
+    ? withShortcutHint(
+        t.navForwardTo.replace("{target}", forwardTargetLabel),
+        "navigateForward",
+      )
+    : withShortcutHint(t.navForward, "navigateForward");
+  const contextualReturnLabel = contextualReturnTarget
+    ? formatNavLabel(contextualReturnTarget.location)
+    : null;
+  const contextualReturnTooltip = contextualReturnLabel
+    ? withShortcutHint(
+        t.navBackTo.replace("{target}", contextualReturnLabel),
+        "navigateBack",
+      )
+    : undefined;
+
   return (
     <div className="flex flex-col h-screen w-screen bg-background text-foreground overflow-hidden select-none transition-colors duration-200">
       {/* Top Tab Bar (Termius-style: pinned Home tab + terminal session tabs) */}
@@ -2566,9 +2807,32 @@ export default function App() {
             </button>
           )}
 
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              disabled={!backTarget}
+              onClick={handleNavigateBack}
+              aria-label={backTooltip}
+              title={backTooltip}
+              className="titlebar-btn h-8 w-7 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/70 disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={!forwardTarget}
+              onClick={handleNavigateForward}
+              aria-label={forwardTooltip}
+              title={forwardTooltip}
+              className="titlebar-btn h-8 w-7 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/70 disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => setWorkspaceView(lastHomeViewRef.current)}
+            onClick={() => navigateTo(lastHomeLocationRef.current, "tab")}
             className={`titlebar-btn relative overflow-hidden h-8 flex items-center gap-2 px-3 rounded-lg text-xs font-medium cursor-pointer shrink-0 ${
               workspaceView !== "terminal"
                 ? "bg-card text-foreground border border-border shadow-2xs"
@@ -2621,10 +2885,9 @@ export default function App() {
                 return (
                   <div
                     key={tab.id}
-                    onClick={() => {
-                      setActiveTabId(tab.id);
-                      setWorkspaceView("terminal");
-                    }}
+                    onClick={() =>
+                      navigateTo({ view: "terminal", tabId: tab.id }, "tab")
+                    }
                     className={`titlebar-tab-enter titlebar-btn group relative overflow-hidden h-8 flex items-center gap-2 px-3 rounded-lg text-xs font-medium cursor-pointer max-w-[250px] shrink-0 ${
                       isTabActive
                         ? "bg-card text-foreground border border-border shadow-2xs"
@@ -2858,11 +3121,17 @@ export default function App() {
                         type="button"
                         style={{ "--item-i": 3 } as React.CSSProperties}
                         onClick={() => {
-                          if (activeLeaf.kind === "ssh" && activeLeaf.host) {
-                            setInspectedHostId(activeLeaf.host.id);
-                          }
-                          setResourceSubTab("sftp");
-                          setWorkspaceView("resources");
+                          navigateTo(
+                            {
+                              view: "resources",
+                              subTab: "sftp",
+                              hostId:
+                                activeLeaf.kind === "ssh" && activeLeaf.host
+                                  ? activeLeaf.host.id
+                                  : undefined,
+                            },
+                            "jump",
+                          );
                           setToolsMenuOpen(false);
                         }}
                         className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
@@ -2880,11 +3149,14 @@ export default function App() {
                           type="button"
                           style={{ "--item-i": 4 } as React.CSSProperties}
                           onClick={() => {
-                            if (activeLeaf.host) {
-                              setInspectedHostId(activeLeaf.host.id);
-                            }
-                            setResourceSubTab("vpsConfig");
-                            setWorkspaceView("resources");
+                            navigateTo(
+                              {
+                                view: "resources",
+                                subTab: "vpsConfig",
+                                hostId: activeLeaf.host?.id,
+                              },
+                              "jump",
+                            );
                             setToolsMenuOpen(false);
                           }}
                           className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
@@ -3237,19 +3509,26 @@ export default function App() {
             mobileOpen={mobileSidebarOpen}
             onToggleCollapse={handleToggleSidebar}
             onCloseMobile={() => setMobileSidebarOpen(false)}
-            onSelectDashboard={() => {
-              setInspectedHostId(null);
-              setWorkspaceView("dashboard");
-            }}
-            onSelectResourceTab={(tab) => {
-              setResourceSubTab(tab);
-              setWorkspaceView("resources");
-            }}
-            onSelectSettings={() => setWorkspaceView("settings")}
-            onSelectSettingsSection={(section) => setSettingsSection(section)}
-            onBackFromSettings={() =>
-              setWorkspaceView(beforeSettingsViewRef.current)
+            onSelectDashboard={() =>
+              navigateTo({ view: "dashboard", hostId: null }, "sidebar")
             }
+            onSelectResourceTab={(tab) =>
+              navigateTo({ view: "resources", subTab: tab }, "sidebar")
+            }
+            onSelectSettings={() =>
+              navigateTo(
+                { view: "settings", section: settingsSection },
+                "sidebar",
+              )
+            }
+            onSelectSettingsSection={(section) =>
+              replaceCurrentLocation({ view: "settings", section })
+            }
+            onBackFromSettings={() => {
+              const back = peekBackNav(navHistoryRef.current, isNavLocationValid);
+              if (back) handleNavigateBack();
+              else navigateTo(beforeSettingsLocationRef.current, "sidebar");
+            }}
           />
         )}
 
@@ -3336,30 +3615,40 @@ export default function App() {
               telemetryStatusMap={telemetryStatusMap}
               selectedHostId={inspectedHostId}
               appSettings={appSettings}
+              returnLabel={inspectedHostId ? contextualReturnLabel : null}
+              returnTooltip={inspectedHostId ? contextualReturnTooltip : undefined}
+              onBack={inspectedHostId && contextualReturnLabel ? handleNavigateBack : undefined}
               onToggleHostMonitor={handleToggleHostMonitor}
               onRetryHostMonitor={handleRetryHostMonitor}
-              onSelectHost={(hostId) => setInspectedHostId(hostId)}
+              onSelectHost={(hostId) =>
+                navigateTo(
+                  { view: "dashboard", hostId },
+                  hostId ? "jump" : "sidebar",
+                )
+              }
               onConnectHostTerminal={handleConnectHostTab}
               onOpenAddMachine={() => {
-                setResourceSubTab("machines");
-                setWorkspaceView("resources");
+                navigateTo({ view: "resources", subTab: "machines" }, "jump");
                 setOpenCreateMachineSignal((c) => c + 1);
               }}
-              onOpenDockerManager={(hostId) => {
-                setInspectedHostId(hostId);
-                setResourceSubTab("docker");
-                setWorkspaceView("resources");
-              }}
-              onOpenSftpManager={(hostId) => {
-                setInspectedHostId(hostId);
-                setResourceSubTab("sftp");
-                setWorkspaceView("resources");
-              }}
-              onOpenVpsConfig={(hostId) => {
-                setInspectedHostId(hostId);
-                setResourceSubTab("vpsConfig");
-                setWorkspaceView("resources");
-              }}
+              onOpenDockerManager={(hostId) =>
+                navigateTo(
+                  { view: "resources", subTab: "docker", hostId },
+                  "jump",
+                )
+              }
+              onOpenSftpManager={(hostId) =>
+                navigateTo(
+                  { view: "resources", subTab: "sftp", hostId },
+                  "jump",
+                )
+              }
+              onOpenVpsConfig={(hostId) =>
+                navigateTo(
+                  { view: "resources", subTab: "vpsConfig", hostId },
+                  "jump",
+                )
+              }
             />
           )}
 
@@ -3372,7 +3661,24 @@ export default function App() {
                   resources={activeWorkspaceResources}
                   activeHostId={inspectedHostId || activeTerminalHostId}
                   appSettings={appSettings}
-                  onSelectHost={(hostId) => setInspectedHostId(hostId)}
+                  returnLabel={contextualReturnLabel}
+                  returnTooltip={contextualReturnTooltip}
+                  onBack={handleNavigateBack}
+                  initialStudio={
+                    vpsStudioByHostRef.current[
+                      inspectedHostId || activeTerminalHostId || "local"
+                    ]
+                  }
+                  onChangeStudio={(hostId, studio) => {
+                    vpsStudioByHostRef.current[hostId] = studio;
+                  }}
+                  onSelectHost={(hostId) =>
+                    replaceCurrentLocation({
+                      view: "resources",
+                      subTab: "vpsConfig",
+                      hostId,
+                    })
+                  }
                   onSaveHost={handleSaveHost}
                   onConnectHostTerminal={handleConnectHostTab}
                 />
@@ -3402,7 +3708,12 @@ export default function App() {
                         <button
                           key={item.id}
                           type="button"
-                          onClick={() => setResourceSubTab(item.id)}
+                          onClick={() =>
+                            navigateTo(
+                              { view: "resources", subTab: item.id },
+                              "sidebar",
+                            )
+                          }
                           className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
                             resourceSubTab === item.id
                               ? "bg-primary/15 text-foreground border-primary/35"
@@ -3425,6 +3736,46 @@ export default function App() {
                       hideSidebar={true}
                       openCreateMachineSignal={openCreateMachineSignal}
                       vpsConfigLabel={t.navVpsConfig}
+                      returnLabel={
+                        resourceSubTab === "sftp" || resourceSubTab === "docker"
+                          ? contextualReturnLabel
+                          : null
+                      }
+                      returnTooltip={
+                        resourceSubTab === "sftp" || resourceSubTab === "docker"
+                          ? contextualReturnTooltip
+                          : undefined
+                      }
+                      onBack={handleNavigateBack}
+                      onOpenSftp={(hostId) =>
+                        navigateTo(
+                          { view: "resources", subTab: "sftp", hostId },
+                          "jump",
+                        )
+                      }
+                      onOpenDocker={(hostId) =>
+                        navigateTo(
+                          { view: "resources", subTab: "docker", hostId },
+                          "jump",
+                        )
+                      }
+                      onSelectToolHost={(hostId) =>
+                        replaceCurrentLocation({
+                          view: "resources",
+                          subTab: resourceSubTab,
+                          hostId,
+                        })
+                      }
+                      machinesSnapshot={
+                        machinesSnapshotByWorkspaceRef.current[
+                          activeWorkspaceId
+                        ] ?? null
+                      }
+                      onMachinesSnapshotChange={(snap) => {
+                        machinesSnapshotByWorkspaceRef.current[
+                          activeWorkspaceId
+                        ] = snap;
+                      }}
                       onRefreshHosts={() => {
                         loadHosts();
                         loadResources();
@@ -3435,15 +3786,15 @@ export default function App() {
                       onSaveHostNote={handleSaveHostNote}
                       onToggleHostMonitor={handleToggleHostMonitor}
                       onConnectHost={handleConnectHostTab}
-                      onInspectMachine={(hostId) => {
-                        setInspectedHostId(hostId);
-                        setWorkspaceView("dashboard");
-                      }}
-                      onOpenVpsConfig={(hostId) => {
-                        setInspectedHostId(hostId);
-                        setResourceSubTab("vpsConfig");
-                        setWorkspaceView("resources");
-                      }}
+                      onInspectMachine={(hostId) =>
+                        navigateTo({ view: "dashboard", hostId }, "jump")
+                      }
+                      onOpenVpsConfig={(hostId) =>
+                        navigateTo(
+                          { view: "resources", subTab: "vpsConfig", hostId },
+                          "jump",
+                        )
+                      }
                       onOpenLocalTerminal={openLocalTab}
                       onOpenCommandTab={handleOpenCommandTab}
                       onRunSnippetInActivePane={handleRunSnippetInActivePane}
@@ -3609,10 +3960,16 @@ export default function App() {
               rxHistory={rxHistoryMap[activeTerminalHostId] ?? []}
               txHistory={txHistoryMap[activeTerminalHostId] ?? []}
               onClose={() => setTelemetryDrawerOpen(false)}
-              onOpenDockerPanel={() => {
-                setResourceSubTab("docker");
-                setWorkspaceView("resources");
-              }}
+              onOpenDockerPanel={() =>
+                navigateTo(
+                  {
+                    view: "resources",
+                    subTab: "docker",
+                    hostId: activeTerminalHostId || undefined,
+                  },
+                  "jump",
+                )
+              }
             />
             <MachineNoteDrawer
               isOpen={noteDrawerOpen}
@@ -3655,10 +4012,9 @@ export default function App() {
           onToggleContextSharing={() => setAiContextSharingEnabled((p) => !p)}
           onConsumePendingPrompt={() => setAiPendingPrompt(null)}
           onClose={() => setAiDrawerOpen(false)}
-          onOpenAiSettings={() => {
-            setSettingsSection("aiAgent");
-            setWorkspaceView("settings");
-          }}
+          onOpenAiSettings={() =>
+            navigateTo({ view: "settings", section: "aiAgent" }, "jump")
+          }
           onChangePolicy={(policy) =>
             handleUpdateAppSettings((prev) => ({
               ...prev,
@@ -4098,9 +4454,14 @@ export default function App() {
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setCommandPaletteOpen(false);
-                                  setInspectedHostId(h.id);
-                                  setResourceSubTab("sftp");
-                                  setWorkspaceView("resources");
+                                  navigateTo(
+                                    {
+                                      view: "resources",
+                                      subTab: "sftp",
+                                      hostId: h.id,
+                                    },
+                                    "palette",
+                                  );
                                 }}
                                 className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-accent text-foreground text-[11px] font-medium border border-border/70 cursor-pointer"
                               >
@@ -4427,10 +4788,12 @@ export default function App() {
           {runningTunnelsCount > 0 && (
             <button
               type="button"
-              onClick={() => {
-                setResourceSubTab("portForwarding");
-                setWorkspaceView("resources");
-              }}
+              onClick={() =>
+                navigateTo(
+                  { view: "resources", subTab: "portForwarding" },
+                  "jump",
+                )
+              }
               className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-success/12 border border-success/30 text-success hover:bg-success/20 transition-colors cursor-pointer"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
@@ -4439,10 +4802,9 @@ export default function App() {
           )}
           <button
             type="button"
-            onClick={() => {
-              setResourceSubTab("identities");
-              setWorkspaceView("resources");
-            }}
+            onClick={() =>
+              navigateTo({ view: "resources", subTab: "identities" }, "jump")
+            }
             className="inline-flex items-center gap-1.5 text-foreground/85 hover:text-foreground cursor-pointer transition-colors"
           >
             <Lock className="w-3 h-3 text-success shrink-0" />

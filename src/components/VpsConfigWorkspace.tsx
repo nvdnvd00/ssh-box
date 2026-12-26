@@ -5,6 +5,7 @@ import { HostEntry, HostOs, PrivilegeLevel, ResourcesStoreData, VpsProbe, VpsStu
 import { AppSettingsConfig } from "../themes";
 import { getI18n } from "../i18n";
 import { SelectField } from "./SelectField";
+import { NavReturnPill } from "./NavReturnPill";
 import { StatusBadge, StatusTone } from "./vps/shared/StatusBadge";
 import { vpsErrorText } from "./vps/shared/errors";
 import { VpsCtx } from "./vps/shared/useVpsResource";
@@ -19,6 +20,11 @@ interface VpsConfigWorkspaceProps {
   resources: ResourcesStoreData;
   activeHostId: string;
   appSettings?: AppSettingsConfig;
+  returnLabel?: string | null;
+  returnTooltip?: string;
+  onBack?: () => void;
+  initialStudio?: VpsStudioTab;
+  onChangeStudio?: (hostId: string, studio: VpsStudioTab) => void;
   onSelectHost?: (hostId: string) => void;
   onSaveHost: (host: HostEntry, secret?: string) => Promise<void>;
   onConnectHostTerminal?: (host: HostEntry) => void;
@@ -37,6 +43,11 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
   resources,
   activeHostId,
   appSettings,
+  returnLabel,
+  returnTooltip,
+  onBack,
+  initialStudio,
+  onChangeStudio,
   onSelectHost,
   onSaveHost,
 }) => {
@@ -48,7 +59,9 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
     if (activeHostId === "local" || hosts.some((h) => h.id === activeHostId)) setSelectedHostId(activeHostId);
   }, [activeHostId, hosts]);
 
-  const [activeStudio, setActiveStudio] = useState<VpsStudioTab>("ssh");
+  const [activeStudio, setActiveStudio] = useState<VpsStudioTab>(
+    initialStudio ?? "ssh",
+  );
   const [probes, setProbes] = useState<Record<string, VpsProbe>>({});
   // Sudo passwords live only in this component's memory (spec §5).
   const [sudoPasswords, setSudoPasswords] = useState<Record<string, string>>({});
@@ -62,6 +75,9 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
   const isLocal = !host || host.id === "local";
   const probe = host ? probes[host.id] : undefined;
   const hostKey = isLocal ? "local" : host.id;
+  useEffect(() => {
+    if (initialStudio) setActiveStudio(initialStudio);
+  }, [initialStudio, hostKey]);
   const sudoPassword = sudoPasswords[hostKey];
   const [localOs, setLocalOs] = useState<HostOs | null>(null);
   const [localOsError, setLocalOsError] = useState<string | null>(null);
@@ -150,6 +166,19 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
     <div className="flex flex-col h-full min-w-0">
       <div className="border-b border-border/70 bg-header/70 backdrop-blur-md px-4 sm:px-6 py-3">
         <div className="max-w-5xl mx-auto w-full flex flex-wrap items-center gap-x-3 gap-y-2">
+        {returnLabel && onBack && (
+          <>
+            <NavReturnPill
+              label={returnLabel}
+              tooltip={returnTooltip}
+              onBack={onBack}
+            />
+            <span
+              aria-hidden="true"
+              className="hidden sm:block w-px h-5 bg-border/70 shrink-0"
+            />
+          </>
+        )}
         <SelectField
           size="sm"
           className="w-full sm:w-64"
@@ -203,7 +232,10 @@ export const VpsConfigWorkspace: React.FC<VpsConfigWorkspaceProps> = ({
           <button
             key={tab.id}
             type="button"
-            onClick={() => setActiveStudio(tab.id)}
+            onClick={() => {
+              setActiveStudio(tab.id);
+              onChangeStudio?.(hostKey, tab.id);
+            }}
             className={`shrink-0 px-3.5 py-2.5 text-sm border-b-2 transition-colors cursor-pointer ${
               studio === tab.id
                 ? "border-primary text-foreground font-semibold"

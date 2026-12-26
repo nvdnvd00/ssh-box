@@ -51,6 +51,9 @@ interface DashboardWorkspaceProps {
   onOpenSftpManager?: (hostId: string) => void;
   onOpenVpsConfig?: (hostId: string) => void;
   vpsConfigLabel: string;
+  returnLabel?: string | null;
+  returnTooltip?: string;
+  onBack?: () => void;
 }
 
 interface LoadHistoryPoint {
@@ -289,6 +292,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
   onOpenSftpManager,
   onOpenVpsConfig,
   vpsConfigLabel,
+  returnLabel,
+  returnTooltip,
+  onBack,
 }) => {
   const renderMonitorSwitch = (hostId: string, enabled: boolean, small = false) => (
     <button
@@ -423,15 +429,31 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
     return (
       <div className="flex flex-col h-full w-full bg-background text-foreground overflow-hidden select-none ui-fade-slide">
         {/* Detail Monitor Top Header Bar */}
-        <div className="h-13 shrink-0 px-6 border-b border-border/80 bg-header/60 backdrop-blur-md flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => onSelectHost(null)}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-secondary/80 hover:bg-accent text-foreground text-[13px] font-semibold border border-border/70 transition-all cursor-pointer active:scale-97"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            <span>{displayName}</span>
-          </button>
+        <div className="h-13 shrink-0 px-6 border-b border-border/80 bg-header/60 backdrop-blur-md flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => (onBack ? onBack() : onSelectHost(null))}
+              title={returnTooltip || returnLabel || displayName}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-secondary/80 hover:bg-accent text-foreground text-[13px] font-semibold border border-border/70 transition-all cursor-pointer active:scale-97 shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4 shrink-0" />
+              <span className="truncate max-w-[200px]">
+                {returnLabel || displayName}
+              </span>
+            </button>
+            {returnLabel && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:block w-px h-5 bg-border/70 shrink-0"
+                />
+                <span className="text-[13px] font-semibold text-foreground truncate">
+                  {displayName}
+                </span>
+              </>
+            )}
+          </div>
 
           <div className="flex items-center gap-2">
             {renderMonitorSwitch(selectedHostId, isSelectedAutoUpdate)}

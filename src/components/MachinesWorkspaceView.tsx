@@ -412,6 +412,16 @@ const AuthBadge: React.FC<{
   );
 };
 
+export interface MachinesViewSnapshot {
+  quickFilter: MachinesQuickFilter;
+  selectedGroupFilter: string;
+  tagFilter: string;
+  searchQuery: string;
+  peekHostId: string | null;
+  focusedRowId: string | null;
+  scrollTop: number;
+}
+
 export interface MachinesWorkspaceViewProps {
   hosts: HostEntry[];
   resources: ResourcesStoreData;
@@ -426,6 +436,8 @@ export interface MachinesWorkspaceViewProps {
   onDismissError: () => void;
   hasOpenModal: boolean;
   vpsConfigLabel: string;
+  initialSnapshot?: MachinesViewSnapshot | null;
+  onSnapshotChange?: (snapshot: MachinesViewSnapshot) => void;
   onRefresh: () => void;
   onConnectHost: (host: HostEntry) => void;
   onCreateMachine: (defaultGroup?: string) => void;
@@ -463,6 +475,8 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
   onDismissError,
   hasOpenModal,
   vpsConfigLabel,
+  initialSnapshot,
+  onSnapshotChange,
   onRefresh,
   onConnectHost,
   onCreateMachine,
@@ -573,11 +587,80 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
     () => new Set(),
   );
 
-  const [quickFilter, setQuickFilter] = useState<MachinesQuickFilter>("all");
-  const [tagFilter, setTagFilter] = useState<string>("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [peekHostId, setPeekHostId] = useState<string | null>(null);
-  const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
+  const [quickFilter, setQuickFilter] = useState<MachinesQuickFilter>(
+    initialSnapshot?.quickFilter ?? "all",
+  );
+  const [tagFilter, setTagFilter] = useState<string>(
+    initialSnapshot?.tagFilter ?? "ALL",
+  );
+  const [searchQuery, setSearchQuery] = useState(
+    initialSnapshot?.searchQuery ?? "",
+  );
+  const [peekHostId, setPeekHostId] = useState<string | null>(
+    initialSnapshot?.peekHostId ?? null,
+  );
+  const [focusedRowId, setFocusedRowId] = useState<string | null>(
+    initialSnapshot?.focusedRowId ?? null,
+  );
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollTopRef = useRef<number>(initialSnapshot?.scrollTop ?? 0);
+  const snapshotCallbackRef = useRef(onSnapshotChange);
+  snapshotCallbackRef.current = onSnapshotChange;
+  const latestSnapshotRef = useRef<MachinesViewSnapshot>({
+    quickFilter,
+    selectedGroupFilter,
+    tagFilter,
+    searchQuery,
+    peekHostId,
+    focusedRowId,
+    scrollTop: scrollTopRef.current,
+  });
+
+  useEffect(() => {
+    const next: MachinesViewSnapshot = {
+      quickFilter,
+      selectedGroupFilter,
+      tagFilter,
+      searchQuery,
+      peekHostId,
+      focusedRowId,
+      scrollTop: scrollTopRef.current,
+    };
+    latestSnapshotRef.current = next;
+    snapshotCallbackRef.current?.(next);
+  }, [
+    quickFilter,
+    selectedGroupFilter,
+    tagFilter,
+    searchQuery,
+    peekHostId,
+    focusedRowId,
+  ]);
+
+  useEffect(() => {
+    const targetTop = initialSnapshot?.scrollTop ?? 0;
+    if (targetTop > 0) {
+      const raf = window.requestAnimationFrame(() => {
+        if (listScrollRef.current) {
+          listScrollRef.current.scrollTop = targetTop;
+          scrollTopRef.current = targetTop;
+        }
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+    return undefined;
+    // Restore scroll offset once when mounting the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      snapshotCallbackRef.current?.({
+        ...latestSnapshotRef.current,
+        scrollTop: scrollTopRef.current,
+      });
+    };
+  }, []);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedIpId, setCopiedIpId] = useState<string | null>(null);
   const [bulkSelectMode, setBulkSelectMode] = useState(false);
@@ -2032,7 +2115,13 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
         </div>
 
         {/* CENTER SCROLLABLE INVENTORY CANVAS */}
-        <div className="flex-1 overflow-y-auto min-w-0 p-4 space-y-4">
+        <div
+          ref={listScrollRef}
+          onScroll={(e) => {
+            scrollTopRef.current = e.currentTarget.scrollTop;
+          }}
+          className="flex-1 overflow-y-auto min-w-0 p-4 space-y-4"
+        >
           {/* Error Banner */}
           {errorBanner && (
             <div className="px-3.5 py-2.5 rounded-xl bg-danger/15 border border-danger/35 text-danger text-xs flex items-center justify-between gap-2">

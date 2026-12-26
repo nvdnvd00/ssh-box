@@ -5,6 +5,9 @@ export interface AppI18nStrings {
   navDashboard: string;
   navHome: string;
   navBack: string;
+  navForward: string;
+  navBackTo: string;
+  navForwardTo: string;
   navKeychain: string;
   navMachines: string;
   navIdentities: string;
@@ -867,6 +870,9 @@ const VI_STRINGS: AppI18nStrings = {
   navDashboard: "Bảng điều khiển",
   navHome: "Trang chủ",
   navBack: "Quay lại",
+  navForward: "Đi tới",
+  navBackTo: "Quay lại {target}",
+  navForwardTo: "Đi tới {target}",
   navKeychain: "Kho khóa (Keychain)",
   navMachines: "Máy chủ (Hosts)",
   navIdentities: "Định danh (Identities)",
@@ -1777,6 +1783,9 @@ const EN_STRINGS: AppI18nStrings = {
   navDashboard: "Dashboard",
   navHome: "Home",
   navBack: "Back",
+  navForward: "Forward",
+  navBackTo: "Back to {target}",
+  navForwardTo: "Forward to {target}",
   navKeychain: "Keychain",
   navMachines: "Machines",
   navIdentities: "Identities",

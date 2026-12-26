@@ -32,7 +32,9 @@ export type ShortcutId =
   | "commandPalette"
   | "toggleMonitor"
   | "toggleSidebar"
-  | "openSettings";
+  | "openSettings"
+  | "navigateBack"
+  | "navigateForward";
 
 export interface ShortcutDef {
   id: ShortcutId;
@@ -79,6 +81,8 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: "toggleMonitor", group: "app", label: ["Bật/tắt bảng giám sát", "Toggle monitor"], mac: "Meta+KeyI", win: "Ctrl+Shift+KeyI" },
   { id: "toggleSidebar", group: "app", label: ["Thu gọn/mở rộng thanh bên", "Toggle sidebar"], mac: "Meta+KeyB", win: "Ctrl+Shift+KeyB" },
   { id: "openSettings", group: "app", label: ["Mở Settings", "Open Settings"], mac: "Meta+Comma", win: "Ctrl+Comma" },
+  { id: "navigateBack", group: "app", label: ["Quay lại màn hình trước", "Navigate back"], mac: "Ctrl+Minus", win: "Alt+BracketLeft" },
+  { id: "navigateForward", group: "app", label: ["Đi tới màn hình sau", "Navigate forward"], mac: "Ctrl+Shift+Minus", win: "Alt+BracketRight" },
 ];
 
 const DEF_BY_ID = new Map(SHORTCUT_DEFS.map((d) => [d.id, d]));

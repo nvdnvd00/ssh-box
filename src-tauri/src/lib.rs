@@ -11,9 +11,13 @@ pub mod resources;
 pub mod session_logs;
 pub mod sftp;
 pub mod ssh_pool;
+pub mod sync_engine;
+pub mod sync_folder;
+pub mod sync_git;
 pub mod telemetry;
 pub mod topology_discovery;
 pub mod vault;
+pub mod workspace_store;
 pub mod vps_config;
 pub mod vps_guard;
 pub mod vps_macos;
@@ -106,7 +110,17 @@ pub struct OpenSshPaneResponse {
     pub fingerprint: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveWorkspacePayload {
+    pub workspace: workspace_store::WorkspaceMeta,
+    pub hosts: Vec<HostEntry>,
+    pub resources: ResourcesStoreData,
+    pub bindings: workspace_store::WorkspaceLocalBinding,
+}
+
 fn enrich_resources(mut store: ResourcesStoreData, pool: &SshPool) -> ResourcesStoreData {
+    resources::apply_port_forward_local_prefs(&mut store, &workspace_store::load_bindings());
     for rule in &mut store.port_forwarding_rules {
         if let Some(rt) = pool.get_port_forward_state(&rule.id) {
             rule.status = rt.status;
@@ -123,6 +137,495 @@ fn enrich_resources(mut store: ResourcesStoreData, pool: &SshPool) -> ResourcesS
         }
     }
     store
+}
+
+fn resolve_new_item_workspace_id(is_new: bool, incoming_ws_id: &str) -> String {
+    let trimmed = incoming_ws_id.trim();
+    if is_new && (trimmed.is_empty() || trimmed == workspace_store::PERSONAL_WORKSPACE_ID) {
+        let active = workspace_store::load_workspaces().active_workspace_id;
+        if !active.trim().is_empty() {
+            return active;
+        }
+    }
+    if trimmed.is_empty() {
+        workspace_store::default_personal_workspace_id()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn ensure_workspace_writable(workspace_id: &str) -> Result<(), String> {
+    let ws_store = workspace_store::load_workspaces();
+    if workspace_store::is_workspace_read_only(&ws_store, workspace_id) {
+        return Err(
+            "This workspace is read-only. Shared resources cannot be modified.".to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn shared_host_fields_equal(a: &HostEntry, b: &HostEntry) -> bool {
+    a.alias == b.alias
+        && a.hostname == b.hostname
+        && a.port == b.port
+        && a.group == b.group
+        && a.remark == b.remark
+        && a.tags == b.tags
+        && a.jump_host_id == b.jump_host_id
+        && a.default_sftp_path == b.default_sftp_path
+        && a.agent_forwarding == b.agent_forwarding
+        && a.suggested_identity_name == b.suggested_identity_name
+        && a.note == b.note
+        && a.workspace_id == b.workspace_id
+}
+
+fn shared_pf_fields_equal(a: &PortForwardingRule, b: &PortForwardingRule) -> bool {
+    a.name == b.name
+        && a.remark == b.remark
+        && a.mode == b.mode
+        && a.machine_id == b.machine_id
+        && a.local_host == b.local_host
+        && a.local_port == b.local_port
+        && a.remote_host == b.remote_host
+        && a.remote_port == b.remote_port
+        && a.target_host == b.target_host
+        && a.target_port == b.target_port
+        && a.auto_reconnect == b.auto_reconnect
+        && a.workspace_id == b.workspace_id
+}
+
+fn build_active_workspace_payload(
+    ws_store: &workspace_store::WorkspacesStoreData,
+    workspace_id: &str,
+    pool: &SshPool,
+) -> Result<ActiveWorkspacePayload, String> {
+    let workspace = ws_store
+        .workspaces
+        .iter()
+        .find(|w| w.id == workspace_id)
+        .cloned()
+        .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+    let bindings_store = workspace_store::load_bindings();
+    let bindings = bindings_store
+        .workspaces
+        .get(workspace_id)
+        .cloned()
+        .unwrap_or_default();
+    let hosts: Vec<HostEntry> = host_store::load_all_hosts()
+        .into_iter()
+        .filter(|h| h.workspace_id == workspace_id)
+        .collect();
+    let filtered = resources::filter_resources_for_workspace(&resources::load_resources(), workspace_id);
+    let resources = enrich_resources(filtered, pool);
+    Ok(ActiveWorkspacePayload {
+        workspace,
+        hosts,
+        resources,
+        bindings,
+    })
+}
+
+#[tauri::command]
+fn list_workspaces() -> Result<workspace_store::WorkspacesStoreData, String> {
+    workspace_store::ensure_workspaces_initialized()
+}
+
+#[tauri::command]
+fn get_active_workspace() -> Result<workspace_store::WorkspaceMeta, String> {
+    let store = workspace_store::ensure_workspaces_initialized()?;
+    if let Some(ws) = store
+        .workspaces
+        .iter()
+        .find(|w| w.id == store.active_workspace_id)
+    {
+        return Ok(ws.clone());
+    }
+    store
+        .workspaces
+        .iter()
+        .find(|w| w.id == workspace_store::PERSONAL_WORKSPACE_ID)
+        .cloned()
+        .ok_or_else(|| "Personal workspace missing".to_string())
+}
+
+#[tauri::command]
+fn set_active_workspace(
+    state: State<'_, AppState>,
+    workspace_id: String,
+) -> Result<ActiveWorkspacePayload, String> {
+    let store = workspace_store::set_active_workspace_at(
+        &workspace_store::default_workspaces_path(),
+        &workspace_id,
+    )?;
+    build_active_workspace_payload(&store, &workspace_id, &state.ssh_pool)
+}
+
+#[tauri::command]
+fn save_workspace_config(
+    meta: workspace_store::WorkspaceMeta,
+) -> Result<workspace_store::WorkspacesStoreData, String> {
+    workspace_store::upsert_workspace_meta_at(&workspace_store::default_workspaces_path(), meta)
+}
+
+#[tauri::command]
+fn delete_workspace_config(
+    workspace_id: String,
+) -> Result<workspace_store::WorkspacesStoreData, String> {
+    let store = workspace_store::delete_workspace_meta_at(
+        &workspace_store::default_workspaces_path(),
+        &workspace_store::default_bindings_path(),
+        &workspace_id,
+    )?;
+    let _ = sync_engine::delete_base_snapshot_at(
+        &sync_engine::default_sync_state_dir(),
+        &workspace_id,
+    );
+    let _ = sync_git::delete_git_repo_clone_dir_in(
+        &sync_git::default_sync_repos_dir(),
+        &workspace_id,
+    );
+    let _ = vault::delete_secret(&sync_git::git_pat_vault_key(&workspace_id));
+    Ok(store)
+}
+
+#[tauri::command]
+fn set_workspace_git_pat(workspace_id: String, pat: String) -> Result<(), String> {
+    let clean_ws = workspace_id.trim();
+    if clean_ws.is_empty() || clean_ws == workspace_store::PERSONAL_WORKSPACE_ID {
+        return Err("Invalid workspace ID for Git PAT.".to_string());
+    }
+    let clean_pat = pat.trim();
+    if clean_pat.is_empty() {
+        return Err("Git Personal Access Token cannot be empty.".to_string());
+    }
+    vault::set_secret(&sync_git::git_pat_vault_key(clean_ws), clean_pat)
+}
+
+#[tauri::command]
+fn delete_workspace_git_pat(workspace_id: String) -> Result<(), String> {
+    let clean_ws = workspace_id.trim();
+    if clean_ws.is_empty() {
+        return Ok(());
+    }
+    let _ = vault::delete_secret(&sync_git::git_pat_vault_key(clean_ws));
+    Ok(())
+}
+
+#[tauri::command]
+fn has_workspace_git_pat(workspace_id: String) -> Result<bool, String> {
+    let clean_ws = workspace_id.trim();
+    if clean_ws.is_empty() {
+        return Ok(false);
+    }
+    Ok(vault::get_secret(&sync_git::git_pat_vault_key(clean_ws))?
+        .is_some_and(|s| !s.trim().is_empty()))
+}
+
+#[tauri::command]
+fn export_workspace_invite(workspace_id: String) -> Result<String, String> {
+    let ws_store = workspace_store::ensure_workspaces_initialized()?;
+    let meta = ws_store
+        .workspaces
+        .iter()
+        .find(|w| w.id == workspace_id)
+        .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+    let invite = workspace_store::build_workspace_invite(meta)?;
+    serde_json::to_string_pretty(&invite).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn parse_workspace_invite(
+    raw_json: String,
+) -> Result<workspace_store::WorkspaceInviteConfig, String> {
+    workspace_store::parse_workspace_invite_json(&raw_json)
+}
+
+#[tauri::command]
+async fn pick_workspace_sync_folder(
+    #[allow(unused_variables)] app: tauri::AppHandle,
+) -> Result<Option<String>, String> {
+    #[cfg(not(mobile))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app.dialog().file().blocking_pick_folder();
+        match picked {
+            Some(fp) => {
+                let path = fp
+                    .into_path()
+                    .map_err(|e| format!("Invalid folder path: {e}"))?;
+                Ok(Some(path.to_string_lossy().to_string()))
+            }
+            None => Ok(None),
+        }
+    }
+    #[cfg(mobile)]
+    {
+        Err("Shared folder sync is only available on Desktop.".to_string())
+    }
+}
+
+fn build_transport(
+    workspace_id: &str,
+    sync: &workspace_store::WorkspaceSyncConfig,
+    pat_override: Option<String>,
+) -> Result<(Box<dyn sync_engine::SyncTransport>, bool), String> {
+    match sync {
+        workspace_store::WorkspaceSyncConfig::LocalOnly => {
+            Err("This workspace is Local Only and has no sync transport configured.".to_string())
+        }
+        workspace_store::WorkspaceSyncConfig::SharedFolder(cfg) => Ok((
+            Box::new(sync_folder::SharedFolderTransport::new(
+                cfg.folder_path.trim(),
+                cfg.read_only,
+            )),
+            cfg.read_only,
+        )),
+        workspace_store::WorkspaceSyncConfig::Git(cfg) => {
+            let read_only = cfg.read_only;
+            let transport =
+                sync_git::GitCliTransport::from_workspace(workspace_id, cfg.clone(), pat_override)?;
+            Ok((Box::new(transport), read_only))
+        }
+    }
+}
+
+#[tauri::command]
+async fn test_workspace_sync_connection(
+    sync: workspace_store::WorkspaceSyncConfig,
+    pat_override: Option<String>,
+    workspace_id: Option<String>,
+) -> Result<sync_engine::TransportTestResult, String> {
+    let ws_id = workspace_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("test-conn");
+    let (transport, _) = build_transport(ws_id, &sync, pat_override)?;
+    transport.test_connection().await
+}
+
+async fn execute_workspace_sync(
+    workspace_id: &str,
+    resolutions: Option<&[sync_engine::SyncConflictResolution]>,
+    override_secret_ids: &[String],
+) -> Result<sync_engine::SyncWorkspaceResult, String> {
+    if workspace_id == workspace_store::PERSONAL_WORKSPACE_ID {
+        return Err("Personal workspace is local-only and cannot be synced.".to_string());
+    }
+    let ws_store = workspace_store::ensure_workspaces_initialized()?;
+    let meta = ws_store
+        .workspaces
+        .iter()
+        .find(|w| w.id == workspace_id)
+        .cloned()
+        .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+    let (transport, read_only) = build_transport(workspace_id, &meta.sync, None)?;
+
+    let state_dir = sync_engine::default_sync_state_dir();
+    let (_, custom_cfg) = host_store::default_paths();
+    let res_path = resources::default_resources_path();
+    let bindings_path = workspace_store::default_bindings_path();
+
+    for attempt in 0..2 {
+        let remote_pull = transport.pull_snapshot().await?;
+        let remote_snap = if remote_pull.is_empty_remote {
+            sync_engine::CanonicalWorkspaceSnapshot {
+                manifest: sync_engine::SharedWorkspaceManifest {
+                    schema_version: workspace_store::WORKSPACE_SCHEMA_VERSION,
+                    workspace_id: meta.id.clone(),
+                    name: meta.name.clone(),
+                    remark: meta.remark.clone(),
+                    groups: Vec::new(),
+                    tags: Vec::new(),
+                    snippet_packages: Vec::new(),
+                },
+                machines: Default::default(),
+                notes: Default::default(),
+                topologies: Default::default(),
+                snippets: Default::default(),
+                port_forwards: Default::default(),
+                layouts: Default::default(),
+            }
+        } else {
+            sync_engine::files_to_snapshot(&remote_pull.files, &meta)?
+        };
+
+        let base_snap = sync_engine::load_base_snapshot_at(&state_dir, workspace_id);
+        let mut custom_hosts = host_store::read_custom_hosts(&custom_cfg);
+        let mut res_store = resources::load_resources_at(&res_path);
+        let mut bindings_store = workspace_store::load_bindings_at(&bindings_path);
+
+        let local_snap = sync_engine::extract_workspace_snapshot(&meta, &custom_hosts, &res_store);
+
+        let outcome = match resolutions {
+            Some(list) => sync_engine::apply_conflict_resolutions(
+                base_snap.as_ref(),
+                &local_snap,
+                &remote_snap,
+                list,
+            )?,
+            None => sync_engine::merge_3way(base_snap.as_ref(), &local_snap, &remote_snap),
+        };
+
+        if !outcome.conflicts.is_empty() {
+            return Ok(sync_engine::SyncWorkspaceResult {
+                status: "conflict".to_string(),
+                summary: outcome.summary,
+                warnings: remote_pull.warnings,
+                conflicts: outcome.conflicts,
+                secret_findings: Vec::new(),
+            });
+        }
+
+        let merged_files = sync_engine::snapshot_to_files(&outcome.merged)?;
+        if !read_only && (outcome.has_local_changes_to_push || remote_pull.is_empty_remote) {
+            let findings = sync_engine::scan_files_for_secrets(&merged_files, override_secret_ids);
+            if !findings.is_empty() {
+                return Ok(sync_engine::SyncWorkspaceResult {
+                    status: "secretBlocked".to_string(),
+                    summary: outcome.summary,
+                    warnings: remote_pull.warnings,
+                    conflicts: Vec::new(),
+                    secret_findings: findings,
+                });
+            }
+            let commit_msg = format!(
+                "ssh-box sync: {} (+{} / -{} / ~{})",
+                meta.name, outcome.summary.pushed, outcome.summary.deleted, outcome.summary.auto_merged
+            );
+            let push_res = transport.push_snapshot(&merged_files, &commit_msg).await?;
+            if push_res.non_fast_forward {
+                if attempt == 0 {
+                    continue;
+                }
+                return Err(
+                    "Remote repository changed concurrently (non-fast-forward). Please click Sync again."
+                        .to_string(),
+                );
+            }
+        }
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        sync_engine::apply_workspace_snapshot(
+            workspace_id,
+            &outcome.merged,
+            &mut custom_hosts,
+            &mut res_store,
+            &mut bindings_store,
+            now,
+        );
+        host_store::write_custom_hosts(&custom_cfg, &custom_hosts)?;
+        resources::save_resources_at(&res_path, &res_store)?;
+        workspace_store::save_bindings_at(&bindings_path, &bindings_store)?;
+        sync_engine::save_base_snapshot_at(&state_dir, workspace_id, &outcome.merged)?;
+
+        return Ok(sync_engine::SyncWorkspaceResult {
+            status: "synced".to_string(),
+            summary: outcome.summary,
+            warnings: remote_pull.warnings,
+            conflicts: Vec::new(),
+            secret_findings: Vec::new(),
+        });
+    }
+
+    Err("Sync failed after retry.".to_string())
+}
+
+#[tauri::command]
+async fn sync_workspace(
+    workspace_id: String,
+    override_secret_ids: Option<Vec<String>>,
+) -> Result<sync_engine::SyncWorkspaceResult, String> {
+    let overrides = override_secret_ids.unwrap_or_default();
+    execute_workspace_sync(&workspace_id, None, &overrides).await
+}
+
+#[tauri::command]
+async fn resolve_workspace_sync_conflicts(
+    workspace_id: String,
+    resolutions: Vec<sync_engine::SyncConflictResolution>,
+    override_secret_ids: Option<Vec<String>>,
+) -> Result<sync_engine::SyncWorkspaceResult, String> {
+    let overrides = override_secret_ids.unwrap_or_default();
+    execute_workspace_sync(&workspace_id, Some(&resolutions), &overrides).await
+}
+
+#[tauri::command]
+fn get_workspace_sync_status(
+    workspace_id: String,
+) -> Result<sync_engine::WorkspaceSyncStatus, String> {
+    if workspace_id == workspace_store::PERSONAL_WORKSPACE_ID {
+        return Ok(sync_engine::WorkspaceSyncStatus {
+            pending_changes: 0,
+            local_hash: String::new(),
+            read_only: false,
+        });
+    }
+    let ws_store = workspace_store::ensure_workspaces_initialized()?;
+    let Some(meta) = ws_store.workspaces.iter().find(|w| w.id == workspace_id) else {
+        return Ok(sync_engine::WorkspaceSyncStatus {
+            pending_changes: 0,
+            local_hash: String::new(),
+            read_only: false,
+        });
+    };
+    if matches!(meta.sync, workspace_store::WorkspaceSyncConfig::LocalOnly) {
+        return Ok(sync_engine::WorkspaceSyncStatus {
+            pending_changes: 0,
+            local_hash: String::new(),
+            read_only: false,
+        });
+    }
+    let base_snap =
+        sync_engine::load_base_snapshot_at(&sync_engine::default_sync_state_dir(), &workspace_id);
+    let (_, custom_cfg) = host_store::default_paths();
+    let custom_hosts = host_store::read_custom_hosts(&custom_cfg);
+    let res_store = resources::load_resources();
+    sync_engine::compute_workspace_sync_status(meta, &custom_hosts, &res_store, base_snap.as_ref())
+}
+
+#[tauri::command]
+fn get_workspace_bindings(
+    workspace_id: String,
+) -> Result<workspace_store::WorkspaceLocalBinding, String> {
+    Ok(workspace_store::load_bindings()
+        .workspaces
+        .get(&workspace_id)
+        .cloned()
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+fn save_workspace_binding(
+    workspace_id: String,
+    scope: String,
+    target_id: Option<String>,
+    binding: workspace_store::LocalAuthBinding,
+) -> Result<workspace_store::WorkspaceLocalBinding, String> {
+    workspace_store::upsert_workspace_binding_at(
+        &workspace_store::default_bindings_path(),
+        &workspace_id,
+        &scope,
+        target_id.as_deref(),
+        binding,
+    )
+}
+
+#[tauri::command]
+fn delete_workspace_binding(
+    workspace_id: String,
+    scope: String,
+    target_id: Option<String>,
+) -> Result<workspace_store::WorkspaceLocalBinding, String> {
+    workspace_store::delete_workspace_binding_at(
+        &workspace_store::default_bindings_path(),
+        &workspace_id,
+        &scope,
+        target_id.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -142,29 +645,93 @@ fn save_ui_settings(data: serde_json::Value) -> Result<(), String> {
 
 #[tauri::command]
 fn save_host(host: HostEntry, secret: Option<String>) -> Result<Vec<HostEntry>, String> {
-    let custom_id = if host.id.trim().is_empty() {
+    let is_new = host.id.trim().is_empty();
+    let custom_id = if is_new {
         format!("custom:{}", uuid::Uuid::new_v4())
     } else {
         host.id.clone()
     };
+    let mut updated = host;
+    updated.id = custom_id.clone();
+    updated.workspace_id = if custom_id.starts_with("sshcfg:") {
+        workspace_store::default_personal_workspace_id()
+    } else {
+        resolve_new_item_workspace_id(is_new, &updated.workspace_id)
+    };
+
+    let (_, custom_cfg) = host_store::default_paths();
+    let existing = host_store::read_custom_hosts(&custom_cfg)
+        .into_iter()
+        .find(|h| h.id == custom_id);
+    let ws_store = workspace_store::load_workspaces();
+    let is_ro = workspace_store::is_workspace_read_only(&ws_store, &updated.workspace_id);
+
+    if is_ro {
+        let can_update_local_only = existing
+            .as_ref()
+            .is_some_and(|prev| shared_host_fields_equal(prev, &updated));
+        if !can_update_local_only {
+            return Err(
+                "This workspace is read-only. Shared machine fields cannot be modified."
+                    .to_string(),
+            );
+        }
+    }
+
     if let Some(pw) = secret {
         if !pw.trim().is_empty() {
             vault::set_host_secret(&custom_id, pw.trim())?;
         }
     }
-    let mut updated = host;
-    updated.id = custom_id;
+
+    if updated.workspace_id != workspace_store::PERSONAL_WORKSPACE_ID {
+        let res = resources::load_resources();
+        let bindings_path = workspace_store::default_bindings_path();
+        let mut bindings = workspace_store::load_bindings_at(&bindings_path);
+        let ws_binding = bindings
+            .workspaces
+            .entry(updated.workspace_id.clone())
+            .or_default();
+        let suggested = updated.suggested_identity_name.clone();
+        let sanitized = workspace_store::update_host_local_overlay_in_binding(
+            ws_binding,
+            &updated,
+            suggested.as_deref(),
+            &res.identities,
+            &res.ssh_keys,
+        );
+        workspace_store::save_bindings_at(&bindings_path, &bindings)?;
+        if is_ro {
+            return Ok(host_store::load_all_hosts());
+        }
+        return host_store::upsert_custom_host(sanitized);
+    }
+
     host_store::upsert_custom_host(updated)
 }
 
 #[tauri::command]
 fn delete_host(host_id: String) -> Result<Vec<HostEntry>, String> {
+    let (_, custom_cfg) = host_store::default_paths();
+    if let Some(existing) = host_store::read_custom_hosts(&custom_cfg)
+        .into_iter()
+        .find(|h| h.id == host_id)
+    {
+        ensure_workspace_writable(&existing.workspace_id)?;
+    }
     let _ = vault::delete_host_secret(&host_id);
     host_store::delete_custom_host(&host_id)
 }
 
 #[tauri::command]
 fn update_host_note(host_id: String, note: String) -> Result<Vec<HostEntry>, String> {
+    let (_, custom_cfg) = host_store::default_paths();
+    if let Some(existing) = host_store::read_custom_hosts(&custom_cfg)
+        .into_iter()
+        .find(|h| h.id == host_id)
+    {
+        ensure_workspace_writable(&existing.workspace_id)?;
+    }
     host_store::update_host_note(&host_id, &note)
 }
 
@@ -173,11 +740,115 @@ fn bulk_update_hosts(
     host_ids: Vec<String>,
     patch: BulkHostPatch,
 ) -> Result<Vec<HostEntry>, String> {
+    let has_shared_patch = patch.group.is_some()
+        || patch.add_tags.as_ref().is_some_and(|v| !v.is_empty())
+        || patch.remove_tags.as_ref().is_some_and(|v| !v.is_empty())
+        || patch.port.is_some()
+        || patch.agent_forwarding.is_some();
+    let has_local_patch = patch.user.is_some()
+        || patch.auth_method.is_some()
+        || patch.identity_id.is_some()
+        || patch.ssh_key_id.is_some()
+        || patch.proxy_profile_id.is_some()
+        || patch.show_status.is_some();
+
+    let (_, custom_cfg) = host_store::default_paths();
+    let stored_hosts = host_store::read_custom_hosts(&custom_cfg);
+    let ws_store = workspace_store::load_workspaces();
+
+    let mut non_personal_targets: Vec<HostEntry> = Vec::new();
+    let mut all_targets_ro_local_only = !host_ids.is_empty() && !has_shared_patch;
+    for hid in &host_ids {
+        if let Some(h) = stored_hosts.iter().find(|item| &item.id == hid) {
+            let is_ro = workspace_store::is_workspace_read_only(&ws_store, &h.workspace_id);
+            if is_ro && has_shared_patch {
+                return Err(
+                    "One or more selected machines belong to a read-only workspace.".to_string(),
+                );
+            }
+            if !is_ro {
+                all_targets_ro_local_only = false;
+            }
+            if h.workspace_id != workspace_store::PERSONAL_WORKSPACE_ID {
+                non_personal_targets.push(h.clone());
+            }
+        } else {
+            all_targets_ro_local_only = false;
+        }
+    }
+
+    if has_local_patch && !non_personal_targets.is_empty() {
+        let bindings_path = workspace_store::default_bindings_path();
+        let mut bindings = workspace_store::load_bindings_at(&bindings_path);
+        for h in &non_personal_targets {
+            let ws_binding = bindings
+                .workspaces
+                .entry(h.workspace_id.clone())
+                .or_default();
+            if patch.user.is_some()
+                || patch.auth_method.is_some()
+                || patch.identity_id.is_some()
+                || patch.ssh_key_id.is_some()
+                || patch.proxy_profile_id.is_some()
+            {
+                let ov = ws_binding.hosts.entry(h.id.clone()).or_default();
+                if let Some(ref u) = patch.user {
+                    let clean = u.trim();
+                    if !clean.is_empty() {
+                        ov.user = Some(clean.to_string());
+                    }
+                }
+                if let Some(ref m) = patch.auth_method {
+                    let clean = m.trim();
+                    if !clean.is_empty() {
+                        ov.auth_method = Some(clean.to_string());
+                    }
+                }
+                if let Some(ref id_opt) = patch.identity_id {
+                    ov.identity_id = id_opt.clone().filter(|s| !s.trim().is_empty());
+                }
+                if let Some(ref key_opt) = patch.ssh_key_id {
+                    ov.ssh_key_id = key_opt.clone().filter(|s| !s.trim().is_empty());
+                }
+                if let Some(ref px_opt) = patch.proxy_profile_id {
+                    ov.proxy_profile_id = px_opt.clone().filter(|s| !s.trim().is_empty());
+                }
+                if ov.is_empty() {
+                    ws_binding.hosts.remove(&h.id);
+                }
+            }
+            if let Some(show_status) = patch.show_status {
+                ws_binding
+                    .host_prefs
+                    .entry(h.id.clone())
+                    .or_default()
+                    .show_status = show_status;
+            }
+        }
+        workspace_store::save_bindings_at(&bindings_path, &bindings)?;
+    }
+
+    if all_targets_ro_local_only {
+        return Ok(host_store::load_all_hosts());
+    }
+
+    // For non-personal hosts, keep local auth/prefs out of hosts.json
+    if !has_shared_patch && non_personal_targets.len() == host_ids.len() {
+        return Ok(host_store::load_all_hosts());
+    }
+
     host_store::bulk_update_hosts(&host_ids, &patch)
 }
 
 #[tauri::command]
 fn bulk_delete_hosts(host_ids: Vec<String>) -> Result<Vec<HostEntry>, String> {
+    let (_, custom_cfg) = host_store::default_paths();
+    let stored_hosts = host_store::read_custom_hosts(&custom_cfg);
+    for host_id in &host_ids {
+        if let Some(h) = stored_hosts.iter().find(|item| &item.id == host_id) {
+            ensure_workspace_writable(&h.workspace_id)?;
+        }
+    }
     for host_id in &host_ids {
         if !host_id.starts_with("sshcfg:") {
             let _ = vault::delete_host_secret(host_id);
@@ -258,8 +929,11 @@ async fn get_resources(state: State<'_, AppState>) -> Result<ResourcesStoreData,
 #[tauri::command]
 async fn save_machine_group(
     state: State<'_, AppState>,
-    group: MachineGroup,
+    mut group: MachineGroup,
 ) -> Result<ResourcesStoreData, String> {
+    group.workspace_id =
+        resolve_new_item_workspace_id(group.id.trim().is_empty(), &group.workspace_id);
+    ensure_workspace_writable(&group.workspace_id)?;
     let store = resources::upsert_group_at(&resources::default_resources_path(), group)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
@@ -271,11 +945,15 @@ async fn delete_machine_group(
     folder_path: Option<String>,
 ) -> Result<ResourcesStoreData, String> {
     let path = resources::default_resources_path();
+    let loaded = resources::load_resources_at(&path);
+    if let Some(g) = loaded.groups.iter().find(|g| g.id == group_id) {
+        ensure_workspace_writable(&g.workspace_id)?;
+    }
     let target_folder = folder_path
         .map(|s| host_store::normalize_folder_path(&s))
         .filter(|s| !s.is_empty())
         .or_else(|| {
-            resources::load_resources_at(&path)
+            loaded
                 .groups
                 .into_iter()
                 .find(|g| g.id == group_id)
@@ -306,6 +984,7 @@ async fn rename_machine_group(
     new_path: String,
 ) -> Result<ResourcesStoreData, String> {
     let res_path = resources::default_resources_path();
+    ensure_workspace_writable(&workspace_store::load_workspaces().active_workspace_id)?;
     let store = resources::rename_group_tree_at(&res_path, &old_path, &new_path)?;
     host_store::rename_group_in_hosts(&old_path, &new_path)?;
     Ok(enrich_resources(store, &state.ssh_pool))
@@ -314,8 +993,11 @@ async fn rename_machine_group(
 #[tauri::command]
 async fn save_workspace(
     state: State<'_, AppState>,
-    workspace: SavedWorkspace,
+    mut workspace: SavedWorkspace,
 ) -> Result<ResourcesStoreData, String> {
+    workspace.workspace_id =
+        resolve_new_item_workspace_id(workspace.id.trim().is_empty(), &workspace.workspace_id);
+    ensure_workspace_writable(&workspace.workspace_id)?;
     let store = resources::upsert_workspace_at(&resources::default_resources_path(), workspace)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
@@ -325,16 +1007,26 @@ async fn delete_workspace(
     state: State<'_, AppState>,
     workspace_id: String,
 ) -> Result<ResourcesStoreData, String> {
-    let store =
-        resources::delete_workspace_at(&resources::default_resources_path(), &workspace_id)?;
+    let res_path = resources::default_resources_path();
+    if let Some(ws) = resources::load_resources_at(&res_path)
+        .saved_workspaces
+        .iter()
+        .find(|w| w.id == workspace_id)
+    {
+        ensure_workspace_writable(&ws.workspace_id)?;
+    }
+    let store = resources::delete_workspace_at(&res_path, &workspace_id)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
 
 #[tauri::command]
 async fn save_topology(
     state: State<'_, AppState>,
-    diagram: TopologyDiagram,
+    mut diagram: TopologyDiagram,
 ) -> Result<ResourcesStoreData, String> {
+    diagram.workspace_id =
+        resolve_new_item_workspace_id(diagram.id.trim().is_empty(), &diagram.workspace_id);
+    ensure_workspace_writable(&diagram.workspace_id)?;
     let store = resources::upsert_topology_at(&resources::default_resources_path(), diagram)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
@@ -344,8 +1036,15 @@ async fn delete_topology(
     state: State<'_, AppState>,
     topology_id: String,
 ) -> Result<ResourcesStoreData, String> {
-    let store =
-        resources::delete_topology_at(&resources::default_resources_path(), &topology_id)?;
+    let res_path = resources::default_resources_path();
+    if let Some(tp) = resources::load_resources_at(&res_path)
+        .topologies
+        .iter()
+        .find(|t| t.id == topology_id)
+    {
+        ensure_workspace_writable(&tp.workspace_id)?;
+    }
+    let store = resources::delete_topology_at(&res_path, &topology_id)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
 
@@ -381,8 +1080,10 @@ async fn export_topology_file(
 #[tauri::command]
 async fn save_machine_tag(
     state: State<'_, AppState>,
-    tag: MachineTag,
+    mut tag: MachineTag,
 ) -> Result<ResourcesStoreData, String> {
+    tag.workspace_id = resolve_new_item_workspace_id(tag.id.trim().is_empty(), &tag.workspace_id);
+    ensure_workspace_writable(&tag.workspace_id)?;
     let store = resources::upsert_tag_at(&resources::default_resources_path(), tag)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
@@ -399,6 +1100,7 @@ async fn delete_machine_tag(
         .into_iter()
         .find(|t| t.id == tag_id)
     {
+        ensure_workspace_writable(&tag.workspace_id)?;
         host_store::remove_tag_from_hosts(&tag.name)?;
     }
     let store = resources::delete_tag_at(&path, &tag_id)?;
@@ -506,10 +1208,61 @@ async fn delete_proxy_profile(
 #[tauri::command]
 async fn save_port_forwarding_rule(
     state: State<'_, AppState>,
-    rule: PortForwardingRule,
+    mut rule: PortForwardingRule,
 ) -> Result<ResourcesStoreData, String> {
-    let store =
-        resources::upsert_port_forwarding_rule_at(&resources::default_resources_path(), rule)?;
+    let is_new = rule.id.trim().is_empty();
+    let rule_id = if is_new {
+        format!("pf:{}", uuid::Uuid::new_v4())
+    } else {
+        rule.id.clone()
+    };
+    rule.id = rule_id.clone();
+    rule.workspace_id = resolve_new_item_workspace_id(is_new, &rule.workspace_id);
+
+    let res_path = resources::default_resources_path();
+    let existing = resources::load_resources_at(&res_path)
+        .port_forwarding_rules
+        .into_iter()
+        .find(|r| r.id == rule_id);
+    let ws_store = workspace_store::load_workspaces();
+    let is_ro = workspace_store::is_workspace_read_only(&ws_store, &rule.workspace_id);
+
+    if is_ro {
+        let can_update_local_only = existing
+            .as_ref()
+            .is_some_and(|prev| shared_pf_fields_equal(prev, &rule));
+        if !can_update_local_only {
+            return Err(
+                "This workspace is read-only. Shared port-forwarding fields cannot be modified."
+                    .to_string(),
+            );
+        }
+    }
+
+    if rule.workspace_id != workspace_store::PERSONAL_WORKSPACE_ID {
+        let bindings_path = workspace_store::default_bindings_path();
+        let mut bindings = workspace_store::load_bindings_at(&bindings_path);
+        bindings
+            .workspaces
+            .entry(rule.workspace_id.clone())
+            .or_default()
+            .port_forward_prefs
+            .insert(
+                rule.id.clone(),
+                workspace_store::LocalPortForwardPrefs {
+                    auto_start: rule.auto_start,
+                    connection_proxy_profile_id: rule.connection_proxy_profile_id.clone(),
+                },
+            );
+        workspace_store::save_bindings_at(&bindings_path, &bindings)?;
+        if is_ro {
+            return Ok(enrich_resources(resources::load_resources_at(&res_path), &state.ssh_pool));
+        }
+        rule.auto_start = false;
+        rule.connection_proxy_profile_id = None;
+    }
+
+    let store = resources::upsert_port_forwarding_rule_at(&res_path, rule)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
 
@@ -518,11 +1271,16 @@ async fn delete_port_forwarding_rule(
     state: State<'_, AppState>,
     rule_id: String,
 ) -> Result<ResourcesStoreData, String> {
+    let res_path = resources::default_resources_path();
+    if let Some(existing) = resources::load_resources_at(&res_path)
+        .port_forwarding_rules
+        .into_iter()
+        .find(|r| r.id == rule_id)
+    {
+        ensure_workspace_writable(&existing.workspace_id)?;
+    }
     state.ssh_pool.stop_port_forward(&rule_id);
-    let store = resources::delete_port_forwarding_rule_at(
-        &resources::default_resources_path(),
-        &rule_id,
-    )?;
+    let store = resources::delete_port_forwarding_rule_at(&res_path, &rule_id)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
 
@@ -592,8 +1350,10 @@ async fn check_port_forwarding_health(
 #[tauri::command]
 async fn save_snippet_package(
     state: State<'_, AppState>,
-    pkg: SnippetPackage,
+    mut pkg: SnippetPackage,
 ) -> Result<ResourcesStoreData, String> {
+    pkg.workspace_id = resolve_new_item_workspace_id(pkg.id.trim().is_empty(), &pkg.workspace_id);
+    ensure_workspace_writable(&pkg.workspace_id)?;
     let store = resources::upsert_snippet_package_at(&resources::default_resources_path(), pkg)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
@@ -603,16 +1363,26 @@ async fn delete_snippet_package(
     state: State<'_, AppState>,
     package_id: String,
 ) -> Result<ResourcesStoreData, String> {
-    let store =
-        resources::delete_snippet_package_at(&resources::default_resources_path(), &package_id)?;
+    let res_path = resources::default_resources_path();
+    if let Some(pkg) = resources::load_resources_at(&res_path)
+        .snippet_packages
+        .iter()
+        .find(|p| p.id == package_id)
+    {
+        ensure_workspace_writable(&pkg.workspace_id)?;
+    }
+    let store = resources::delete_snippet_package_at(&res_path, &package_id)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
 
 #[tauri::command]
 async fn save_snippet(
     state: State<'_, AppState>,
-    snippet: SnippetItem,
+    mut snippet: SnippetItem,
 ) -> Result<ResourcesStoreData, String> {
+    snippet.workspace_id =
+        resolve_new_item_workspace_id(snippet.id.trim().is_empty(), &snippet.workspace_id);
+    ensure_workspace_writable(&snippet.workspace_id)?;
     let store = resources::upsert_snippet_at(&resources::default_resources_path(), snippet)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
@@ -622,7 +1392,15 @@ async fn delete_snippet(
     state: State<'_, AppState>,
     snippet_id: String,
 ) -> Result<ResourcesStoreData, String> {
-    let store = resources::delete_snippet_at(&resources::default_resources_path(), &snippet_id)?;
+    let res_path = resources::default_resources_path();
+    if let Some(snip) = resources::load_resources_at(&res_path)
+        .snippets
+        .iter()
+        .find(|s| s.id == snippet_id)
+    {
+        ensure_workspace_writable(&snip.workspace_id)?;
+    }
+    let store = resources::delete_snippet_at(&res_path, &snippet_id)?;
     Ok(enrich_resources(store, &state.ssh_pool))
 }
 
@@ -1076,6 +1854,7 @@ async fn close_pane(state: State<'_, AppState>, pane_id: String) -> Result<(), S
 
 #[tauri::command]
 async fn subscribe_telemetry(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     host_id: String,
     interval_secs: Option<u64>,
@@ -1090,7 +1869,7 @@ async fn subscribe_telemetry(
         stops.insert(host_id.clone(), stop_tx);
     }
     let secs = interval_secs.unwrap_or(2).clamp(1, 60);
-    telemetry::start_monitoring(host_id, state.ssh_pool.clone(), secs, on_metrics, stop_rx);
+    telemetry::start_monitoring(app, host_id, state.ssh_pool.clone(), secs, on_metrics, stop_rx);
     Ok(())
 }
 
@@ -1951,6 +2730,7 @@ pub fn run() {
             use tauri::Manager;
             if let Ok(app_dir) = app.path().app_data_dir() {
                 host_store::set_app_data_dir(host_store::migrate_legacy_data_dir(app_dir));
+                let _ = workspace_store::ensure_workspaces_initialized();
             }
             let app_state = app.state::<AppState>();
             app_state.agent_bridge.set_app_handle(app.handle().clone());
@@ -1964,6 +2744,24 @@ pub fn run() {
         })
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
+            list_workspaces,
+            get_active_workspace,
+            set_active_workspace,
+            save_workspace_config,
+            delete_workspace_config,
+            get_workspace_bindings,
+            save_workspace_binding,
+            delete_workspace_binding,
+            set_workspace_git_pat,
+            delete_workspace_git_pat,
+            has_workspace_git_pat,
+            export_workspace_invite,
+            parse_workspace_invite,
+            pick_workspace_sync_folder,
+            test_workspace_sync_connection,
+            sync_workspace,
+            resolve_workspace_sync_conflicts,
+            get_workspace_sync_status,
             list_hosts,
             get_ui_settings,
             save_ui_settings,

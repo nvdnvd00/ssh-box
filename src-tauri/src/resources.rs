@@ -20,6 +20,8 @@ pub struct MachineGroup {
     pub remark: String,
     #[serde(default)]
     pub created_date: u64,
+    #[serde(default = "crate::host_store::default_personal_workspace_id")]
+    pub workspace_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -30,6 +32,8 @@ pub struct MachineTag {
     pub color: String,
     #[serde(default)]
     pub created_date: u64,
+    #[serde(default = "crate::host_store::default_personal_workspace_id")]
+    pub workspace_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -132,6 +136,8 @@ pub struct PortForwardingRule {
     pub last_checked_at: Option<u64>,
     #[serde(default)]
     pub error_message: Option<String>,
+    #[serde(default = "crate::host_store::default_personal_workspace_id")]
+    pub workspace_id: String,
 }
 
 fn default_loopback() -> String {
@@ -202,6 +208,8 @@ pub struct SavedWorkspace {
     pub active_tab_index: usize,
     #[serde(default)]
     pub created_date: u64,
+    #[serde(default = "crate::host_store::default_personal_workspace_id")]
+    pub workspace_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -306,6 +314,8 @@ pub struct TopologyDiagram {
     pub created_date: u64,
     #[serde(default)]
     pub updated_date: u64,
+    #[serde(default = "crate::host_store::default_personal_workspace_id")]
+    pub workspace_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -317,6 +327,8 @@ pub struct SnippetPackage {
     pub remark: String,
     #[serde(default)]
     pub created_date: u64,
+    #[serde(default = "crate::host_store::default_personal_workspace_id")]
+    pub workspace_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -331,6 +343,8 @@ pub struct SnippetItem {
     pub package_id: Option<String>,
     #[serde(default)]
     pub created_date: u64,
+    #[serde(default = "crate::host_store::default_personal_workspace_id")]
+    pub workspace_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -404,11 +418,99 @@ pub fn load_resources() -> ResourcesStoreData {
     load_resources_at(&default_resources_path())
 }
 
+pub fn filter_resources_for_workspace(
+    store: &ResourcesStoreData,
+    workspace_id: &str,
+) -> ResourcesStoreData {
+    let matches = |ws_id: &str| {
+        if ws_id.trim().is_empty() {
+            workspace_id == crate::workspace_store::PERSONAL_WORKSPACE_ID
+        } else {
+            ws_id == workspace_id
+        }
+    };
+    ResourcesStoreData {
+        groups: store
+            .groups
+            .iter()
+            .filter(|item| matches(&item.workspace_id))
+            .cloned()
+            .collect(),
+        tags: store
+            .tags
+            .iter()
+            .filter(|item| matches(&item.workspace_id))
+            .cloned()
+            .collect(),
+        identities: store.identities.clone(),
+        ssh_keys: store.ssh_keys.clone(),
+        proxy_profiles: store.proxy_profiles.clone(),
+        port_forwarding_rules: store
+            .port_forwarding_rules
+            .iter()
+            .filter(|item| matches(&item.workspace_id))
+            .cloned()
+            .collect(),
+        snippet_packages: store
+            .snippet_packages
+            .iter()
+            .filter(|item| matches(&item.workspace_id))
+            .cloned()
+            .collect(),
+        snippets: store
+            .snippets
+            .iter()
+            .filter(|item| matches(&item.workspace_id))
+            .cloned()
+            .collect(),
+        snippet_history: store.snippet_history.clone(),
+        saved_workspaces: store
+            .saved_workspaces
+            .iter()
+            .filter(|item| matches(&item.workspace_id))
+            .cloned()
+            .collect(),
+        topologies: store
+            .topologies
+            .iter()
+            .filter(|item| matches(&item.workspace_id))
+            .cloned()
+            .collect(),
+    }
+}
+
+pub fn apply_port_forward_local_prefs(
+    store: &mut ResourcesStoreData,
+    bindings: &crate::workspace_store::WorkspaceBindingsStore,
+) {
+    for rule in &mut store.port_forwarding_rules {
+        if rule.workspace_id.trim().is_empty()
+            || rule.workspace_id == crate::workspace_store::PERSONAL_WORKSPACE_ID
+        {
+            continue;
+        }
+        if let Some(prefs) = bindings
+            .workspaces
+            .get(&rule.workspace_id)
+            .and_then(|ws| ws.port_forward_prefs.get(&rule.id))
+        {
+            rule.auto_start = prefs.auto_start;
+            rule.connection_proxy_profile_id = prefs.connection_proxy_profile_id.clone();
+        } else {
+            rule.auto_start = false;
+            rule.connection_proxy_profile_id = None;
+        }
+    }
+}
+
 pub fn upsert_group_at(path: &Path, mut group: MachineGroup) -> Result<ResourcesStoreData, String> {
     let mut store = load_resources_at(path);
     group.name = crate::host_store::normalize_folder_path(&group.name);
     if group.name.is_empty() {
         return Err("Group name cannot be empty".to_string());
+    }
+    if group.workspace_id.trim().is_empty() {
+        group.workspace_id = crate::host_store::default_personal_workspace_id();
     }
     if group.id.trim().is_empty() {
         group.id = format!("grp:{}", uuid::Uuid::new_v4());
@@ -418,7 +520,11 @@ pub fn upsert_group_at(path: &Path, mut group: MachineGroup) -> Result<Resources
     }
     if let Some(existing) = store.groups.iter_mut().find(|g| g.id == group.id) {
         *existing = group;
-    } else if let Some(existing) = store.groups.iter_mut().find(|g| g.name == group.name) {
+    } else if let Some(existing) = store
+        .groups
+        .iter_mut()
+        .find(|g| g.workspace_id == group.workspace_id && g.name == group.name)
+    {
         existing.remark = group.remark;
     } else {
         store.groups.push(group);
@@ -458,6 +564,7 @@ pub fn rename_group_tree_at(
             name: new_norm,
             remark: String::new(),
             created_date: now_unix(),
+            workspace_id: crate::host_store::default_personal_workspace_id(),
         });
     }
     save_resources_at(path, &store)?;
@@ -493,6 +600,9 @@ pub fn upsert_workspace_at(
     if ws.id.trim().is_empty() {
         ws.id = format!("ws:{}", uuid::Uuid::new_v4());
     }
+    if ws.workspace_id.trim().is_empty() {
+        ws.workspace_id = crate::host_store::default_personal_workspace_id();
+    }
     if ws.created_date == 0 {
         ws.created_date = now_unix();
     }
@@ -519,6 +629,9 @@ pub fn upsert_tag_at(path: &Path, mut tag: MachineTag) -> Result<ResourcesStoreD
     let mut store = load_resources_at(path);
     if tag.id.trim().is_empty() {
         tag.id = format!("tag:{}", uuid::Uuid::new_v4());
+    }
+    if tag.workspace_id.trim().is_empty() {
+        tag.workspace_id = crate::host_store::default_personal_workspace_id();
     }
     if tag.created_date == 0 {
         tag.created_date = now_unix();
@@ -872,6 +985,9 @@ pub fn upsert_port_forwarding_rule_at(
     if rule.id.trim().is_empty() {
         rule.id = format!("pf:{}", uuid::Uuid::new_v4());
     }
+    if rule.workspace_id.trim().is_empty() {
+        rule.workspace_id = crate::host_store::default_personal_workspace_id();
+    }
     if rule.created_date == 0 {
         rule.created_date = now_unix();
     }
@@ -909,6 +1025,9 @@ pub fn upsert_snippet_package_at(
     if pkg.id.trim().is_empty() {
         pkg.id = format!("spkg:{}", uuid::Uuid::new_v4());
     }
+    if pkg.workspace_id.trim().is_empty() {
+        pkg.workspace_id = crate::host_store::default_personal_workspace_id();
+    }
     if pkg.created_date == 0 {
         pkg.created_date = now_unix();
     }
@@ -945,6 +1064,9 @@ pub fn upsert_snippet_at(
     if snippet.id.trim().is_empty() {
         snippet.id = format!("snip:{}", uuid::Uuid::new_v4());
     }
+    if snippet.workspace_id.trim().is_empty() {
+        snippet.workspace_id = crate::host_store::default_personal_workspace_id();
+    }
     if snippet.created_date == 0 {
         snippet.created_date = now_unix();
     }
@@ -976,6 +1098,9 @@ pub fn upsert_topology_at(
     let now = now_unix();
     if diagram.id.trim().is_empty() {
         diagram.id = format!("topo:{}", uuid::Uuid::new_v4());
+    }
+    if diagram.workspace_id.trim().is_empty() {
+        diagram.workspace_id = crate::host_store::default_personal_workspace_id();
     }
     if let Some(existing) = store.topologies.iter_mut().find(|t| t.id == diagram.id) {
         if diagram.created_date == 0 {
@@ -1071,6 +1196,23 @@ pub fn resolve_host_credentials_from(
                 key_paths.push((p, pass));
             }
         }
+    }
+
+    if user.trim().is_empty() {
+        if let Some(ref id_ref) = host.identity_id {
+            if let Some(identity) = store.identities.iter().find(|i| &i.id == id_ref) {
+                if !identity.user_name.trim().is_empty() {
+                    user = identity.user_name.clone();
+                }
+            }
+        }
+    }
+    if user.trim().is_empty() {
+        user = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_default();
     }
 
     ResolvedHostCredentials {
@@ -1495,6 +1637,7 @@ mod tests {
                 name: "Production".into(),
                 remark: "Core cluster".into(),
                 created_date: 0,
+                workspace_id: crate::host_store::default_personal_workspace_id(),
             },
         )
         .unwrap();
@@ -1507,6 +1650,7 @@ mod tests {
                 name: "k8s".into(),
                 color: "#38bdf8".into(),
                 created_date: 0,
+                workspace_id: crate::host_store::default_personal_workspace_id(),
             },
         )
         .unwrap();
@@ -1519,6 +1663,7 @@ mod tests {
                 name: "Ops".into(),
                 remark: "Maintenance scripts".into(),
                 created_date: 0,
+                workspace_id: crate::host_store::default_personal_workspace_id(),
             },
         )
         .unwrap();
@@ -1533,6 +1678,7 @@ mod tests {
                 code: "df -h".into(),
                 package_id: Some("pkg:ops".into()),
                 created_date: 0,
+                workspace_id: crate::host_store::default_personal_workspace_id(),
             },
         )
         .unwrap();
@@ -1933,6 +2079,7 @@ mod tests {
             }],
             active_tab_index: 0,
             created_date: 0,
+            workspace_id: crate::host_store::default_personal_workspace_id(),
         };
 
         let after_save = upsert_workspace_at(&store_path, ws).unwrap();
@@ -1960,6 +2107,7 @@ mod tests {
                 name: " Production / EU ".into(),
                 remark: "".into(),
                 created_date: 0,
+                workspace_id: crate::host_store::default_personal_workspace_id(),
             },
         )
         .unwrap();
@@ -1970,6 +2118,7 @@ mod tests {
                 name: "Production/EU/Web".into(),
                 remark: "".into(),
                 created_date: 0,
+                workspace_id: crate::host_store::default_personal_workspace_id(),
             },
         )
         .unwrap();
@@ -1980,6 +2129,7 @@ mod tests {
                 name: "Staging".into(),
                 remark: "".into(),
                 created_date: 0,
+                workspace_id: crate::host_store::default_personal_workspace_id(),
             },
         )
         .unwrap();
@@ -2166,6 +2316,7 @@ mod tests {
                 show_auto_routes: true,
                 created_date: 0,
                 updated_date: 0,
+                workspace_id: crate::host_store::default_personal_workspace_id(),
             },
         );
         assert!(bad.is_err());
@@ -2220,6 +2371,7 @@ mod tests {
                 show_auto_routes: true,
                 created_date: 0,
                 updated_date: 0,
+                workspace_id: crate::host_store::default_personal_workspace_id(),
             },
         )
         .unwrap();
@@ -2254,5 +2406,90 @@ mod tests {
         assert!(deleted.topologies.is_empty());
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn legacy_resources_default_to_personal_and_filter_keeps_global_keyring() {
+        let raw = r##"{
+            "groups": [{"id":"g1","name":"Prod"}],
+            "tags": [{"id":"t1","name":"api","color":"#fff"}],
+            "identities": [{"id":"id1","name":"Ops","userName":"ubuntu"}],
+            "sshKeys": [{"id":"k1","name":"Key","keyType":"ed25519","publicKey":"p","privateKeyPath":"/tmp/k"}],
+            "proxyProfiles": [{"id":"px1","name":"SOCKS","proxyType":"socks5","host":"127.0.0.1","port":1080}],
+            "portForwardingRules": [{"id":"pf1","name":"DB","mode":"local","machineId":"m1","localPort":5432}],
+            "snippetPackages": [{"id":"sp1","name":"Ops"}],
+            "snippets": [{"id":"sn1","name":"df","code":"df -h"}],
+            "snippetHistory": [{"id":"sh1","snippetId":"sn1","snippetName":"df","machineId":"m1","machineName":"a","executionDate":1,"status":"finished","result":"ok"}],
+            "savedWorkspaces": [{"id":"sw1","name":"Layout"}],
+            "topologies": [{"id":"tp1","name":"Topo"}]
+        }"##;
+        let mut store: ResourcesStoreData = serde_json::from_str(raw).unwrap();
+        assert_eq!(store.groups[0].workspace_id, "personal");
+        assert_eq!(store.tags[0].workspace_id, "personal");
+        assert_eq!(store.port_forwarding_rules[0].workspace_id, "personal");
+        assert_eq!(store.snippet_packages[0].workspace_id, "personal");
+        assert_eq!(store.snippets[0].workspace_id, "personal");
+        assert_eq!(store.saved_workspaces[0].workspace_id, "personal");
+        assert_eq!(store.topologies[0].workspace_id, "personal");
+
+        // Add one item in team workspace
+        let mut team_group = store.groups[0].clone();
+        team_group.id = "g-team".into();
+        team_group.workspace_id = "team-prod".into();
+        store.groups.push(team_group);
+
+        let team_view = filter_resources_for_workspace(&store, "team-prod");
+        assert_eq!(team_view.groups.len(), 1);
+        assert_eq!(team_view.groups[0].id, "g-team");
+        assert!(team_view.tags.is_empty());
+        assert!(team_view.port_forwarding_rules.is_empty());
+        assert!(team_view.snippet_packages.is_empty());
+        assert!(team_view.snippets.is_empty());
+        assert!(team_view.saved_workspaces.is_empty());
+        assert!(team_view.topologies.is_empty());
+        // Personal Global collections are ALWAYS preserved across workspaces
+        assert_eq!(team_view.identities.len(), 1);
+        assert_eq!(team_view.ssh_keys.len(), 1);
+        assert_eq!(team_view.proxy_profiles.len(), 1);
+        assert_eq!(team_view.snippet_history.len(), 1);
+    }
+
+    #[test]
+    fn resolve_host_credentials_falls_back_to_identity_user_then_os_user() {
+        let store = ResourcesStoreData {
+            identities: vec![IdentityItem {
+                id: "id:ops".into(),
+                name: "Ops".into(),
+                remark: String::new(),
+                user_name: "deploy".into(),
+                ssh_key_id: None,
+                has_password: false,
+                created_date: 0,
+            }],
+            ..Default::default()
+        };
+
+        let host_with_id = HostEntry {
+            id: "custom:1".into(),
+            user: String::new(),
+            auth_method: "passwordOrKey".into(),
+            identity_id: Some("id:ops".into()),
+            ..Default::default()
+        };
+        let resolved_id = resolve_host_credentials_from(&store, &host_with_id, None);
+        assert_eq!(resolved_id.user, "deploy");
+
+        let host_blank = HostEntry {
+            id: "custom:2".into(),
+            user: "   ".into(),
+            auth_method: "passwordOrKey".into(),
+            identity_id: None,
+            ..Default::default()
+        };
+        let expected_os_user = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_default();
+        let resolved_os = resolve_host_credentials_from(&store, &host_blank, None);
+        assert_eq!(resolved_os.user, expected_os_user);
     }
 }

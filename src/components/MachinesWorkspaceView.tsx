@@ -151,6 +151,7 @@ function getCopy(lang: "vi" | "en") {
       pinnedStrip: "Ghim truy cập nhanh",
       folderNamePlaceholder: "Tên thư mục...",
       machine: "Máy chủ",
+      hostIpCol: "Host / IP",
       meta: "Thư mục / Route",
       authCol: "Xác thực",
       tagsCol: "Tags",
@@ -161,7 +162,9 @@ function getCopy(lang: "vi" | "en") {
       deleteMachine: "Xoá máy chủ",
       fullMonitor: "Giám sát",
       copySsh: "Sao chép lệnh SSH",
+      copyIp: "Sao chép IP",
       copied: "Đã chép!",
+      copiedIp: "Đã chép IP!",
       pin: "Ghim máy",
       unpin: "Bỏ ghim",
       openNote: "Mở ghi chú",
@@ -203,7 +206,6 @@ function getCopy(lang: "vi" | "en") {
       hintSelect: "Chọn",
       hintView: "Chế độ",
       hintRail: "Rail",
-      noteBadge: "Có ghi chú Markdown",
     };
   }
   return {
@@ -247,6 +249,7 @@ function getCopy(lang: "vi" | "en") {
     pinnedStrip: "Pinned Quick-Launch",
     folderNamePlaceholder: "Folder name...",
     machine: "Machine",
+    hostIpCol: "Host / IP",
     meta: "Folder / Route",
     authCol: "Auth",
     tagsCol: "Tags",
@@ -257,7 +260,9 @@ function getCopy(lang: "vi" | "en") {
     deleteMachine: "Delete Machine",
     fullMonitor: "Monitor",
     copySsh: "Copy SSH command",
+    copyIp: "Copy IP",
     copied: "Copied!",
+    copiedIp: "IP copied!",
     pin: "Pin host",
     unpin: "Unpin host",
     openNote: "Open note",
@@ -299,7 +304,6 @@ function getCopy(lang: "vi" | "en") {
     hintSelect: "Select",
     hintView: "View",
     hintRail: "Rail",
-    noteBadge: "Has Markdown note",
   };
 }
 
@@ -549,6 +553,18 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
     }
     return typeof window !== "undefined" ? window.innerWidth >= 1100 : true;
   });
+  const [railDockReserved, setRailDockReserved] = useState(railOpen);
+
+  useEffect(() => {
+    if (railOpen) {
+      setRailDockReserved(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setRailDockReserved(false);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [railOpen]);
 
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     () => new Set(readJsonArray(STORAGE_KEYS.collapsedGroups)),
@@ -563,6 +579,7 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
   const [peekHostId, setPeekHostId] = useState<string | null>(null);
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedIpId, setCopiedIpId] = useState<string | null>(null);
   const [bulkSelectMode, setBulkSelectMode] = useState(false);
   const [showManageMenu, setShowManageMenu] = useState(false);
   const [inlineNewFolder, setInlineNewFolder] = useState<{
@@ -730,6 +747,24 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
     () => (peekHostId ? (allRows.find((r) => r.id === peekHostId) ?? null) : null),
     [allRows, peekHostId],
   );
+  const lastPeekRowRef = useRef<typeof peekRow>(null);
+  if (peekRow) {
+    lastPeekRowRef.current = peekRow;
+  }
+  const activePeekRow = peekRow ?? lastPeekRowRef.current;
+  const isPeekOpen = Boolean(peekRow);
+  const [peekDockReserved, setPeekDockReserved] = useState(false);
+
+  useEffect(() => {
+    if (isPeekOpen) {
+      setPeekDockReserved(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPeekDockReserved(false);
+    }, 210);
+    return () => window.clearTimeout(timer);
+  }, [isPeekOpen]);
 
   const selectedIdSet = useMemo(
     () => new Set(selectedHostIds),
@@ -783,6 +818,95 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
       setCopiedId((prev) => (prev === row.id ? null : prev));
     }, 1500);
   }, []);
+
+  const handleCopyIp = useCallback((row: MachineInventoryRow) => {
+    const host = row.host.hostname.trim();
+    if (!host) return;
+    navigator.clipboard?.writeText(host).catch(() => undefined);
+    setCopiedIpId(row.id);
+    window.setTimeout(() => {
+      setCopiedIpId((prev) => (prev === row.id ? null : prev));
+    }, 1500);
+  }, []);
+
+  const renderTicketAddressBar = (
+    row: MachineInventoryRow,
+    showSshCopy: boolean,
+  ) => {
+    const host = row.host.hostname.trim();
+    const user = row.effectiveUser.trim();
+    const ipCopied = copiedIpId === row.id;
+    const sshCopied = copiedId === row.id;
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        className="surface-recessed rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 min-w-0"
+      >
+        <div className="flex items-baseline gap-1 font-mono min-w-0 overflow-hidden">
+          <span className="text-[11.5px] font-medium text-foreground truncate">
+            {host || "—"}
+          </span>
+          {row.host.port !== 22 && (
+            <span className="text-[10px] text-muted-foreground/80 shrink-0">
+              :{row.host.port}
+            </span>
+          )}
+          {user && (
+            <span className="text-[10px] text-muted-foreground/70 truncate shrink-0 max-w-[92px]">
+              · {user}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {host && (
+            <button
+              type="button"
+              onClick={() => handleCopyIp(row)}
+              title={ipCopied ? c.copiedIp : `${c.copyIp}: ${host}`}
+              aria-label={`${c.copyIp}: ${host}`}
+              className={`h-6 px-1.5 rounded-md text-[10px] font-mono font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                ipCopied
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "bg-secondary/90 hover:bg-accent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {ipCopied ? (
+                <Check className="w-3 h-3" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+              <span>IP</span>
+            </button>
+          )}
+          {showSshCopy && (
+            <button
+              type="button"
+              onClick={() => handleCopySsh(row)}
+              title={
+                sshCopied
+                  ? c.copied
+                  : `${c.copySsh}: ${formatMachineSshCommand(row.host, row.effectiveUser)}`
+              }
+              aria-label={c.copySsh}
+              className={`h-6 px-1.5 rounded-md text-[10px] font-mono font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                sshCopied
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "bg-secondary/90 hover:bg-accent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {sshCopied ? (
+                <Check className="w-3 h-3" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+              <span>SSH</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const allExpanded = useMemo(
     () =>
@@ -1027,13 +1151,14 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
       return (
         <div key={node.fullPath}>
           <div
+            data-active={isActive ? "true" : "false"}
             style={{ paddingLeft: `${8 + node.depth * 12}px` }}
             onClick={() =>
               onSelectGroupFilter(
                 selectedGroupFilter === node.fullPath ? "ALL" : node.fullPath,
               )
             }
-            className={`relative group flex items-center justify-between gap-1 pr-2 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+            className={`fleet-rail-item group flex items-center justify-between gap-1 pr-2 py-1.5 rounded-xl text-xs cursor-pointer ${
               isActive
                 ? "bg-primary/15 text-foreground font-semibold border border-primary/30"
                 : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
@@ -1054,11 +1179,11 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                   }}
                   className="p-0.5 rounded hover:bg-secondary shrink-0 cursor-pointer"
                 >
-                  {isExpanded ? (
-                    <ChevronDown className="w-3 h-3" />
-                  ) : (
-                    <ChevronRight className="w-3 h-3" />
-                  )}
+                  <ChevronRight
+                    className={`w-3 h-3 transition-transform duration-200 ${
+                      isExpanded ? "rotate-90 text-primary" : ""
+                    }`}
+                  />
                 </button>
               ) : (
                 <span className="w-4 shrink-0" />
@@ -1114,9 +1239,16 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
               </div>
             )}
           </div>
-          {hasChildren && isExpanded && (
-            <div className="mt-0.5 space-y-0.5">
-              {renderFolderTreeNodes(node.children)}
+          {hasChildren && (
+            <div
+              className="fleet-tree-children"
+              data-open={isExpanded ? "true" : "false"}
+            >
+              <div>
+                <div className="mt-0.5 space-y-0.5">
+                  {renderFolderTreeNodes(node.children)}
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -1631,8 +1763,13 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
       {/* 3. MAIN 3-PANE WORKSPACE SPLIT */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
         {/* LEFT INVENTORY NAVIGATOR RAIL */}
-        {railOpen && (
-          <aside className="w-[224px] shrink-0 border-r border-border/80 bg-card/45 flex flex-col overflow-y-auto p-3 space-y-4">
+        <div
+          data-open={railOpen ? "true" : "false"}
+          data-reserved={railDockReserved ? "true" : "false"}
+          aria-hidden={!railOpen}
+          className="fleet-rail-dock"
+        >
+          <aside className="fleet-rail-panel border-r border-border/80 bg-card/45 flex flex-col overflow-y-auto p-3 space-y-4">
             {/* Quick Views */}
             <div className="space-y-1">
               <div className="px-2 text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
@@ -1640,12 +1777,19 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
               </div>
               <button
                 type="button"
+                data-active={
+                  quickFilter === "all" &&
+                  selectedGroupFilter === "ALL" &&
+                  tagFilter === "ALL"
+                    ? "true"
+                    : "false"
+                }
                 onClick={() => {
                   setQuickFilter("all");
                   onSelectGroupFilter("ALL");
                   setTagFilter("ALL");
                 }}
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                className={`fleet-rail-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
                   quickFilter === "all" &&
                   selectedGroupFilter === "ALL" &&
                   tagFilter === "ALL"
@@ -1664,10 +1808,11 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
 
               <button
                 type="button"
+                data-active={quickFilter === "pinned" ? "true" : "false"}
                 onClick={() =>
                   setQuickFilter((p) => (p === "pinned" ? "all" : "pinned"))
                 }
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                className={`fleet-rail-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
                   quickFilter === "pinned"
                     ? "bg-amber-500/15 text-amber-400 font-semibold border border-amber-500/35"
                     : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
@@ -1685,10 +1830,11 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
               {summary.routedCount > 0 && (
                 <button
                   type="button"
+                  data-active={quickFilter === "routed" ? "true" : "false"}
                   onClick={() =>
                     setQuickFilter((p) => (p === "routed" ? "all" : "routed"))
                   }
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                  className={`fleet-rail-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
                     quickFilter === "routed"
                       ? "bg-sky-500/15 text-sky-400 font-semibold border border-sky-500/35"
                       : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
@@ -1707,10 +1853,11 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
               {summary.notedCount > 0 && (
                 <button
                   type="button"
+                  data-active={quickFilter === "notes" ? "true" : "false"}
                   onClick={() =>
                     setQuickFilter((p) => (p === "notes" ? "all" : "notes"))
                   }
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                  className={`fleet-rail-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
                     quickFilter === "notes"
                       ? "bg-amber-500/15 text-amber-400 font-semibold border border-amber-500/35"
                       : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
@@ -1729,12 +1876,13 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
               {summary.sshConfigCount > 0 && (
                 <button
                   type="button"
+                  data-active={quickFilter === "sshconfig" ? "true" : "false"}
                   onClick={() =>
                     setQuickFilter((p) =>
                       p === "sshconfig" ? "all" : "sshconfig",
                     )
                   }
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                  className={`fleet-rail-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
                     quickFilter === "sshconfig"
                       ? "bg-primary/15 text-foreground font-semibold border border-primary/30"
                       : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
@@ -1842,7 +1990,7 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                       onClick={() =>
                         setTagFilter((p) => (p === tag.name ? "ALL" : tag.name))
                       }
-                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                      className={`fleet-tag-chip inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] border cursor-pointer ${
                         active
                           ? "bg-primary/15 text-foreground border-primary/40 font-semibold"
                           : "bg-secondary/70 text-muted-foreground hover:text-foreground border-border/70"
@@ -1865,7 +2013,7 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                     onClick={() =>
                       setTagFilter((p) => (p === "NO_TAGS" ? "ALL" : "NO_TAGS"))
                     }
-                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                    className={`fleet-tag-chip inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] border cursor-pointer ${
                       tagFilter === "NO_TAGS"
                         ? "bg-primary/15 text-foreground border-primary/40 font-semibold"
                         : "bg-secondary/70 text-muted-foreground hover:text-foreground border-border/70"
@@ -1881,7 +2029,7 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
               </div>
             </div>
           </aside>
-        )}
+        </div>
 
         {/* CENTER SCROLLABLE INVENTORY CANVAS */}
         <div className="flex-1 overflow-y-auto min-w-0 p-4 space-y-4">
@@ -1970,14 +2118,18 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                   ({pinnedRows.length})
                 </span>
               </div>
-              <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+              <div className="flex items-stretch gap-2.5 overflow-x-auto pt-1 pb-2.5 px-1 -mt-1 -mx-1 no-scrollbar">
                 {pinnedRows.map((row) => (
                   <div
                     key={`pin-${row.id}`}
                     onClick={() => handleRowClick(row)}
                     onDoubleClick={() => onConnectHost(row.host)}
                     onMouseMove={handleSpotlightMove}
-                    className="fleet-spotlight-card surface-card rounded-xl px-3 py-2.5 min-w-[248px] max-w-[290px] shrink-0 flex items-center justify-between gap-2.5 cursor-pointer hover:border-amber-400/50"
+                    className={`fleet-spotlight-card surface-card rounded-xl px-3 py-2.5 min-w-[248px] max-w-[290px] shrink-0 flex items-center justify-between gap-2.5 cursor-pointer ${
+                      peekHostId === row.id
+                        ? "fleet-selected-card"
+                        : "hover:border-amber-400/50"
+                    }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <MachineIcon
@@ -2143,12 +2295,6 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                               {section.routedCount}
                             </span>
                           )}
-                          {section.notedCount > 0 && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/12 text-amber-400 text-[10px] font-mono font-semibold">
-                              <StickyNote className="w-2.5 h-2.5" />
-                              {section.notedCount}
-                            </span>
-                          )}
                         </div>
 
                         <div className="w-20 h-1.5 rounded-full bg-secondary overflow-hidden flex shrink-0">
@@ -2188,6 +2334,9 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                   <th className="py-2.5 px-3 font-semibold">
                                     {c.machine}
                                   </th>
+                                  <th className="py-2.5 px-2.5 font-semibold hidden sm:table-cell">
+                                    {c.hostIpCol}
+                                  </th>
                                   <th className="py-2.5 px-2.5 font-semibold hidden lg:table-cell">
                                     {c.meta}
                                   </th>
@@ -2205,10 +2354,9 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                               <tbody className="divide-y divide-border/45">
                                 {section.rows.map((row, idx) => {
                                   const isSelected = selectedIdSet.has(row.id);
-                                  const isActive =
-                                    isSelected ||
-                                    focusedRowId === row.id ||
-                                    peekHostId === row.id;
+                                  const isPeeked = peekHostId === row.id;
+                                  const isFocused =
+                                    focusedRowId === row.id && !isPeeked;
 
                                   return (
                                     <tr
@@ -2224,9 +2372,11 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                         onConnectHost(row.host)
                                       }
                                       className={`fleet-stagger-item group h-[48px] transition-colors cursor-pointer ${
-                                        isActive
+                                        isPeeked || isSelected
                                           ? "fleet-row-active"
-                                          : "hover:bg-accent/45"
+                                          : isFocused
+                                            ? "bg-accent/55"
+                                            : "hover:bg-accent/45"
                                       }`}
                                     >
                                       <td className="py-1.5 px-3 min-w-[240px]">
@@ -2259,20 +2409,60 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                                   fill="currentColor"
                                                 />
                                               )}
-                                              {row.hasNote && (
-                                                <span
-                                                  title={c.noteBadge}
-                                                  className="inline-flex items-center text-amber-400/85 shrink-0"
-                                                >
-                                                  <StickyNote className="w-3 h-3" />
-                                                </span>
-                                              )}
                                             </div>
-                                            <div className="text-[10.5px] font-mono text-muted-foreground truncate max-w-[300px]">
-                                              {row.subtitle}
+                                            <div className="text-[10.5px] font-mono text-muted-foreground truncate max-w-[260px]">
+                                              <span className="hidden sm:inline">
+                                                {row.effectiveUser || "—"}
+                                              </span>
+                                              <span className="sm:hidden">
+                                                {row.subtitle}
+                                              </span>
                                             </div>
                                           </div>
                                         </div>
+                                      </td>
+
+                                      <td
+                                        className="py-1.5 px-2.5 hidden sm:table-cell whitespace-nowrap"
+                                        onClick={(e) => e.stopPropagation()}
+                                        onDoubleClick={(e) =>
+                                          e.stopPropagation()
+                                        }
+                                      >
+                                        {row.host.hostname.trim() ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleCopyIp(row)}
+                                            title={
+                                              copiedIpId === row.id
+                                                ? c.copiedIp
+                                                : `${c.copyIp}: ${row.host.hostname}`
+                                            }
+                                            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg font-mono text-[11px] border transition-colors cursor-pointer ${
+                                              copiedIpId === row.id
+                                                ? "bg-emerald-500/12 border-emerald-500/35 text-emerald-400"
+                                                : "bg-secondary/55 border-border/60 text-foreground hover:bg-accent hover:border-primary/40"
+                                            }`}
+                                          >
+                                            <span>
+                                              {row.host.hostname}
+                                              {row.host.port !== 22 && (
+                                                <span className="text-muted-foreground/80">
+                                                  :{row.host.port}
+                                                </span>
+                                              )}
+                                            </span>
+                                            {copiedIpId === row.id ? (
+                                              <Check className="w-3 h-3 shrink-0" />
+                                            ) : (
+                                              <Copy className="w-3 h-3 text-muted-foreground/75 shrink-0" />
+                                            )}
+                                          </button>
+                                        ) : (
+                                          <span className="font-mono text-[11px] text-muted-foreground">
+                                            —
+                                          </span>
+                                        )}
                                       </td>
 
                                       <td className="py-1.5 px-2.5 hidden lg:table-cell max-w-[220px]">
@@ -2437,10 +2627,9 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                           <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
                             {section.rows.map((row, idx) => {
                               const isSelected = selectedIdSet.has(row.id);
-                              const isActive =
-                                isSelected ||
-                                focusedRowId === row.id ||
-                                peekHostId === row.id;
+                              const isPeeked = peekHostId === row.id;
+                              const isFocused =
+                                focusedRowId === row.id && !isPeeked;
 
                               return (
                                 <div
@@ -2455,18 +2644,16 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                   onClick={() => handleRowClick(row)}
                                   onDoubleClick={() => onConnectHost(row.host)}
                                   className={`fleet-stagger-item fleet-spotlight-card group surface-card rounded-2xl p-3.5 flex flex-col justify-between gap-2.5 cursor-pointer ${
-                                    isActive
-                                      ? "border-primary/70 ring-1 ring-primary/35"
-                                      : "hover:border-primary/45"
+                                    isPeeked || isSelected
+                                      ? "fleet-selected-card"
+                                      : isFocused
+                                        ? "border-primary/45 ring-1 ring-primary/25"
+                                        : "hover:border-primary/45"
                                   }`}
                                 >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="flex items-start gap-2.5 min-w-0">
-                                      {showCheckboxInline && (
-                                        <div className="pt-1">
-                                          {renderCheckbox(row)}
-                                        </div>
-                                      )}
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      {showCheckboxInline && renderCheckbox(row)}
                                       <MachineIcon
                                         source={row.source}
                                         isLive={row.isLive}
@@ -2482,20 +2669,14 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                             : undefined
                                         }
                                       />
-                                      <div className="min-w-0">
-                                        <div className="text-[12.5px] font-bold text-foreground leading-snug line-clamp-2 break-words flex items-center gap-1">
-                                          <span>{row.name}</span>
-                                          {row.hasNote && (
-                                            <StickyNote className="w-3 h-3 text-amber-400 shrink-0" />
-                                          )}
-                                        </div>
-                                        <div className="text-[10.5px] font-mono text-muted-foreground break-all mt-0.5">
-                                          {row.subtitle}
-                                        </div>
+                                      <div className="min-w-0 flex items-center gap-1.5">
+                                        <span className="text-[13px] font-semibold text-foreground truncate">
+                                          {row.name}
+                                        </span>
                                       </div>
                                     </div>
                                     <div
-                                      className="flex items-center gap-1 shrink-0"
+                                      className="flex items-center gap-0.5 shrink-0 opacity-75 group-hover:opacity-100 transition-opacity"
                                       onClick={(e) => e.stopPropagation()}
                                     >
                                       {renderPinBtn(row, true)}
@@ -2503,14 +2684,16 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                         type="button"
                                         onClick={() => onEditMachine(row.host)}
                                         title={c.editMachine}
-                                        className="p-1.5 rounded-lg bg-secondary/80 text-muted-foreground/70 hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+                                        className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                                       >
                                         <Edit3 className="w-3.5 h-3.5" />
                                       </button>
                                     </div>
                                   </div>
 
-                                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
+                                  {renderTicketAddressBar(row, false)}
+
+                                  <div className="flex items-center justify-between gap-2 pt-1">
                                     <div className="flex flex-wrap items-center gap-1 min-w-0">
                                       <AuthBadge
                                         row={row}
@@ -2563,9 +2746,10 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                         onConnectHost(row.host);
                                       }}
                                       title={c.openTerminal}
-                                      className="p-1.5 rounded-lg bg-secondary/90 hover:bg-primary hover:text-primary-foreground text-muted-foreground transition-colors cursor-pointer shrink-0"
+                                      className="h-7 px-2.5 rounded-lg bg-primary/12 hover:bg-primary text-primary hover:text-primary-foreground text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                                     >
-                                      <TerminalIcon className="w-3.5 h-3.5" />
+                                      <TerminalIcon className="w-3 h-3" />
+                                      <span>SSH</span>
                                     </button>
                                   </div>
                                 </div>
@@ -2579,10 +2763,9 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                           <div className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-3.5">
                             {section.rows.map((row, idx) => {
                               const isSelected = selectedIdSet.has(row.id);
-                              const isActive =
-                                isSelected ||
-                                focusedRowId === row.id ||
-                                peekHostId === row.id;
+                              const isPeeked = peekHostId === row.id;
+                              const isFocused =
+                                focusedRowId === row.id && !isPeeked;
 
                               return (
                                 <div
@@ -2597,19 +2780,18 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                   onClick={() => handleRowClick(row)}
                                   onDoubleClick={() => onConnectHost(row.host)}
                                   className={`fleet-stagger-item fleet-spotlight-card group surface-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer ${
-                                    isActive
-                                      ? "border-primary/70 ring-1 ring-primary/35"
-                                      : "hover:border-primary/45"
+                                    isPeeked || isSelected
+                                      ? "fleet-selected-card"
+                                      : isFocused
+                                        ? "border-primary/45 ring-1 ring-primary/25"
+                                        : "hover:border-primary/45"
                                   }`}
                                 >
-                                  <div className="space-y-2.5">
+                                  <div className="space-y-3">
                                     <div className="flex items-start justify-between gap-2">
-                                      <div className="flex items-start gap-2.5 min-w-0">
-                                        {showCheckboxInline && (
-                                          <div className="pt-1.5">
-                                            {renderCheckbox(row)}
-                                          </div>
-                                        )}
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        {showCheckboxInline &&
+                                          renderCheckbox(row)}
                                         <MachineIcon
                                           source={row.source}
                                           isLive={row.isLive}
@@ -2626,26 +2808,45 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                           }
                                         />
                                         <div className="min-w-0">
-                                          <div className="text-[13.5px] font-bold text-foreground leading-snug line-clamp-2 break-words">
+                                          <div className="text-[13.5px] font-bold text-foreground truncate leading-snug">
                                             {row.name}
                                           </div>
-                                          <div className="text-[11px] font-mono text-muted-foreground break-all mt-0.5">
-                                            {row.subtitle}
+                                          <div className="text-[10.5px] text-muted-foreground truncate">
+                                            {row.group === "Ungrouped"
+                                              ? c.noGroup
+                                              : row.group}
                                           </div>
                                         </div>
                                       </div>
                                       <div
-                                        className="flex items-center gap-1 shrink-0"
+                                        className="flex items-center gap-0.5 shrink-0 opacity-70 group-hover:opacity-100 transition-opacity"
                                         onClick={(e) => e.stopPropagation()}
                                       >
-                                        <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-secondary text-[10.5px] text-muted-foreground font-medium max-w-[100px] truncate">
-                                          {row.group === "Ungrouped"
-                                            ? c.noGroup
-                                            : row.group}
-                                        </span>
                                         {renderPinBtn(row, true)}
+                                        <button
+                                          type="button"
+                                          onClick={() => onEditMachine(row.host)}
+                                          className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                                          title={c.editMachine}
+                                        >
+                                          <Edit3 className="w-3.5 h-3.5" />
+                                        </button>
+                                        {row.source === "custom" && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              onDeleteMachine(row.id)
+                                            }
+                                            className="p-1.5 rounded-lg hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer transition-colors"
+                                            title={c.deleteMachine}
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
                                       </div>
                                     </div>
+
+                                    {renderTicketAddressBar(row, true)}
 
                                     {row.remark && (
                                       <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
@@ -2657,9 +2858,10 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                       <AuthBadge
                                         row={row}
                                         authLabels={c.authLabels}
+                                        compact
                                       />
                                       {row.proxyName && (
-                                        <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground border border-border/80 text-[11px] font-medium inline-flex items-center gap-1">
+                                        <span className="px-1.5 py-0.5 rounded-md bg-secondary text-foreground border border-border/80 text-[10.5px] font-medium inline-flex items-center gap-1">
                                           <Globe className="w-3 h-3 text-primary" />
                                           {row.proxyName}
                                         </span>
@@ -2667,7 +2869,7 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                       {row.isRouted && row.routeBadge && (
                                         <span
                                           title={row.routeTooltip}
-                                          className={`px-2 py-0.5 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 ${
+                                          className={`px-1.5 py-0.5 rounded-md border text-[10.5px] font-medium inline-flex items-center gap-1 ${
                                             row.routeHasCycle
                                               ? "bg-danger/15 text-danger border-danger/35"
                                               : "bg-primary/12 text-primary border-primary/25"
@@ -2681,10 +2883,10 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                           <span>{row.routeBadge}</span>
                                         </span>
                                       )}
-                                      {row.tags.map((tName) => (
+                                      {row.tags.slice(0, 3).map((tName) => (
                                         <span
                                           key={tName}
-                                          className="px-2 py-0.5 rounded-full bg-secondary text-[11px] inline-flex items-center gap-1.5"
+                                          className="px-1.5 py-0.5 rounded-full bg-secondary text-[10.5px] text-muted-foreground inline-flex items-center gap-1"
                                         >
                                           <span
                                             className="w-1.5 h-1.5 rounded-full"
@@ -2697,6 +2899,11 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                           {tName}
                                         </span>
                                       ))}
+                                      {row.tags.length > 3 && (
+                                        <span className="text-[10.5px] font-mono text-muted-foreground">
+                                          +{row.tags.length - 3}
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
 
@@ -2704,22 +2911,22 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                     className="flex items-center justify-between gap-2 pt-2.5 border-t border-border/55"
                                     onClick={(e) => e.stopPropagation()}
                                   >
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => onConnectHost(row.host)}
-                                        className="h-7.5 inline-flex items-center gap-1.5 px-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold whitespace-nowrap shrink-0 hover:opacity-95 cursor-pointer transition-all shadow-2xs active:scale-97"
-                                      >
-                                        <TerminalIcon className="w-3.5 h-3.5 shrink-0" />
-                                        <span>{c.openTerminal}</span>
-                                      </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onConnectHost(row.host)}
+                                      className="h-8 inline-flex items-center gap-1.5 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-semibold whitespace-nowrap shrink-0 hover:opacity-95 cursor-pointer transition-all shadow-2xs active:scale-97"
+                                    >
+                                      <TerminalIcon className="w-3.5 h-3.5 shrink-0" />
+                                      <span>{c.openTerminal}</span>
+                                    </button>
+                                    <div className="flex items-center gap-1.5 shrink-0">
                                       {onInspectMachine && (
                                         <button
                                           type="button"
                                           onClick={() =>
                                             onInspectMachine(row.id)
                                           }
-                                          className="h-7.5 w-7.5 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
+                                          className="h-8 w-8 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
                                           title={c.fullMonitor}
                                         >
                                           <Activity className="w-3.5 h-3.5 text-emerald-400" />
@@ -2728,7 +2935,7 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => onOpenSftp(row.id)}
-                                        className="h-7.5 w-7.5 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
+                                        className="h-8 w-8 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
                                         title="SFTP"
                                       >
                                         <HardDrive className="w-3.5 h-3.5 text-amber-400" />
@@ -2736,7 +2943,7 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => onOpenNote(row.id)}
-                                        className={`relative h-7.5 w-7.5 inline-flex items-center justify-center rounded-xl border cursor-pointer transition-all ${
+                                        className={`relative h-8 w-8 inline-flex items-center justify-center rounded-xl border cursor-pointer transition-all ${
                                           row.hasNote
                                             ? "bg-amber-500/12 border-amber-500/35 text-amber-400 hover:bg-amber-500/20"
                                             : "bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground border-border/80"
@@ -2745,31 +2952,9 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                       >
                                         <StickyNote className="w-3.5 h-3.5" />
                                         {row.hasNote && (
-                                          <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                                          <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
                                         )}
                                       </button>
-                                    </div>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => onEditMachine(row.host)}
-                                        className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                                        title={c.editMachine}
-                                      >
-                                        <Edit3 className="w-3.5 h-3.5" />
-                                      </button>
-                                      {row.source === "custom" && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            onDeleteMachine(row.id)
-                                          }
-                                          className="p-1.5 rounded-lg hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer transition-colors"
-                                          title={c.deleteMachine}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
                                     </div>
                                   </div>
                                 </div>
@@ -2786,323 +2971,402 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
           )}
         </div>
 
-        {/* RIGHT QUICK-PEEK INSPECTOR SLIDE-OVER DRAWER */}
-        {peekRow && (
-          <aside className="fleet-peek-enter w-[340px] lg:w-[360px] shrink-0 border-l border-border/80 bg-card/95 backdrop-blur-md flex flex-col overflow-y-auto p-4 space-y-4">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <MachineIcon
-                  source={peekRow.source}
-                  isLive={peekRow.isLive}
-                  size="lg"
-                />
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-foreground break-words leading-snug">
-                    {peekRow.name}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-muted-foreground">
-                    {peekRow.group === "Ungrouped" ? c.noGroup : peekRow.group}{" "}
-                    • {c.sourceLabels[peekRow.source]}
+        {/* RIGHT QUICK-PEEK INSPECTOR RESPONSIVE DOCK */}
+        <div
+          data-open={isPeekOpen ? "true" : "false"}
+          aria-hidden="true"
+          onClick={() => setPeekHostId(null)}
+          className="fleet-peek-scrim lg:hidden"
+        />
+        <div
+          data-open={isPeekOpen ? "true" : "false"}
+          data-reserved={peekDockReserved ? "true" : "false"}
+          aria-hidden={!isPeekOpen}
+          className="fleet-peek-dock"
+        >
+          <aside className="fleet-peek-panel bg-card/95 backdrop-blur-xl flex flex-col overflow-y-auto">
+          {activePeekRow && (
+            <div
+              key={activePeekRow.id}
+              className="fleet-peek-swap p-4 space-y-4 flex flex-col flex-1"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <MachineIcon
+                    source={activePeekRow.source}
+                    isLive={activePeekRow.isLive}
+                    size="lg"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-foreground break-words leading-snug">
+                      {activePeekRow.name}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                      {activePeekRow.group === "Ungrouped"
+                        ? c.noGroup
+                        : activePeekRow.group}{" "}
+                      • {c.sourceLabels[activePeekRow.source]}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {renderPinBtn(peekRow, true)}
-                <button
-                  type="button"
-                  onClick={() => setPeekHostId(null)}
-                  className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                  aria-label="Close inspector"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Address + Copy SSH Command */}
-            <div className="surface-recessed rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono text-foreground break-all">
-                {peekRow.subtitle}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleCopySsh(peekRow)}
-                title={copiedId === peekRow.id ? c.copied : c.copySsh}
-                className="shrink-0 p-1.5 rounded-lg bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-              >
-                {copiedId === peekRow.id ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-              </button>
-            </div>
-
-            {/* Primary CTA + 2-col Action Grid */}
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => onConnectHost(peekRow.host)}
-                className="w-full h-9 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-2 hover:opacity-95 transition-all cursor-pointer active:scale-98"
-              >
-                <TerminalIcon className="w-3.5 h-3.5" />
-                <span>{c.openSsh}</span>
-              </button>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onEditMachine(peekRow.host)}
-                  className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-primary" />
-                  <span>{c.editMachine}</span>
-                </button>
-                {onInspectMachine && (
+                <div className="flex items-center gap-1 shrink-0">
+                  {renderPinBtn(activePeekRow, true)}
                   <button
                     type="button"
-                    onClick={() => onInspectMachine(peekRow.id)}
-                    className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    onClick={() => setPeekHostId(null)}
+                    className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                    aria-label="Close inspector"
                   >
-                    <Activity className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{c.fullMonitor}</span>
+                    <X className="w-4 h-4" />
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onOpenSftp(peekRow.id)}
-                  className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <HardDrive className="w-3.5 h-3.5 text-amber-400" />
-                  <span>SFTP</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenDocker(peekRow.id)}
-                  className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Container className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Docker</span>
-                </button>
-                {onOpenVpsConfig && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenVpsConfig(peekRow.id)}
-                    className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Shield className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="truncate">{vpsConfigLabel}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onOpenNote(peekRow.id)}
-                  className={`h-8 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                    peekRow.hasNote
-                      ? "bg-amber-500/12 border-amber-500/35 text-amber-400 hover:bg-amber-500/20"
-                      : "bg-secondary/90 hover:bg-accent border-border text-foreground"
-                  }`}
-                >
-                  <StickyNote className="w-3.5 h-3.5" />
-                  <span>{c.notes}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Connection & Auth Block */}
-            <div className="pt-2 border-t border-border/60 space-y-2 text-[11px]">
-              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
-                {c.connectionSection}
-              </div>
-              <div className="surface-recessed rounded-xl p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">
-                    {c.authMethodLabel}
-                  </span>
-                  <AuthBadge row={peekRow} authLabels={c.authLabels} compact />
                 </div>
+              </div>
 
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">{c.routeLabel}</span>
-                  {peekRow.isRouted && peekRow.routeBadge ? (
-                    <span
-                      title={peekRow.routeTooltip}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] border ${
-                        peekRow.routeHasCycle
-                          ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
-                          : "bg-primary/12 text-primary border-primary/25"
+              {/* Address + Copy IP / Copy SSH Command (WYSIWYG rows) */}
+              <div className="surface-recessed rounded-xl divide-y divide-border/50 overflow-hidden">
+                {activePeekRow.host.hostname.trim() && (
+                  <div className="px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground/75 w-7 shrink-0">
+                        IP
+                      </span>
+                      <span className="text-[11px] font-mono text-foreground truncate">
+                        {activePeekRow.host.hostname}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyIp(activePeekRow)}
+                      title={
+                        copiedIpId === activePeekRow.id
+                          ? c.copiedIp
+                          : `${c.copyIp}: ${activePeekRow.host.hostname}`
+                      }
+                      className={`shrink-0 p-1.5 rounded-lg transition-colors cursor-pointer ${
+                        copiedIpId === activePeekRow.id
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      {peekRow.routeHasCycle ? (
-                        <AlertTriangle className="w-3 h-3" />
+                      {copiedIpId === activePeekRow.id ? (
+                        <Check className="w-3.5 h-3.5" />
                       ) : (
-                        <Waypoints className="w-3 h-3" />
+                        <Copy className="w-3.5 h-3.5" />
                       )}
-                      {peekRow.routeBadge}
+                    </button>
+                  </div>
+                )}
+                <div className="px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground/75 w-7 shrink-0">
+                      SSH
                     </span>
-                  ) : (
-                    <span className="text-foreground font-medium">
-                      {c.directRoute}
+                    <span className="text-[11px] font-mono text-muted-foreground truncate">
+                      {formatMachineSshCommand(
+                        activePeekRow.host,
+                        activePeekRow.effectiveUser,
+                      )}
                     </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopySsh(activePeekRow)}
+                    title={copiedId === activePeekRow.id ? c.copied : c.copySsh}
+                    className={`shrink-0 p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      copiedId === activePeekRow.id
+                        ? "bg-emerald-500/15 text-emerald-400"
+                        : "bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {copiedId === activePeekRow.id ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Primary CTA + 2-col Action Grid */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => onConnectHost(activePeekRow.host)}
+                  className="w-full h-9 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-2 hover:opacity-95 transition-all cursor-pointer active:scale-98"
+                >
+                  <TerminalIcon className="w-3.5 h-3.5" />
+                  <span>{c.openSsh}</span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onEditMachine(activePeekRow.host)}
+                    className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-primary" />
+                    <span>{c.editMachine}</span>
+                  </button>
+                  {onInspectMachine && (
+                    <button
+                      type="button"
+                      onClick={() => onInspectMachine(activePeekRow.id)}
+                      className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Activity className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{c.fullMonitor}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenSftp(activePeekRow.id)}
+                    className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <HardDrive className="w-3.5 h-3.5 text-amber-400" />
+                    <span>SFTP</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenDocker(activePeekRow.id)}
+                    className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Container className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Docker</span>
+                  </button>
+                  {onOpenVpsConfig && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenVpsConfig(activePeekRow.id)}
+                      className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="truncate">{vpsConfigLabel}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenNote(activePeekRow.id)}
+                    className={`h-8 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      activePeekRow.hasNote
+                        ? "bg-amber-500/12 border-amber-500/35 text-amber-400 hover:bg-amber-500/20"
+                        : "bg-secondary/90 hover:bg-accent border-border text-foreground"
+                    }`}
+                  >
+                    <StickyNote className="w-3.5 h-3.5" />
+                    <span>{c.notes}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Connection & Auth Block */}
+              <div className="pt-2 border-t border-border/60 space-y-2 text-[11px]">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                  {c.connectionSection}
+                </div>
+                <div className="surface-recessed rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      {c.authMethodLabel}
+                    </span>
+                    <AuthBadge
+                      row={activePeekRow}
+                      authLabels={c.authLabels}
+                      compact
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">{c.routeLabel}</span>
+                    {activePeekRow.isRouted && activePeekRow.routeBadge ? (
+                      <span
+                        title={activePeekRow.routeTooltip}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] border ${
+                          activePeekRow.routeHasCycle
+                            ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                            : "bg-primary/12 text-primary border-primary/25"
+                        }`}
+                      >
+                        {activePeekRow.routeHasCycle ? (
+                          <AlertTriangle className="w-3 h-3" />
+                        ) : (
+                          <Waypoints className="w-3 h-3" />
+                        )}
+                        {activePeekRow.routeBadge}
+                      </span>
+                    ) : (
+                      <span className="text-foreground font-medium">
+                        {c.directRoute}
+                      </span>
+                    )}
+                  </div>
+
+                  {activePeekRow.host.defaultSftpPath && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">
+                        {c.sftpPathLabel}
+                      </span>
+                      <span className="font-mono text-foreground truncate max-w-[170px]">
+                        {activePeekRow.host.defaultSftpPath}
+                      </span>
+                    </div>
+                  )}
+
+                  {activePeekRow.host.agentForwarding && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">
+                        {c.agentForwardLabel}
+                      </span>
+                      <span className="text-emerald-400 font-semibold">
+                        {c.enabled}
+                      </span>
+                    </div>
+                  )}
+
+                  {activePeekRow.host.startupCommand && (
+                    <div className="space-y-1 pt-1 border-t border-border/50">
+                      <div className="text-muted-foreground">
+                        {c.startupCmdLabel}
+                      </div>
+                      <div className="font-mono text-[10.5px] text-foreground bg-background/60 rounded-lg px-2 py-1 break-all">
+                        {activePeekRow.host.startupCommand}
+                      </div>
+                    </div>
+                  )}
+
+                  {onToggleHostMonitor && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
+                      <span className="text-muted-foreground">
+                        {c.monitorLabel}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={activePeekRow.autoUpdate}
+                        onClick={() =>
+                          onToggleHostMonitor(
+                            activePeekRow.id,
+                            !activePeekRow.autoUpdate,
+                          )
+                        }
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold border transition-colors cursor-pointer ${
+                          activePeekRow.autoUpdate
+                            ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/35 hover:bg-emerald-500/25"
+                            : "bg-secondary text-muted-foreground border-border hover:text-foreground"
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            activePeekRow.autoUpdate
+                              ? "bg-emerald-400"
+                              : "bg-muted-foreground/50"
+                          }`}
+                        />
+                        <span>
+                          {activePeekRow.autoUpdate ? c.enabled : c.disabled}
+                        </span>
+                      </button>
+                    </div>
                   )}
                 </div>
-
-                {peekRow.host.defaultSftpPath && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">
-                      {c.sftpPathLabel}
-                    </span>
-                    <span className="font-mono text-foreground truncate max-w-[170px]">
-                      {peekRow.host.defaultSftpPath}
-                    </span>
-                  </div>
-                )}
-
-                {peekRow.host.agentForwarding && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">
-                      {c.agentForwardLabel}
-                    </span>
-                    <span className="text-emerald-400 font-semibold">
-                      {c.enabled}
-                    </span>
-                  </div>
-                )}
-
-                {peekRow.host.startupCommand && (
-                  <div className="space-y-1 pt-1 border-t border-border/50">
-                    <div className="text-muted-foreground">
-                      {c.startupCmdLabel}
-                    </div>
-                    <div className="font-mono text-[10.5px] text-foreground bg-background/60 rounded-lg px-2 py-1 break-all">
-                      {peekRow.host.startupCommand}
-                    </div>
-                  </div>
-                )}
-
-                {onToggleHostMonitor && (
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
-                    <span className="text-muted-foreground">
-                      {c.monitorLabel}
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={peekRow.autoUpdate}
-                      onClick={() =>
-                        onToggleHostMonitor(peekRow.id, !peekRow.autoUpdate)
-                      }
-                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold border transition-colors cursor-pointer ${
-                        peekRow.autoUpdate
-                          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/35 hover:bg-emerald-500/25"
-                          : "bg-secondary text-muted-foreground border-border hover:text-foreground"
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          peekRow.autoUpdate
-                            ? "bg-emerald-400"
-                            : "bg-muted-foreground/50"
-                        }`}
-                      />
-                      <span>{peekRow.autoUpdate ? c.enabled : c.disabled}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Organization & Notes Block */}
-            <div className="pt-2 border-t border-border/60 space-y-2 text-[11px]">
-              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
-                {c.organizationSection}
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">{c.folderLabel}</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSelectGroupFilter(
-                      peekRow.group === "Ungrouped" ? "ALL" : peekRow.group,
-                    )
-                  }
-                  className="px-2 py-0.5 rounded-md bg-secondary hover:bg-accent text-foreground font-medium truncate max-w-[200px] cursor-pointer transition-colors"
-                >
-                  {peekRow.group === "Ungrouped" ? c.noGroup : peekRow.group}
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">{c.sourceLabel}</span>
-                <span className="font-mono text-foreground text-[10.5px]">
-                  {c.sourceLabels[peekRow.source]}
-                </span>
               </div>
 
-              {peekRow.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {peekRow.tags.map((tName) => (
-                    <button
-                      key={tName}
-                      type="button"
-                      onClick={() =>
-                        setTagFilter((p) => (p === tName ? "ALL" : tName))
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary hover:bg-accent text-[10.5px] text-foreground cursor-pointer transition-colors"
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{
-                          backgroundColor:
-                            tagColorMap.get(tName) ?? TAG_FALLBACK_COLOR,
-                        }}
-                      />
-                      {tName}
-                    </button>
-                  ))}
+              {/* Organization & Notes Block */}
+              <div className="pt-2 border-t border-border/60 space-y-2 text-[11px]">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                  {c.organizationSection}
                 </div>
-              )}
-
-              {peekRow.remark && (
-                <div className="text-muted-foreground pt-1 leading-relaxed">
-                  <span className="font-semibold text-foreground/80">
-                    {c.remarkLabel}:{" "}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">{c.folderLabel}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectGroupFilter(
+                        activePeekRow.group === "Ungrouped"
+                          ? "ALL"
+                          : activePeekRow.group,
+                      )
+                    }
+                    className="px-2 py-0.5 rounded-md bg-secondary hover:bg-accent text-foreground font-medium truncate max-w-[200px] cursor-pointer transition-colors"
+                  >
+                    {activePeekRow.group === "Ungrouped"
+                      ? c.noGroup
+                      : activePeekRow.group}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">{c.sourceLabel}</span>
+                  <span className="font-mono text-foreground text-[10.5px]">
+                    {c.sourceLabels[activePeekRow.source]}
                   </span>
-                  {peekRow.remark}
                 </div>
-              )}
 
-              <div className="pt-1 space-y-1.5">
-                {peekRow.hasNote && peekRow.host.note && (
-                  <div className="surface-recessed rounded-lg p-2 text-[10.5px] font-mono text-muted-foreground line-clamp-4 whitespace-pre-wrap">
-                    {peekRow.host.note}
+                {activePeekRow.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {activePeekRow.tags.map((tName) => (
+                      <button
+                        key={tName}
+                        type="button"
+                        onClick={() =>
+                          setTagFilter((p) => (p === tName ? "ALL" : tName))
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary hover:bg-accent text-[10.5px] text-foreground cursor-pointer transition-colors"
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{
+                            backgroundColor:
+                              tagColorMap.get(tName) ?? TAG_FALLBACK_COLOR,
+                          }}
+                        />
+                        {tName}
+                      </button>
+                    ))}
                   </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => onOpenNote(peekRow.id)}
-                  className="w-full h-7.5 rounded-xl bg-secondary/80 hover:bg-accent border border-border text-[11px] font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <StickyNote className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{c.editNote}</span>
-                </button>
-              </div>
-            </div>
 
-            {/* Footer Delete CTA (Custom hosts only) */}
-            {peekRow.source === "custom" && (
-              <div className="pt-3 mt-auto border-t border-border/60">
-                <button
-                  type="button"
-                  onClick={() => onDeleteMachine(peekRow.id)}
-                  className="w-full h-8 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>{c.deleteMachine}</span>
-                </button>
+                {activePeekRow.remark && (
+                  <div className="text-muted-foreground pt-1 leading-relaxed">
+                    <span className="font-semibold text-foreground/80">
+                      {c.remarkLabel}:{" "}
+                    </span>
+                    {activePeekRow.remark}
+                  </div>
+                )}
+
+                <div className="pt-1 space-y-1.5">
+                  {activePeekRow.hasNote && activePeekRow.host.note && (
+                    <div className="surface-recessed rounded-lg p-2 text-[10.5px] font-mono text-muted-foreground line-clamp-4 whitespace-pre-wrap">
+                      {activePeekRow.host.note}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenNote(activePeekRow.id)}
+                    className="w-full h-7.5 rounded-xl bg-secondary/80 hover:bg-accent border border-border text-[11px] font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <StickyNote className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{c.editNote}</span>
+                  </button>
+                </div>
               </div>
-            )}
+
+              {/* Footer Delete CTA (Custom hosts only) */}
+              {activePeekRow.source === "custom" && (
+                <div className="pt-3 mt-auto border-t border-border/60">
+                  <button
+                    type="button"
+                    onClick={() => onDeleteMachine(activePeekRow.id)}
+                    className="w-full h-8 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{c.deleteMachine}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           </aside>
-        )}
+        </div>
       </div>
 
       {/* 4. BOTTOM KEYBOARD SHORTCUT & STATUS BAR */}

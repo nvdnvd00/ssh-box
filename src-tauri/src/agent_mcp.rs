@@ -3453,6 +3453,7 @@ mod tests {
             show_auto_routes: true,
             created_date: 1,
             updated_date: 1,
+            workspace_id: crate::host_store::default_personal_workspace_id(),
         };
         let active_prod = TopologyDiagram {
             description: "draft".into(),
@@ -3511,6 +3512,7 @@ mod tests {
             id: "topo:1".into(),
             name: "Prod".into(),
             description: String::new(),
+            workspace_id: crate::host_store::default_personal_workspace_id(),
             groups: vec![crate::resources::TopologyGroup {
                 id: "g-empty".into(),
                 title: "Empty".into(),

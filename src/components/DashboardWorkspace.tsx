@@ -8,7 +8,6 @@ import {
   Container,
   Cpu,
   HardDrive,
-  Laptop,
   MemoryStick,
   Network,
   Search,
@@ -22,6 +21,7 @@ import {
   HostEntry,
   ResourcesStoreData,
   ServerMetrics,
+  TelemetryStatusEvent,
 } from "../types";
 import { AppSettingsConfig } from "../themes";
 import {
@@ -37,14 +37,15 @@ interface DashboardWorkspaceProps {
   hosts: HostEntry[];
   resources: ResourcesStoreData;
   metricsMap: Record<string, ServerMetrics>;
+  cpuHistoryMap?: Record<string, number[]>;
+  memHistoryMap?: Record<string, number[]>;
+  telemetryStatusMap?: Record<string, TelemetryStatusEvent>;
   selectedHostId: string | null;
   appSettings: AppSettingsConfig;
-  localMonitorEnabled?: boolean;
   onToggleHostMonitor?: (hostId: string, enabled: boolean) => void;
+  onRetryHostMonitor?: (hostId: string) => void;
   onSelectHost: (hostId: string | null) => void;
   onConnectHostTerminal: (host: HostEntry) => void;
-  /** Omitted on mobile, where local terminals are disabled */
-  onOpenLocalTerminal?: () => void;
   onOpenAddMachine: () => void;
   onOpenDockerManager: (hostId: string) => void;
   onOpenSftpManager?: (hostId: string) => void;
@@ -274,13 +275,15 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
   hosts,
   resources,
   metricsMap,
+  cpuHistoryMap,
+  memHistoryMap,
+  telemetryStatusMap,
   selectedHostId,
   appSettings,
-  localMonitorEnabled = true,
   onToggleHostMonitor,
+  onRetryHostMonitor,
   onSelectHost,
   onConnectHostTerminal,
-  onOpenLocalTerminal,
   onOpenAddMachine,
   onOpenDockerManager,
   onOpenSftpManager,
@@ -321,17 +324,16 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
     useState<DockerFullSnapshot | null>(null);
   const [killingPid, setKillingPid] = useState<number | null>(null);
 
-  const selectedHostObj =
-    !selectedHostId || selectedHostId === "local"
-      ? null
-      : hosts.find((h) => h.id === selectedHostId) ?? null;
-  const isSelectedAutoUpdate = !selectedHostId
-    ? false
-    : selectedHostId === "local"
-      ? localMonitorEnabled
-      : selectedHostObj?.showStatus !== false;
+  const selectedHostObj = selectedHostId
+    ? hosts.find((h) => h.id === selectedHostId) ?? null
+    : null;
+  const isSelectedAutoUpdate = selectedHostObj
+    ? selectedHostObj.showStatus !== false
+    : false;
   const selectedMetrics =
-    selectedHostId && isSelectedAutoUpdate ? metricsMap[selectedHostId] : null;
+    selectedHostId && selectedHostObj && isSelectedAutoUpdate
+      ? metricsMap[selectedHostId]
+      : null;
 
   // Record load history when metrics update
   useEffect(() => {
@@ -393,12 +395,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
   // ============================================================================
   // DETAIL MONITOR VIEW (Matches Reference Screenshots 1 & 2: HRM-PROD-ELS)
   // ============================================================================
-  if (selectedHostId) {
+  if (selectedHostId && selectedHostObj) {
     const hostObj = selectedHostObj;
-    const displayName =
-      selectedHostId === "local"
-        ? "Localhost (macOS)"
-        : hostObj?.alias || hostObj?.hostname || selectedHostId;
+    const displayName = hostObj.alias || hostObj.hostname || selectedHostId;
 
     const m = selectedMetrics;
     // Windows has no load average; its telemetry leaves the load fields at 0.
@@ -437,22 +436,14 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
           <div className="flex items-center gap-2">
             {renderMonitorSwitch(selectedHostId, isSelectedAutoUpdate)}
 
-            {(selectedHostId !== "local" || onOpenLocalTerminal) && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (selectedHostId === "local") {
-                    onOpenLocalTerminal?.();
-                  } else if (hostObj) {
-                    onConnectHostTerminal(hostObj);
-                  }
-                }}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-xs hover:opacity-95 transition-all cursor-pointer active:scale-97"
-              >
-                <TerminalIcon className="w-3.5 h-3.5" />
-                <span>Open SSH Terminal</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onConnectHostTerminal(hostObj)}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-xs hover:opacity-95 transition-all cursor-pointer active:scale-97"
+            >
+              <TerminalIcon className="w-3.5 h-3.5" />
+              <span>Open SSH Terminal</span>
+            </button>
 
             {onOpenSftpManager && (
               <button
@@ -474,7 +465,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
               <span>Docker</span>
             </button>
 
-            {selectedHostId !== "local" && onOpenVpsConfig && (
+            {onOpenVpsConfig && (
               <button
                 type="button"
                 onClick={() => onOpenVpsConfig(selectedHostId)}
@@ -494,11 +485,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
           <div className="surface-card card-accent-top card-accent-cyan rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="w-12 h-12 rounded-2xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-orange-400 shadow-inner">
-                {selectedHostId === "local" ? (
-                  <Laptop className="w-6 h-6" />
-                ) : (
-                  <Server className="w-6 h-6" />
-                )}
+                <Server className="w-6 h-6" />
               </div>
               <div>
                 <div className="flex items-center gap-2.5">
@@ -1093,12 +1080,14 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
       hosts={hosts}
       resources={resources}
       metricsMap={metricsMap}
+      cpuHistoryMap={cpuHistoryMap}
+      memHistoryMap={memHistoryMap}
+      telemetryStatusMap={telemetryStatusMap}
       appSettings={appSettings}
-      localMonitorEnabled={localMonitorEnabled}
       onToggleHostMonitor={onToggleHostMonitor}
+      onRetryHostMonitor={onRetryHostMonitor}
       onSelectHost={onSelectHost}
       onConnectHostTerminal={onConnectHostTerminal}
-      onOpenLocalTerminal={onOpenLocalTerminal}
       onOpenAddMachine={onOpenAddMachine}
       onOpenDockerManager={onOpenDockerManager}
       onOpenSftpManager={onOpenSftpManager}

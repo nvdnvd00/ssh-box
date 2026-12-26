@@ -11,14 +11,20 @@ export interface VpsCtx {
 }
 
 // Loads one studio's data; SUDO_REQUIRED opens the sudo prompt instead of showing an error.
-export function useVpsResource<T>(vps: VpsCtx, load: (sudoPassword?: string) => Promise<T>) {
+export function useVpsResource<T>(
+  vps: VpsCtx,
+  load: (sudoPassword?: string) => Promise<T>,
+  enabled = true,
+) {
   const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const vpsRef = useRef(vps);
   vpsRef.current = vps;
   const loadRef = useRef(load);
   loadRef.current = load;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   const fail = useCallback((e: unknown) => {
     if (parseVpsError(e).code === "SUDO_REQUIRED") vpsRef.current.requestSudo();
@@ -39,6 +45,10 @@ export function useVpsResource<T>(vps: VpsCtx, load: (sudoPassword?: string) => 
   );
 
   const refresh = useCallback(async () => {
+    if (!enabledRef.current) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -48,11 +58,15 @@ export function useVpsResource<T>(vps: VpsCtx, load: (sudoPassword?: string) => 
     } finally {
       setLoading(false);
     }
-  }, [vps.hostId, vps.sudoPassword, fail]);
+  }, [vps.hostId, vps.sudoPassword, enabled, fail]);
 
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false);
+      return;
+    }
     void refresh();
-  }, [refresh]);
+  }, [enabled, refresh]);
 
   const mutate = useCallback(
     async (run: (sudoPassword?: string) => Promise<T>) => {
@@ -71,7 +85,9 @@ export function useVpsResource<T>(vps: VpsCtx, load: (sudoPassword?: string) => 
   return { data, loading, error, setError, refresh, mutate, failWrite };
 }
 
-// Props every studio receives from VpsConfigWorkspace.
+export type VpsResourceState<T> = ReturnType<typeof useVpsResource<T>>;
+
+// Props every security studio receives from MachineSecurityPanel.
 export interface VpsStudioProps {
   vps: VpsCtx;
   probe: VpsProbe;

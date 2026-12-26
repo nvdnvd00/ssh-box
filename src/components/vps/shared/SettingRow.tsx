@@ -28,8 +28,9 @@ export const SettingRow: React.FC<{
 export const SettingGroup: React.FC<{
   title: string;
   accent?: "emerald" | "cyan" | "indigo" | "violet" | "amber" | "rose";
+  action?: ReactNode;
   children: ReactNode;
-}> = ({ title, accent = "emerald", children }) => (
+}> = ({ title, accent = "emerald", action, children }) => (
   <section
     className={`surface-card card-accent-top card-accent-${accent} rounded-2xl`}
   >
@@ -37,6 +38,7 @@ export const SettingGroup: React.FC<{
       <h2 className="text-[11px] font-mono font-bold uppercase tracking-wider text-foreground/90">
         {title}
       </h2>
+      {action && <div className="shrink-0">{action}</div>}
     </div>
     <div className="divide-y divide-border/60">{children}</div>
   </section>

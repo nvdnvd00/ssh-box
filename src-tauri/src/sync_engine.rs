@@ -5,12 +5,12 @@
 
 use crate::host_store::{HostEntry, HostSource};
 use crate::resources::{
-    MachineGroup, MachineTag, PortForwardingRule, ResourcesStoreData, SavedPaneNode,
-    SavedWorkspace, SavedWorkspaceTab, SnippetItem, SnippetPackage, TopologyDiagram,
+    topology_content_eq, MachineGroup, MachineTag, PortForwardingRule, ResourcesStoreData,
+    SavedPaneNode, SavedWorkspace, SavedWorkspaceTab, SnippetItem, SnippetPackage, TopologyDiagram,
 };
 use crate::workspace_store::{
-    mark_orphaned_host, prune_expired_orphans, WorkspaceBindingsStore, WorkspaceMeta,
-    PERSONAL_WORKSPACE_ID, WORKSPACE_SCHEMA_VERSION,
+    mark_orphaned_host, prune_expired_orphans, SyncScopeConfig, WorkspaceBindingsStore,
+    WorkspaceMeta, PERSONAL_WORKSPACE_ID, WORKSPACE_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -284,65 +284,96 @@ fn check_file_size(path: &str, content: &str) -> Result<(), String> {
 pub fn snapshot_to_files(
     snapshot: &CanonicalWorkspaceSnapshot,
 ) -> Result<BTreeMap<String, String>, String> {
+    snapshot_to_scoped_files(snapshot, &SyncScopeConfig::default())
+}
+
+pub fn snapshot_to_scoped_files(
+    snapshot: &CanonicalWorkspaceSnapshot,
+    scopes: &SyncScopeConfig,
+) -> Result<BTreeMap<String, String>, String> {
+    let eff = scopes.effective();
     let mut files = BTreeMap::new();
 
     let mut manifest = snapshot.manifest.clone();
     manifest.schema_version = WORKSPACE_SCHEMA_VERSION;
-    manifest.groups.sort_by(|a, b| a.id.cmp(&b.id));
-    manifest.tags.sort_by(|a, b| a.id.cmp(&b.id));
-    manifest.snippet_packages.sort_by(|a, b| a.id.cmp(&b.id));
+    if eff.machines {
+        manifest.groups.sort_by(|a, b| a.id.cmp(&b.id));
+        manifest.tags.sort_by(|a, b| a.id.cmp(&b.id));
+    } else {
+        manifest.groups.clear();
+        manifest.tags.clear();
+    }
+    if eff.snippets {
+        manifest.snippet_packages.sort_by(|a, b| a.id.cmp(&b.id));
+    } else {
+        manifest.snippet_packages.clear();
+    }
     files.insert("workspace.json".to_string(), to_canonical_json(&manifest)?);
 
-    for (id, machine) in &snapshot.machines {
-        if id.starts_with("sshcfg:") {
-            continue;
+    if eff.machines {
+        for (id, machine) in &snapshot.machines {
+            if id.starts_with("sshcfg:") {
+                continue;
+            }
+            let stem = encode_fs_id(id)?;
+            let mut normalized = machine.clone();
+            normalized.tags = normalize_tags(&normalized.tags);
+            files.insert(
+                format!("machines/{stem}.json"),
+                to_canonical_json(&normalized)?,
+            );
         }
-        let stem = encode_fs_id(id)?;
-        let mut normalized = machine.clone();
-        normalized.tags = normalize_tags(&normalized.tags);
-        files.insert(
-            format!("machines/{stem}.json"),
-            to_canonical_json(&normalized)?,
-        );
     }
 
-    for (id, note) in &snapshot.notes {
-        if id.starts_with("sshcfg:") || !snapshot.machines.contains_key(id) {
-            continue;
+    if eff.notes {
+        for (id, note) in &snapshot.notes {
+            if id.starts_with("sshcfg:") || !snapshot.machines.contains_key(id) {
+                continue;
+            }
+            let clean = normalize_note_markdown(note);
+            if clean.is_empty() {
+                continue;
+            }
+            let stem = encode_fs_id(id)?;
+            files.insert(format!("machines/{stem}.md"), clean);
         }
-        let clean = normalize_note_markdown(note);
-        if clean.is_empty() {
-            continue;
+    }
+
+    if eff.topologies {
+        for (id, topo) in &snapshot.topologies {
+            let stem = encode_fs_id(id)?;
+            let mut normalized = topo.clone();
+            normalized.updated_date = 0;
+            files.insert(
+                format!("topologies/{stem}.json"),
+                to_canonical_json(&normalized)?,
+            );
         }
-        let stem = encode_fs_id(id)?;
-        files.insert(format!("machines/{stem}.md"), clean);
     }
 
-    for (id, topo) in &snapshot.topologies {
-        let stem = encode_fs_id(id)?;
-        files.insert(
-            format!("topologies/{stem}.json"),
-            to_canonical_json(topo)?,
-        );
+    if eff.snippets {
+        for (id, snip) in &snapshot.snippets {
+            let stem = encode_fs_id(id)?;
+            files.insert(format!("snippets/{stem}.json"), to_canonical_json(snip)?);
+        }
     }
 
-    for (id, snip) in &snapshot.snippets {
-        let stem = encode_fs_id(id)?;
-        files.insert(format!("snippets/{stem}.json"), to_canonical_json(snip)?);
+    if eff.port_forwards {
+        for (id, pf) in &snapshot.port_forwards {
+            let stem = encode_fs_id(id)?;
+            files.insert(
+                format!("port-forwards/{stem}.json"),
+                to_canonical_json(pf)?,
+            );
+        }
     }
 
-    for (id, pf) in &snapshot.port_forwards {
-        let stem = encode_fs_id(id)?;
-        files.insert(
-            format!("port-forwards/{stem}.json"),
-            to_canonical_json(pf)?,
-        );
-    }
-
-    for (id, layout) in &snapshot.layouts {
-        let stem = encode_fs_id(id)?;
-        let safe = sanitize_layout_record(layout.clone());
-        files.insert(format!("layouts/{stem}.json"), to_canonical_json(&safe)?);
+    if eff.layouts {
+        for (id, layout) in &snapshot.layouts {
+            let stem = encode_fs_id(id)?;
+            let safe = sanitize_layout_record(layout.clone());
+            files.insert(format!("layouts/{stem}.json"), to_canonical_json(&safe)?);
+        }
     }
 
     if files.len() > MAX_SYNC_FILES {
@@ -442,9 +473,10 @@ pub fn files_to_snapshot(
             "topologies" => {
                 if let Some(stem) = file_name.strip_suffix(".json") {
                     validate_entity_filename_id(stem)?;
-                    let rec: SharedTopologyRecord = serde_json::from_str(content)
+                    let mut rec: SharedTopologyRecord = serde_json::from_str(content)
                         .map_err(|e| format!("Failed to parse {rel_path}: {e}"))?;
                     validate_entity_filename_id(&rec.id)?;
+                    rec.updated_date = 0;
                     snap.topologies.insert(rec.id.clone(), rec);
                 }
             }
@@ -552,7 +584,11 @@ pub fn extract_workspace_snapshot(
         .topologies
         .iter()
         .filter(|t| t.workspace_id == ws_id)
-        .map(|t| (t.id.clone(), t.clone()))
+        .map(|t| {
+            let mut normalized = t.clone();
+            normalized.updated_date = 0;
+            (t.id.clone(), normalized)
+        })
         .collect();
 
     let snippets = resources
@@ -646,201 +682,253 @@ pub fn apply_workspace_snapshot(
     bindings: &mut WorkspaceBindingsStore,
     now: u64,
 ) {
+    apply_workspace_snapshot_scoped(
+        workspace_id,
+        snapshot,
+        &SyncScopeConfig::default(),
+        custom_hosts,
+        resources,
+        bindings,
+        now,
+    );
+}
+
+pub fn apply_workspace_snapshot_scoped(
+    workspace_id: &str,
+    snapshot: &CanonicalWorkspaceSnapshot,
+    scopes: &SyncScopeConfig,
+    custom_hosts: &mut Vec<HostEntry>,
+    resources: &mut ResourcesStoreData,
+    bindings: &mut WorkspaceBindingsStore,
+    now: u64,
+) {
     if workspace_id == PERSONAL_WORKSPACE_ID {
         return;
     }
+    let eff = scopes.effective();
 
     let ws_binding = bindings
         .workspaces
         .entry(workspace_id.to_string())
         .or_default();
 
-    // Soft-orphan machines removed remotely; clear orphan flag for machines present
-    let prev_ws_host_ids: Vec<String> = custom_hosts
-        .iter()
-        .filter(|h| h.workspace_id == workspace_id && !h.id.starts_with("sshcfg:"))
-        .map(|h| h.id.clone())
-        .collect();
-    for old_id in prev_ws_host_ids {
-        if !snapshot.machines.contains_key(&old_id) {
-            mark_orphaned_host(ws_binding, &old_id, now);
-        }
-    }
-    for new_id in snapshot.machines.keys() {
-        if let Some(prefs) = ws_binding.host_prefs.get_mut(new_id) {
-            prefs.orphaned_at = None;
-        }
-    }
-    prune_expired_orphans(ws_binding, now);
-
-    // Replace workspace machines (keep all other workspaces & sshcfg:* untouched)
-    let mut prev_note_map: BTreeMap<String, (String, u64)> = BTreeMap::new();
-    for h in custom_hosts.iter() {
-        if h.workspace_id == workspace_id {
-            prev_note_map.insert(h.id.clone(), (h.note.clone(), h.note_updated_at));
-        }
-    }
-    custom_hosts.retain(|h| h.workspace_id != workspace_id || h.id.starts_with("sshcfg:"));
-    for rec in snapshot.machines.values() {
-        if rec.id.starts_with("sshcfg:") {
-            continue;
-        }
-        let next_note = snapshot
-            .notes
-            .get(&rec.id)
-            .map(|n| normalize_note_markdown(n))
-            .unwrap_or_default();
-        let note_updated_at = if next_note.is_empty() {
-            0
-        } else if let Some((prev_n, prev_at)) = prev_note_map.get(&rec.id) {
-            if normalize_note_markdown(prev_n) == next_note && *prev_at > 0 {
-                *prev_at
-            } else {
-                now
+    if eff.machines {
+        // Soft-orphan machines removed remotely; clear orphan flag for machines present
+        let prev_ws_host_ids: Vec<String> = custom_hosts
+            .iter()
+            .filter(|h| h.workspace_id == workspace_id && !h.id.starts_with("sshcfg:"))
+            .map(|h| h.id.clone())
+            .collect();
+        for old_id in prev_ws_host_ids {
+            if !snapshot.machines.contains_key(&old_id) {
+                mark_orphaned_host(ws_binding, &old_id, now);
             }
-        } else {
-            now
-        };
+        }
+        for new_id in snapshot.machines.keys() {
+            if let Some(prefs) = ws_binding.host_prefs.get_mut(new_id) {
+                prefs.orphaned_at = None;
+            }
+        }
+        prune_expired_orphans(ws_binding, now);
 
-        custom_hosts.push(HostEntry {
-            id: rec.id.clone(),
-            alias: rec.alias.clone(),
-            hostname: rec.hostname.clone(),
-            user: String::new(),
-            port: rec.port,
-            identity_file: None,
-            identity_agent: None,
-            group: rec.group.clone(),
-            source: HostSource::Custom,
-            remark: rec.remark.clone(),
-            tags: normalize_tags(&rec.tags),
-            auth_method: "passwordOrKey".to_string(),
-            identity_id: None,
-            ssh_key_id: None,
-            proxy_profile_id: None,
-            jump_host_id: rec.jump_host_id.clone(),
-            show_status: true,
-            default_sftp_path: rec.default_sftp_path.clone(),
-            selected_network_interface: None,
-            selected_volume_device: None,
-            agent_forwarding: rec.agent_forwarding_hint,
-            startup_command: String::new(),
-            env_vars: String::new(),
-            note: next_note,
-            note_updated_at,
-            created_date: rec.created_date,
-            workspace_id: workspace_id.to_string(),
-            suggested_identity_name: rec.suggested_identity_name.clone(),
-        });
+        // Replace workspace machines (keep all other workspaces & sshcfg:* untouched)
+        let mut prev_note_map: BTreeMap<String, (String, u64)> = BTreeMap::new();
+        for h in custom_hosts.iter() {
+            if h.workspace_id == workspace_id {
+                prev_note_map.insert(h.id.clone(), (h.note.clone(), h.note_updated_at));
+            }
+        }
+        custom_hosts.retain(|h| h.workspace_id != workspace_id || h.id.starts_with("sshcfg:"));
+        for rec in snapshot.machines.values() {
+            if rec.id.starts_with("sshcfg:") {
+                continue;
+            }
+            let (next_note, note_updated_at) = if eff.notes {
+                let n = snapshot
+                    .notes
+                    .get(&rec.id)
+                    .map(|raw| normalize_note_markdown(raw))
+                    .unwrap_or_default();
+                let updated_at = if n.is_empty() {
+                    0
+                } else if let Some((prev_n, prev_at)) = prev_note_map.get(&rec.id) {
+                    if normalize_note_markdown(prev_n) == n && *prev_at > 0 {
+                        *prev_at
+                    } else {
+                        now
+                    }
+                } else {
+                    now
+                };
+                (n, updated_at)
+            } else {
+                prev_note_map
+                    .get(&rec.id)
+                    .cloned()
+                    .unwrap_or_else(|| (String::new(), 0))
+            };
+
+            custom_hosts.push(HostEntry {
+                id: rec.id.clone(),
+                alias: rec.alias.clone(),
+                hostname: rec.hostname.clone(),
+                user: String::new(),
+                port: rec.port,
+                identity_file: None,
+                identity_agent: None,
+                group: rec.group.clone(),
+                source: HostSource::Custom,
+                remark: rec.remark.clone(),
+                tags: normalize_tags(&rec.tags),
+                auth_method: "passwordOrKey".to_string(),
+                identity_id: None,
+                ssh_key_id: None,
+                proxy_profile_id: None,
+                jump_host_id: rec.jump_host_id.clone(),
+                show_status: true,
+                default_sftp_path: rec.default_sftp_path.clone(),
+                selected_network_interface: None,
+                selected_volume_device: None,
+                agent_forwarding: rec.agent_forwarding_hint,
+                startup_command: String::new(),
+                env_vars: String::new(),
+                note: next_note,
+                note_updated_at,
+                created_date: rec.created_date,
+                workspace_id: workspace_id.to_string(),
+                suggested_identity_name: rec.suggested_identity_name.clone(),
+            });
+        }
+
+        // Replace workspace-scoped groups & tags (Personal Global collections untouched)
+        resources.groups.retain(|g| g.workspace_id != workspace_id);
+        for mut g in snapshot.manifest.groups.clone() {
+            g.workspace_id = workspace_id.to_string();
+            resources.groups.push(g);
+        }
+
+        resources.tags.retain(|t| t.workspace_id != workspace_id);
+        for mut t in snapshot.manifest.tags.clone() {
+            t.workspace_id = workspace_id.to_string();
+            resources.tags.push(t);
+        }
     }
 
-    // Replace workspace-scoped manifest collections (Personal Global collections untouched)
-    resources.groups.retain(|g| g.workspace_id != workspace_id);
-    for mut g in snapshot.manifest.groups.clone() {
-        g.workspace_id = workspace_id.to_string();
-        resources.groups.push(g);
+    if eff.snippets {
+        resources
+            .snippet_packages
+            .retain(|p| p.workspace_id != workspace_id);
+        for mut p in snapshot.manifest.snippet_packages.clone() {
+            p.workspace_id = workspace_id.to_string();
+            resources.snippet_packages.push(p);
+        }
+
+        resources.snippets.retain(|s| s.workspace_id != workspace_id);
+        for rec in snapshot.snippets.values() {
+            resources.snippets.push(SnippetItem {
+                id: rec.id.clone(),
+                name: rec.name.clone(),
+                remark: rec.remark.clone(),
+                code: rec.code.clone(),
+                package_id: rec.package_id.clone(),
+                created_date: rec.created_date,
+                workspace_id: workspace_id.to_string(),
+            });
+        }
     }
 
-    resources.tags.retain(|t| t.workspace_id != workspace_id);
-    for mut t in snapshot.manifest.tags.clone() {
-        t.workspace_id = workspace_id.to_string();
-        resources.tags.push(t);
+    if eff.topologies {
+        let mut prev_topos: BTreeMap<String, TopologyDiagram> = BTreeMap::new();
+        for t in resources.topologies.iter() {
+            if t.workspace_id == workspace_id {
+                prev_topos.insert(t.id.clone(), t.clone());
+            }
+        }
+        resources
+            .topologies
+            .retain(|t| t.workspace_id != workspace_id);
+        for mut topo in snapshot.topologies.values().cloned() {
+            topo.workspace_id = workspace_id.to_string();
+            if let Some(prev) = prev_topos.get(&topo.id) {
+                topo.updated_date = if topology_content_eq(prev, &topo) && prev.updated_date > 0 {
+                    prev.updated_date
+                } else {
+                    now
+                };
+            } else if topo.updated_date == 0 {
+                topo.updated_date = now;
+            }
+            resources.topologies.push(topo);
+        }
     }
 
-    resources
-        .snippet_packages
-        .retain(|p| p.workspace_id != workspace_id);
-    for mut p in snapshot.manifest.snippet_packages.clone() {
-        p.workspace_id = workspace_id.to_string();
-        resources.snippet_packages.push(p);
+    if eff.port_forwards {
+        // Port forwarding rules: newly pulled rules ALWAYS get auto_start = false;
+        // pre-existing local rules preserve their local prefs in workspace_bindings.json.
+        let existing_pf_ids: BTreeSet<String> = resources
+            .port_forwarding_rules
+            .iter()
+            .filter(|r| r.workspace_id == workspace_id)
+            .map(|r| r.id.clone())
+            .collect();
+        resources
+            .port_forwarding_rules
+            .retain(|r| r.workspace_id != workspace_id);
+        for rec in snapshot.port_forwards.values() {
+            let local_prefs = if existing_pf_ids.contains(&rec.id) {
+                ws_binding.port_forward_prefs.get(&rec.id).cloned()
+            } else {
+                None
+            };
+            let (auto_start, connection_proxy_profile_id) = match local_prefs {
+                Some(p) => (p.auto_start, p.connection_proxy_profile_id),
+                None => (false, None),
+            };
+            resources.port_forwarding_rules.push(PortForwardingRule {
+                id: rec.id.clone(),
+                name: rec.name.clone(),
+                remark: rec.remark.clone(),
+                mode: rec.mode.clone(),
+                machine_id: rec.machine_id.clone(),
+                local_host: rec.local_host.clone(),
+                local_port: rec.local_port,
+                remote_host: rec.remote_host.clone(),
+                remote_port: rec.remote_port,
+                target_host: rec.target_host.clone(),
+                target_port: rec.target_port,
+                connection_proxy_profile_id,
+                auto_start,
+                auto_reconnect: rec.auto_reconnect,
+                created_date: rec.created_date,
+                last_started_date: None,
+                status: "idle".to_string(),
+                health_status: "unknown".to_string(),
+                latency_ms: None,
+                reconnect_attempts: 0,
+                last_checked_at: None,
+                error_message: None,
+                workspace_id: workspace_id.to_string(),
+            });
+        }
     }
 
-    // Topologies
-    resources
-        .topologies
-        .retain(|t| t.workspace_id != workspace_id);
-    for mut topo in snapshot.topologies.values().cloned() {
-        topo.workspace_id = workspace_id.to_string();
-        resources.topologies.push(topo);
-    }
-
-    // Snippets
-    resources.snippets.retain(|s| s.workspace_id != workspace_id);
-    for rec in snapshot.snippets.values() {
-        resources.snippets.push(SnippetItem {
-            id: rec.id.clone(),
-            name: rec.name.clone(),
-            remark: rec.remark.clone(),
-            code: rec.code.clone(),
-            package_id: rec.package_id.clone(),
-            created_date: rec.created_date,
-            workspace_id: workspace_id.to_string(),
-        });
-    }
-
-    // Port forwarding rules: newly pulled rules ALWAYS get auto_start = false;
-    // pre-existing local rules preserve their local prefs in workspace_bindings.json.
-    let existing_pf_ids: BTreeSet<String> = resources
-        .port_forwarding_rules
-        .iter()
-        .filter(|r| r.workspace_id == workspace_id)
-        .map(|r| r.id.clone())
-        .collect();
-    resources
-        .port_forwarding_rules
-        .retain(|r| r.workspace_id != workspace_id);
-    for rec in snapshot.port_forwards.values() {
-        let local_prefs = if existing_pf_ids.contains(&rec.id) {
-            ws_binding.port_forward_prefs.get(&rec.id).cloned()
-        } else {
-            None
-        };
-        let (auto_start, connection_proxy_profile_id) = match local_prefs {
-            Some(p) => (p.auto_start, p.connection_proxy_profile_id),
-            None => (false, None),
-        };
-        resources.port_forwarding_rules.push(PortForwardingRule {
-            id: rec.id.clone(),
-            name: rec.name.clone(),
-            remark: rec.remark.clone(),
-            mode: rec.mode.clone(),
-            machine_id: rec.machine_id.clone(),
-            local_host: rec.local_host.clone(),
-            local_port: rec.local_port,
-            remote_host: rec.remote_host.clone(),
-            remote_port: rec.remote_port,
-            target_host: rec.target_host.clone(),
-            target_port: rec.target_port,
-            connection_proxy_profile_id,
-            auto_start,
-            auto_reconnect: rec.auto_reconnect,
-            created_date: rec.created_date,
-            last_started_date: None,
-            status: "idle".to_string(),
-            health_status: "unknown".to_string(),
-            latency_ms: None,
-            reconnect_attempts: 0,
-            last_checked_at: None,
-            error_message: None,
-            workspace_id: workspace_id.to_string(),
-        });
-    }
-
-    // Terminal Layouts: ALWAYS strip startup_command & quick_host.user
-    resources
-        .saved_workspaces
-        .retain(|l| l.workspace_id != workspace_id);
-    for rec in snapshot.layouts.values() {
-        let safe = sanitize_layout_record(rec.clone());
-        resources.saved_workspaces.push(SavedWorkspace {
-            id: safe.id,
-            name: safe.name,
-            remark: safe.remark,
-            tabs: safe.tabs,
-            active_tab_index: safe.active_tab_index,
-            created_date: safe.created_date,
-            workspace_id: workspace_id.to_string(),
-        });
+    if eff.layouts {
+        // Terminal Layouts: ALWAYS strip startup_command & quick_host.user
+        resources
+            .saved_workspaces
+            .retain(|l| l.workspace_id != workspace_id);
+        for rec in snapshot.layouts.values() {
+            let safe = sanitize_layout_record(rec.clone());
+            resources.saved_workspaces.push(SavedWorkspace {
+                id: safe.id,
+                name: safe.name,
+                remark: safe.remark,
+                tabs: safe.tabs,
+                active_tab_index: safe.active_tab_index,
+                created_date: safe.created_date,
+                workspace_id: workspace_id.to_string(),
+            });
+        }
     }
 }
 
@@ -956,10 +1044,495 @@ pub struct SyncWorkspaceResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct PendingSyncChange {
+    pub id: String,
+    pub scope: String,
+    pub entity_kind: String,
+    pub entity_id: String,
+    pub entity_name: String,
+    pub action: String, // "added" | "modified" | "deleted"
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkspaceSyncStatus {
     pub pending_changes: usize,
     pub local_hash: String,
     pub read_only: bool,
+    #[serde(default)]
+    pub changes: Vec<PendingSyncChange>,
+    #[serde(default)]
+    pub has_base: bool,
+}
+
+fn diff_machine_field_names(a: &SharedMachineRecord, b: &SharedMachineRecord) -> String {
+    let ma = machine_to_field_map(a);
+    let mb = machine_to_field_map(b);
+    let mut keys = BTreeSet::new();
+    keys.extend(ma.keys().cloned());
+    keys.extend(mb.keys().cloned());
+    let changed: Vec<String> = keys
+        .into_iter()
+        .filter(|k| ma.get(k) != mb.get(k))
+        .collect();
+    if changed.is_empty() {
+        "updated".to_string()
+    } else {
+        changed.join(", ")
+    }
+}
+
+fn diff_note_detail(local_note: &str, base_note: &str) -> String {
+    let l_len = local_note.chars().count() as isize;
+    let b_len = base_note.chars().count() as isize;
+    let delta = l_len - b_len;
+    if delta > 0 {
+        format!("+{delta} chars")
+    } else if delta < 0 {
+        format!("{delta} chars")
+    } else {
+        "updated".to_string()
+    }
+}
+
+pub fn compute_pending_sync_changes(
+    local: &CanonicalWorkspaceSnapshot,
+    base: Option<&CanonicalWorkspaceSnapshot>,
+    scopes: &SyncScopeConfig,
+) -> Vec<PendingSyncChange> {
+    let eff = scopes.effective();
+    let mut changes = Vec::new();
+
+    if eff.machines {
+        // Groups
+        let base_groups: BTreeMap<&str, &MachineGroup> = base
+            .map(|b| b.manifest.groups.iter().map(|g| (g.id.as_str(), g)).collect())
+            .unwrap_or_default();
+        let local_groups: BTreeMap<&str, &MachineGroup> = local
+            .manifest
+            .groups
+            .iter()
+            .map(|g| (g.id.as_str(), g))
+            .collect();
+        let mut group_ids = BTreeSet::new();
+        group_ids.extend(base_groups.keys().copied());
+        group_ids.extend(local_groups.keys().copied());
+        for id in group_ids {
+            match (base_groups.get(id), local_groups.get(id)) {
+                (None, Some(lg)) => changes.push(PendingSyncChange {
+                    id: format!("group:{id}"),
+                    scope: "machines".to_string(),
+                    entity_kind: "group".to_string(),
+                    entity_id: id.to_string(),
+                    entity_name: lg.name.clone(),
+                    action: "added".to_string(),
+                    detail: "group".to_string(),
+                }),
+                (Some(bg), None) => changes.push(PendingSyncChange {
+                    id: format!("group:{id}"),
+                    scope: "machines".to_string(),
+                    entity_kind: "group".to_string(),
+                    entity_id: id.to_string(),
+                    entity_name: bg.name.clone(),
+                    action: "deleted".to_string(),
+                    detail: "group".to_string(),
+                }),
+                (Some(bg), Some(lg)) if bg != lg => changes.push(PendingSyncChange {
+                    id: format!("group:{id}"),
+                    scope: "machines".to_string(),
+                    entity_kind: "group".to_string(),
+                    entity_id: id.to_string(),
+                    entity_name: lg.name.clone(),
+                    action: "modified".to_string(),
+                    detail: "group".to_string(),
+                }),
+                _ => {}
+            }
+        }
+
+        // Tags
+        let base_tags: BTreeMap<&str, &MachineTag> = base
+            .map(|b| b.manifest.tags.iter().map(|t| (t.id.as_str(), t)).collect())
+            .unwrap_or_default();
+        let local_tags: BTreeMap<&str, &MachineTag> = local
+            .manifest
+            .tags
+            .iter()
+            .map(|t| (t.id.as_str(), t))
+            .collect();
+        let mut tag_ids = BTreeSet::new();
+        tag_ids.extend(base_tags.keys().copied());
+        tag_ids.extend(local_tags.keys().copied());
+        for id in tag_ids {
+            match (base_tags.get(id), local_tags.get(id)) {
+                (None, Some(lt)) => changes.push(PendingSyncChange {
+                    id: format!("tag:{id}"),
+                    scope: "machines".to_string(),
+                    entity_kind: "tag".to_string(),
+                    entity_id: id.to_string(),
+                    entity_name: lt.name.clone(),
+                    action: "added".to_string(),
+                    detail: "tag".to_string(),
+                }),
+                (Some(bt), None) => changes.push(PendingSyncChange {
+                    id: format!("tag:{id}"),
+                    scope: "machines".to_string(),
+                    entity_kind: "tag".to_string(),
+                    entity_id: id.to_string(),
+                    entity_name: bt.name.clone(),
+                    action: "deleted".to_string(),
+                    detail: "tag".to_string(),
+                }),
+                (Some(bt), Some(lt)) if bt != lt => changes.push(PendingSyncChange {
+                    id: format!("tag:{id}"),
+                    scope: "machines".to_string(),
+                    entity_kind: "tag".to_string(),
+                    entity_id: id.to_string(),
+                    entity_name: lt.name.clone(),
+                    action: "modified".to_string(),
+                    detail: "tag".to_string(),
+                }),
+                _ => {}
+            }
+        }
+
+        // Machines
+        let mut machine_ids = BTreeSet::new();
+        if let Some(b) = base {
+            machine_ids.extend(b.machines.keys().cloned());
+        }
+        machine_ids.extend(local.machines.keys().cloned());
+        for id in machine_ids {
+            if id.starts_with("sshcfg:") {
+                continue;
+            }
+            let b = base.and_then(|s| s.machines.get(&id));
+            let l = local.machines.get(&id);
+            match (b, l) {
+                (None, Some(lm)) => changes.push(PendingSyncChange {
+                    id: format!("machine:{id}"),
+                    scope: "machines".to_string(),
+                    entity_kind: "machine".to_string(),
+                    entity_id: id.clone(),
+                    entity_name: if lm.alias.is_empty() { lm.hostname.clone() } else { lm.alias.clone() },
+                    action: "added".to_string(),
+                    detail: format!("{}:{}", lm.hostname, lm.port),
+                }),
+                (Some(bm), None) => changes.push(PendingSyncChange {
+                    id: format!("machine:{id}"),
+                    scope: "machines".to_string(),
+                    entity_kind: "machine".to_string(),
+                    entity_id: id.clone(),
+                    entity_name: if bm.alias.is_empty() { bm.hostname.clone() } else { bm.alias.clone() },
+                    action: "deleted".to_string(),
+                    detail: format!("{}:{}", bm.hostname, bm.port),
+                }),
+                (Some(bm), Some(lm)) => {
+                    let mut bm_norm = bm.clone();
+                    bm_norm.tags = normalize_tags(&bm_norm.tags);
+                    let mut lm_norm = lm.clone();
+                    lm_norm.tags = normalize_tags(&lm_norm.tags);
+                    if bm_norm != lm_norm {
+                        changes.push(PendingSyncChange {
+                            id: format!("machine:{id}"),
+                            scope: "machines".to_string(),
+                            entity_kind: "machine".to_string(),
+                            entity_id: id.clone(),
+                            entity_name: if lm.alias.is_empty() { lm.hostname.clone() } else { lm.alias.clone() },
+                            action: "modified".to_string(),
+                            detail: diff_machine_field_names(&bm_norm, &lm_norm),
+                        });
+                    }
+                }
+                (None, None) => {}
+            }
+        }
+    }
+
+    if eff.notes {
+        let mut note_ids = BTreeSet::new();
+        if let Some(b) = base {
+            note_ids.extend(b.notes.keys().cloned());
+        }
+        note_ids.extend(local.notes.keys().cloned());
+        for id in note_ids {
+            if id.starts_with("sshcfg:") {
+                continue;
+            }
+            let b_note = base
+                .and_then(|s| s.notes.get(&id))
+                .map(|s| normalize_note_markdown(s))
+                .filter(|s| !s.is_empty());
+            let l_note = local
+                .notes
+                .get(&id)
+                .map(|s| normalize_note_markdown(s))
+                .filter(|s| !s.is_empty());
+            if b_note == l_note {
+                continue;
+            }
+            let name = local
+                .machines
+                .get(&id)
+                .or_else(|| base.and_then(|s| s.machines.get(&id)))
+                .map(|m| if m.alias.is_empty() { m.hostname.clone() } else { m.alias.clone() })
+                .unwrap_or_else(|| id.clone());
+            match (b_note, l_note) {
+                (None, Some(ln)) => changes.push(PendingSyncChange {
+                    id: format!("note:{id}"),
+                    scope: "notes".to_string(),
+                    entity_kind: "note".to_string(),
+                    entity_id: id,
+                    entity_name: name,
+                    action: "added".to_string(),
+                    detail: format!("{} chars", ln.chars().count()),
+                }),
+                (Some(_), None) => changes.push(PendingSyncChange {
+                    id: format!("note:{id}"),
+                    scope: "notes".to_string(),
+                    entity_kind: "note".to_string(),
+                    entity_id: id,
+                    entity_name: name,
+                    action: "deleted".to_string(),
+                    detail: "note removed".to_string(),
+                }),
+                (Some(bn), Some(ln)) => changes.push(PendingSyncChange {
+                    id: format!("note:{id}"),
+                    scope: "notes".to_string(),
+                    entity_kind: "note".to_string(),
+                    entity_id: id,
+                    entity_name: name,
+                    action: "modified".to_string(),
+                    detail: diff_note_detail(&ln, &bn),
+                }),
+                (None, None) => {}
+            }
+        }
+    }
+
+    if eff.topologies {
+        let mut topo_ids = BTreeSet::new();
+        if let Some(b) = base {
+            topo_ids.extend(b.topologies.keys().cloned());
+        }
+        topo_ids.extend(local.topologies.keys().cloned());
+        for id in topo_ids {
+            let b = base.and_then(|s| s.topologies.get(&id));
+            let l = local.topologies.get(&id);
+            match (b, l) {
+                (None, Some(lt)) => changes.push(PendingSyncChange {
+                    id: format!("topology:{id}"),
+                    scope: "topologies".to_string(),
+                    entity_kind: "topology".to_string(),
+                    entity_id: id,
+                    entity_name: lt.name.clone(),
+                    action: "added".to_string(),
+                    detail: format!("{} nodes, {} edges", lt.nodes.len(), lt.edges.len()),
+                }),
+                (Some(bt), None) => changes.push(PendingSyncChange {
+                    id: format!("topology:{id}"),
+                    scope: "topologies".to_string(),
+                    entity_kind: "topology".to_string(),
+                    entity_id: id,
+                    entity_name: bt.name.clone(),
+                    action: "deleted".to_string(),
+                    detail: format!("{} nodes, {} edges", bt.nodes.len(), bt.edges.len()),
+                }),
+                (Some(bt), Some(lt)) if !topology_content_eq(bt, lt) => {
+                    changes.push(PendingSyncChange {
+                        id: format!("topology:{id}"),
+                        scope: "topologies".to_string(),
+                        entity_kind: "topology".to_string(),
+                        entity_id: id,
+                        entity_name: lt.name.clone(),
+                        action: "modified".to_string(),
+                        detail: format!("{} nodes, {} edges", lt.nodes.len(), lt.edges.len()),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if eff.snippets {
+        let base_pkgs: BTreeMap<&str, &SnippetPackage> = base
+            .map(|b| {
+                b.manifest
+                    .snippet_packages
+                    .iter()
+                    .map(|p| (p.id.as_str(), p))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let local_pkgs: BTreeMap<&str, &SnippetPackage> = local
+            .manifest
+            .snippet_packages
+            .iter()
+            .map(|p| (p.id.as_str(), p))
+            .collect();
+        let mut pkg_ids = BTreeSet::new();
+        pkg_ids.extend(base_pkgs.keys().copied());
+        pkg_ids.extend(local_pkgs.keys().copied());
+        for id in pkg_ids {
+            match (base_pkgs.get(id), local_pkgs.get(id)) {
+                (None, Some(lp)) => changes.push(PendingSyncChange {
+                    id: format!("pkg:{id}"),
+                    scope: "snippets".to_string(),
+                    entity_kind: "snippetPackage".to_string(),
+                    entity_id: id.to_string(),
+                    entity_name: lp.name.clone(),
+                    action: "added".to_string(),
+                    detail: "package".to_string(),
+                }),
+                (Some(bp), None) => changes.push(PendingSyncChange {
+                    id: format!("pkg:{id}"),
+                    scope: "snippets".to_string(),
+                    entity_kind: "snippetPackage".to_string(),
+                    entity_id: id.to_string(),
+                    entity_name: bp.name.clone(),
+                    action: "deleted".to_string(),
+                    detail: "package".to_string(),
+                }),
+                (Some(bp), Some(lp)) if bp != lp => changes.push(PendingSyncChange {
+                    id: format!("pkg:{id}"),
+                    scope: "snippets".to_string(),
+                    entity_kind: "snippetPackage".to_string(),
+                    entity_id: id.to_string(),
+                    entity_name: lp.name.clone(),
+                    action: "modified".to_string(),
+                    detail: "package".to_string(),
+                }),
+                _ => {}
+            }
+        }
+
+        let mut snip_ids = BTreeSet::new();
+        if let Some(b) = base {
+            snip_ids.extend(b.snippets.keys().cloned());
+        }
+        snip_ids.extend(local.snippets.keys().cloned());
+        for id in snip_ids {
+            let b = base.and_then(|s| s.snippets.get(&id));
+            let l = local.snippets.get(&id);
+            match (b, l) {
+                (None, Some(ls)) => changes.push(PendingSyncChange {
+                    id: format!("snippet:{id}"),
+                    scope: "snippets".to_string(),
+                    entity_kind: "snippet".to_string(),
+                    entity_id: id,
+                    entity_name: ls.name.clone(),
+                    action: "added".to_string(),
+                    detail: "snippet".to_string(),
+                }),
+                (Some(bs), None) => changes.push(PendingSyncChange {
+                    id: format!("snippet:{id}"),
+                    scope: "snippets".to_string(),
+                    entity_kind: "snippet".to_string(),
+                    entity_id: id,
+                    entity_name: bs.name.clone(),
+                    action: "deleted".to_string(),
+                    detail: "snippet".to_string(),
+                }),
+                (Some(bs), Some(ls)) if bs != ls => changes.push(PendingSyncChange {
+                    id: format!("snippet:{id}"),
+                    scope: "snippets".to_string(),
+                    entity_kind: "snippet".to_string(),
+                    entity_id: id,
+                    entity_name: ls.name.clone(),
+                    action: "modified".to_string(),
+                    detail: "snippet".to_string(),
+                }),
+                _ => {}
+            }
+        }
+    }
+
+    if eff.port_forwards {
+        let mut pf_ids = BTreeSet::new();
+        if let Some(b) = base {
+            pf_ids.extend(b.port_forwards.keys().cloned());
+        }
+        pf_ids.extend(local.port_forwards.keys().cloned());
+        for id in pf_ids {
+            let b = base.and_then(|s| s.port_forwards.get(&id));
+            let l = local.port_forwards.get(&id);
+            match (b, l) {
+                (None, Some(lp)) => changes.push(PendingSyncChange {
+                    id: format!("pf:{id}"),
+                    scope: "portForwards".to_string(),
+                    entity_kind: "portForward".to_string(),
+                    entity_id: id,
+                    entity_name: lp.name.clone(),
+                    action: "added".to_string(),
+                    detail: format!("{} :{}", lp.mode, lp.local_port),
+                }),
+                (Some(bp), None) => changes.push(PendingSyncChange {
+                    id: format!("pf:{id}"),
+                    scope: "portForwards".to_string(),
+                    entity_kind: "portForward".to_string(),
+                    entity_id: id,
+                    entity_name: bp.name.clone(),
+                    action: "deleted".to_string(),
+                    detail: format!("{} :{}", bp.mode, bp.local_port),
+                }),
+                (Some(bp), Some(lp)) if bp != lp => changes.push(PendingSyncChange {
+                    id: format!("pf:{id}"),
+                    scope: "portForwards".to_string(),
+                    entity_kind: "portForward".to_string(),
+                    entity_id: id,
+                    entity_name: lp.name.clone(),
+                    action: "modified".to_string(),
+                    detail: format!("{} :{}", lp.mode, lp.local_port),
+                }),
+                _ => {}
+            }
+        }
+    }
+
+    if eff.layouts {
+        let mut layout_ids = BTreeSet::new();
+        if let Some(b) = base {
+            layout_ids.extend(b.layouts.keys().cloned());
+        }
+        layout_ids.extend(local.layouts.keys().cloned());
+        for id in layout_ids {
+            let b = base.and_then(|s| s.layouts.get(&id));
+            let l = local.layouts.get(&id);
+            match (b, l) {
+                (None, Some(ll)) => changes.push(PendingSyncChange {
+                    id: format!("layout:{id}"),
+                    scope: "layouts".to_string(),
+                    entity_kind: "layout".to_string(),
+                    entity_id: id,
+                    entity_name: ll.name.clone(),
+                    action: "added".to_string(),
+                    detail: format!("{} tabs", ll.tabs.len()),
+                }),
+                (Some(bl), None) => changes.push(PendingSyncChange {
+                    id: format!("layout:{id}"),
+                    scope: "layouts".to_string(),
+                    entity_kind: "layout".to_string(),
+                    entity_id: id,
+                    entity_name: bl.name.clone(),
+                    action: "deleted".to_string(),
+                    detail: format!("{} tabs", bl.tabs.len()),
+                }),
+                (Some(bl), Some(ll)) if bl != ll => changes.push(PendingSyncChange {
+                    id: format!("layout:{id}"),
+                    scope: "layouts".to_string(),
+                    entity_kind: "layout".to_string(),
+                    entity_id: id,
+                    entity_name: ll.name.clone(),
+                    action: "modified".to_string(),
+                    detail: format!("{} tabs", ll.tabs.len()),
+                }),
+                _ => {}
+            }
+        }
+    }
+
+    changes
 }
 
 pub fn compute_workspace_sync_status(
@@ -975,8 +1548,15 @@ pub fn compute_workspace_sync_status(
         crate::workspace_store::WorkspaceSyncConfig::Git(cfg) => cfg.read_only,
         crate::workspace_store::WorkspaceSyncConfig::SharedFolder(cfg) => cfg.read_only,
     };
-    let local = extract_workspace_snapshot(ws_meta, custom_hosts, resources);
-    let local_files = snapshot_to_files(&local)?;
+    let scopes = ws_meta.sync.effective_scopes();
+    let mut local = extract_workspace_snapshot(ws_meta, custom_hosts, resources);
+    let changes = compute_pending_sync_changes(&local, base_snap, &scopes);
+
+    // Exclude manifest name/remark/workspace_id so local workspace label never shifts hash
+    local.manifest.name.clear();
+    local.manifest.remark.clear();
+    local.manifest.workspace_id.clear();
+    let local_files = snapshot_to_scoped_files(&local, &scopes)?;
 
     let mut hasher = Sha256::new();
     for (path, content) in &local_files {
@@ -991,34 +1571,12 @@ pub fn compute_workspace_sync_status(
         .map(|b| format!("{b:02x}"))
         .collect();
 
-    let pending_changes = if let Some(base) = base_snap {
-        let base_files = snapshot_to_files(base)?;
-        let mut keys = BTreeSet::new();
-        keys.extend(local_files.keys().cloned());
-        keys.extend(base_files.keys().cloned());
-        keys.into_iter()
-            .filter(|k| local_files.get(k) != base_files.get(k))
-            .count()
-    } else {
-        let has_entities = !local.machines.is_empty()
-            || !local.topologies.is_empty()
-            || !local.snippets.is_empty()
-            || !local.port_forwards.is_empty()
-            || !local.layouts.is_empty()
-            || !local.manifest.groups.is_empty()
-            || !local.manifest.tags.is_empty()
-            || !local.manifest.snippet_packages.is_empty();
-        if has_entities {
-            local_files.len()
-        } else {
-            0
-        }
-    };
-
     Ok(WorkspaceSyncStatus {
-        pending_changes,
+        pending_changes: changes.len(),
         local_hash,
         read_only,
+        changes,
+        has_base: base_snap.is_some(),
     })
 }
 
@@ -1273,53 +1831,67 @@ fn merge_manifest_vec<T: Clone + PartialEq + Serialize>(
     merged_map.into_values().collect()
 }
 
-fn merge_3way_internal(
+fn merge_3way_scoped_internal(
     base: Option<&CanonicalWorkspaceSnapshot>,
     local: &CanonicalWorkspaceSnapshot,
     remote: &CanonicalWorkspaceSnapshot,
+    scopes: &SyncScopeConfig,
     resolutions: &BTreeMap<String, SyncConflictResolutionChoice>,
 ) -> MergeOutcome {
+    let eff = scopes.effective();
     let mut conflicts = Vec::new();
     let mut summary = SyncSummary::default();
     let mut has_local_push = false;
 
     // 1. Manifest collections (groups, tags, snippet_packages) merged by ID
-    let groups = merge_manifest_vec(
-        base.map(|b| b.manifest.groups.as_slice()),
-        &local.manifest.groups,
-        &remote.manifest.groups,
-        |g| g.id.as_str(),
-        |g| g.name.clone(),
-        "manifest:group",
-        resolutions,
-        &mut conflicts,
-        &mut summary,
-        &mut has_local_push,
-    );
-    let tags = merge_manifest_vec(
-        base.map(|b| b.manifest.tags.as_slice()),
-        &local.manifest.tags,
-        &remote.manifest.tags,
-        |t| t.id.as_str(),
-        |t| t.name.clone(),
-        "manifest:tag",
-        resolutions,
-        &mut conflicts,
-        &mut summary,
-        &mut has_local_push,
-    );
-    let snippet_packages = merge_manifest_vec(
-        base.map(|b| b.manifest.snippet_packages.as_slice()),
-        &local.manifest.snippet_packages,
-        &remote.manifest.snippet_packages,
-        |p| p.id.as_str(),
-        |p| p.name.clone(),
-        "manifest:pkg",
-        resolutions,
-        &mut conflicts,
-        &mut summary,
-        &mut has_local_push,
-    );
+    let groups = if eff.machines {
+        merge_manifest_vec(
+            base.map(|b| b.manifest.groups.as_slice()),
+            &local.manifest.groups,
+            &remote.manifest.groups,
+            |g| g.id.as_str(),
+            |g| g.name.clone(),
+            "manifest:group",
+            resolutions,
+            &mut conflicts,
+            &mut summary,
+            &mut has_local_push,
+        )
+    } else {
+        remote.manifest.groups.clone()
+    };
+    let tags = if eff.machines {
+        merge_manifest_vec(
+            base.map(|b| b.manifest.tags.as_slice()),
+            &local.manifest.tags,
+            &remote.manifest.tags,
+            |t| t.id.as_str(),
+            |t| t.name.clone(),
+            "manifest:tag",
+            resolutions,
+            &mut conflicts,
+            &mut summary,
+            &mut has_local_push,
+        )
+    } else {
+        remote.manifest.tags.clone()
+    };
+    let snippet_packages = if eff.snippets {
+        merge_manifest_vec(
+            base.map(|b| b.manifest.snippet_packages.as_slice()),
+            &local.manifest.snippet_packages,
+            &remote.manifest.snippet_packages,
+            |p| p.id.as_str(),
+            |p| p.name.clone(),
+            "manifest:pkg",
+            resolutions,
+            &mut conflicts,
+            &mut summary,
+            &mut has_local_push,
+        )
+    } else {
+        remote.manifest.snippet_packages.clone()
+    };
 
     let manifest = SharedWorkspaceManifest {
         schema_version: WORKSPACE_SCHEMA_VERSION,
@@ -1341,13 +1913,19 @@ fn merge_3way_internal(
 
     // 2. Machines: field-level 3-way merge
     let mut machine_ids = BTreeSet::new();
-    if let Some(b) = base {
-        machine_ids.extend(b.machines.keys().cloned());
+    if eff.machines {
+        if let Some(b) = base {
+            machine_ids.extend(b.machines.keys().cloned());
+        }
+        machine_ids.extend(local.machines.keys().cloned());
+        machine_ids.extend(remote.machines.keys().cloned());
     }
-    machine_ids.extend(local.machines.keys().cloned());
-    machine_ids.extend(remote.machines.keys().cloned());
 
-    let mut merged_machines = BTreeMap::new();
+    let mut merged_machines = if eff.machines {
+        BTreeMap::new()
+    } else {
+        remote.machines.clone()
+    };
     for id in machine_ids {
         if id.starts_with("sshcfg:") {
             continue;
@@ -1529,107 +2107,131 @@ fn merge_3way_internal(
     }
 
     // 3. Machine Markdown notes (entity-level; drop notes for deleted machines)
-    let dummy_note_clone: Option<fn(&String) -> String> = None;
-    let mut merged_notes = merge_entity_map(
-        base.map(|b| &b.notes),
-        &local.notes,
-        &remote.notes,
-        SyncConflictKind::MachineNote,
-        "note",
-        false,
-        |_| "Markdown note".to_string(),
-        resolutions,
-        dummy_note_clone,
-        |_| String::new(),
-        &mut conflicts,
-        &mut summary,
-        &mut has_local_push,
-    );
-    merged_notes.retain(|id, text| merged_machines.contains_key(id) && !text.trim().is_empty());
+    let mut merged_notes = if eff.notes {
+        let dummy_note_clone: Option<fn(&String) -> String> = None;
+        let mut notes = merge_entity_map(
+            base.map(|b| &b.notes),
+            &local.notes,
+            &remote.notes,
+            SyncConflictKind::MachineNote,
+            "note",
+            false,
+            |_| "Markdown note".to_string(),
+            resolutions,
+            dummy_note_clone,
+            |_| String::new(),
+            &mut conflicts,
+            &mut summary,
+            &mut has_local_push,
+        );
+        notes.retain(|id, text| merged_machines.contains_key(id) && !text.trim().is_empty());
+        notes
+    } else {
+        remote.notes.clone()
+    };
+    if !eff.notes {
+        merged_notes.retain(|_, text| !text.trim().is_empty());
+    }
 
     // 4. Topologies
-    let merged_topologies = merge_entity_map(
-        base.map(|b| &b.topologies),
-        &local.topologies,
-        &remote.topologies,
-        SyncConflictKind::Topology,
-        "topology",
-        true,
-        |t| t.name.clone(),
-        resolutions,
-        Some(|t: &SharedTopologyRecord| {
-            let mut copy = t.clone();
-            copy.id = format!("topo:{}", uuid::Uuid::new_v4());
-            copy.name = format!("{} (Local Copy)", t.name);
-            copy
-        }),
-        |t| t.id.clone(),
-        &mut conflicts,
-        &mut summary,
-        &mut has_local_push,
-    );
+    let merged_topologies = if eff.topologies {
+        merge_entity_map(
+            base.map(|b| &b.topologies),
+            &local.topologies,
+            &remote.topologies,
+            SyncConflictKind::Topology,
+            "topology",
+            true,
+            |t| t.name.clone(),
+            resolutions,
+            Some(|t: &SharedTopologyRecord| {
+                let mut copy = t.clone();
+                copy.id = format!("topo:{}", uuid::Uuid::new_v4());
+                copy.name = format!("{} (Local Copy)", t.name);
+                copy
+            }),
+            |t| t.id.clone(),
+            &mut conflicts,
+            &mut summary,
+            &mut has_local_push,
+        )
+    } else {
+        remote.topologies.clone()
+    };
 
     // 5. Snippets
-    let merged_snippets = merge_entity_map(
-        base.map(|b| &b.snippets),
-        &local.snippets,
-        &remote.snippets,
-        SyncConflictKind::Snippet,
-        "snippet",
-        true,
-        |s| s.name.clone(),
-        resolutions,
-        Some(|s: &SharedSnippetRecord| {
-            let mut copy = s.clone();
-            copy.id = format!("snip:{}", uuid::Uuid::new_v4());
-            copy.name = format!("{} (Local Copy)", s.name);
-            copy
-        }),
-        |s| s.id.clone(),
-        &mut conflicts,
-        &mut summary,
-        &mut has_local_push,
-    );
+    let merged_snippets = if eff.snippets {
+        merge_entity_map(
+            base.map(|b| &b.snippets),
+            &local.snippets,
+            &remote.snippets,
+            SyncConflictKind::Snippet,
+            "snippet",
+            true,
+            |s| s.name.clone(),
+            resolutions,
+            Some(|s: &SharedSnippetRecord| {
+                let mut copy = s.clone();
+                copy.id = format!("snip:{}", uuid::Uuid::new_v4());
+                copy.name = format!("{} (Local Copy)", s.name);
+                copy
+            }),
+            |s| s.id.clone(),
+            &mut conflicts,
+            &mut summary,
+            &mut has_local_push,
+        )
+    } else {
+        remote.snippets.clone()
+    };
 
     // 6. Port forwarding rules
-    let dummy_pf_clone: Option<fn(&SharedPortForwardRecord) -> SharedPortForwardRecord> = None;
-    let merged_pfs = merge_entity_map(
-        base.map(|b| &b.port_forwards),
-        &local.port_forwards,
-        &remote.port_forwards,
-        SyncConflictKind::PortForward,
-        "pf",
-        false,
-        |p| p.name.clone(),
-        resolutions,
-        dummy_pf_clone,
-        |p| p.id.clone(),
-        &mut conflicts,
-        &mut summary,
-        &mut has_local_push,
-    );
+    let merged_pfs = if eff.port_forwards {
+        let dummy_pf_clone: Option<fn(&SharedPortForwardRecord) -> SharedPortForwardRecord> = None;
+        merge_entity_map(
+            base.map(|b| &b.port_forwards),
+            &local.port_forwards,
+            &remote.port_forwards,
+            SyncConflictKind::PortForward,
+            "pf",
+            false,
+            |p| p.name.clone(),
+            resolutions,
+            dummy_pf_clone,
+            |p| p.id.clone(),
+            &mut conflicts,
+            &mut summary,
+            &mut has_local_push,
+        )
+    } else {
+        remote.port_forwards.clone()
+    };
 
     // 7. Terminal layouts
-    let merged_layouts = merge_entity_map(
-        base.map(|b| &b.layouts),
-        &local.layouts,
-        &remote.layouts,
-        SyncConflictKind::Layout,
-        "layout",
-        true,
-        |l| l.name.clone(),
-        resolutions,
-        Some(|l: &SharedTerminalLayoutRecord| {
-            let mut copy = l.clone();
-            copy.id = format!("ws:{}", uuid::Uuid::new_v4());
-            copy.name = format!("{} (Local Copy)", l.name);
-            copy
-        }),
-        |l| l.id.clone(),
-        &mut conflicts,
-        &mut summary,
-        &mut has_local_push,
-    );
+    let merged_layouts = if eff.layouts {
+        merge_entity_map(
+            base.map(|b| &b.layouts),
+            &local.layouts,
+            &remote.layouts,
+            SyncConflictKind::Layout,
+            "layout",
+            true,
+            |l| l.name.clone(),
+            resolutions,
+            Some(|l: &SharedTerminalLayoutRecord| {
+                let mut copy = l.clone();
+                copy.id = format!("ws:{}", uuid::Uuid::new_v4());
+                copy.name = format!("{} (Local Copy)", l.name);
+                copy
+            }),
+            |l| l.id.clone(),
+            &mut conflicts,
+            &mut summary,
+            &mut has_local_push,
+        )
+    } else {
+        remote.layouts.clone()
+    };
 
     let merged = CanonicalWorkspaceSnapshot {
         manifest,
@@ -1654,7 +2256,13 @@ pub fn merge_3way(
     local: &CanonicalWorkspaceSnapshot,
     remote: &CanonicalWorkspaceSnapshot,
 ) -> MergeOutcome {
-    merge_3way_internal(base, local, remote, &BTreeMap::new())
+    merge_3way_scoped_internal(
+        base,
+        local,
+        remote,
+        &SyncScopeConfig::default(),
+        &BTreeMap::new(),
+    )
 }
 
 pub fn apply_conflict_resolutions(
@@ -1667,7 +2275,453 @@ pub fn apply_conflict_resolutions(
     for r in resolutions {
         map.insert(r.conflict_id.clone(), r.choice.clone());
     }
-    Ok(merge_3way_internal(base, local, remote, &map))
+    Ok(merge_3way_scoped_internal(
+        base,
+        local,
+        remote,
+        &SyncScopeConfig::default(),
+        &map,
+    ))
+}
+
+#[derive(Debug, Clone)]
+pub struct SelectiveMergeOutcome {
+    pub remote_merged: CanonicalWorkspaceSnapshot,
+    pub local_next: CanonicalWorkspaceSnapshot,
+    pub base_next: CanonicalWorkspaceSnapshot,
+    pub conflicts: Vec<SyncConflict>,
+    pub summary: SyncSummary,
+    pub warnings: Vec<String>,
+    pub has_local_changes_to_push: bool,
+}
+
+fn copy_item_between_snapshots(
+    change_id: &str,
+    src: Option<&CanonicalWorkspaceSnapshot>,
+    dst: &mut CanonicalWorkspaceSnapshot,
+) {
+    if let Some(id) = change_id.strip_prefix("machine:") {
+        match src.and_then(|s| s.machines.get(id)) {
+            Some(v) => {
+                dst.machines.insert(id.to_string(), v.clone());
+            }
+            None => {
+                dst.machines.remove(id);
+            }
+        }
+    } else if let Some(id) = change_id.strip_prefix("note:") {
+        match src.and_then(|s| s.notes.get(id)) {
+            Some(v) => {
+                dst.notes.insert(id.to_string(), v.clone());
+            }
+            None => {
+                dst.notes.remove(id);
+            }
+        }
+    } else if let Some(id) = change_id.strip_prefix("topology:") {
+        match src.and_then(|s| s.topologies.get(id)) {
+            Some(v) => {
+                dst.topologies.insert(id.to_string(), v.clone());
+            }
+            None => {
+                dst.topologies.remove(id);
+            }
+        }
+    } else if let Some(id) = change_id.strip_prefix("snippet:") {
+        match src.and_then(|s| s.snippets.get(id)) {
+            Some(v) => {
+                dst.snippets.insert(id.to_string(), v.clone());
+            }
+            None => {
+                dst.snippets.remove(id);
+            }
+        }
+    } else if let Some(id) = change_id.strip_prefix("pf:") {
+        match src.and_then(|s| s.port_forwards.get(id)) {
+            Some(v) => {
+                dst.port_forwards.insert(id.to_string(), v.clone());
+            }
+            None => {
+                dst.port_forwards.remove(id);
+            }
+        }
+    } else if let Some(id) = change_id.strip_prefix("layout:") {
+        match src.and_then(|s| s.layouts.get(id)) {
+            Some(v) => {
+                dst.layouts.insert(id.to_string(), v.clone());
+            }
+            None => {
+                dst.layouts.remove(id);
+            }
+        }
+    } else if let Some(id) = change_id.strip_prefix("group:") {
+        dst.manifest.groups.retain(|g| g.id != id);
+        if let Some(v) = src.and_then(|s| s.manifest.groups.iter().find(|g| g.id == id)) {
+            dst.manifest.groups.push(v.clone());
+            dst.manifest.groups.sort_by(|a, b| a.id.cmp(&b.id));
+        }
+    } else if let Some(id) = change_id.strip_prefix("tag:") {
+        dst.manifest.tags.retain(|t| t.id != id);
+        if let Some(v) = src.and_then(|s| s.manifest.tags.iter().find(|t| t.id == id)) {
+            dst.manifest.tags.push(v.clone());
+            dst.manifest.tags.sort_by(|a, b| a.id.cmp(&b.id));
+        }
+    } else if let Some(id) = change_id.strip_prefix("pkg:") {
+        dst.manifest.snippet_packages.retain(|p| p.id != id);
+        if let Some(v) = src.and_then(|s| s.manifest.snippet_packages.iter().find(|p| p.id == id)) {
+            dst.manifest.snippet_packages.push(v.clone());
+            dst.manifest.snippet_packages.sort_by(|a, b| a.id.cmp(&b.id));
+        }
+    }
+}
+
+fn remote_differs_from_base(
+    change_id: &str,
+    base: Option<&CanonicalWorkspaceSnapshot>,
+    remote: &CanonicalWorkspaceSnapshot,
+) -> bool {
+    if let Some(id) = change_id.strip_prefix("machine:") {
+        let bv = base.and_then(|s| s.machines.get(id));
+        let rv = remote.machines.get(id);
+        bv != rv
+    } else if let Some(id) = change_id.strip_prefix("note:") {
+        let bv = base
+            .and_then(|s| s.notes.get(id))
+            .map(|n| normalize_note_markdown(n))
+            .filter(|n| !n.is_empty());
+        let rv = remote
+            .notes
+            .get(id)
+            .map(|n| normalize_note_markdown(n))
+            .filter(|n| !n.is_empty());
+        bv != rv
+    } else if let Some(id) = change_id.strip_prefix("topology:") {
+        match (base.and_then(|s| s.topologies.get(id)), remote.topologies.get(id)) {
+            (None, None) => false,
+            (Some(b), Some(r)) => !topology_content_eq(b, r),
+            _ => true,
+        }
+    } else if let Some(id) = change_id.strip_prefix("snippet:") {
+        base.and_then(|s| s.snippets.get(id)) != remote.snippets.get(id)
+    } else if let Some(id) = change_id.strip_prefix("pf:") {
+        base.and_then(|s| s.port_forwards.get(id)) != remote.port_forwards.get(id)
+    } else if let Some(id) = change_id.strip_prefix("layout:") {
+        base.and_then(|s| s.layouts.get(id)) != remote.layouts.get(id)
+    } else if let Some(id) = change_id.strip_prefix("group:") {
+        base.and_then(|s| s.manifest.groups.iter().find(|g| g.id == id))
+            != remote.manifest.groups.iter().find(|g| g.id == id)
+    } else if let Some(id) = change_id.strip_prefix("tag:") {
+        base.and_then(|s| s.manifest.tags.iter().find(|t| t.id == id))
+            != remote.manifest.tags.iter().find(|t| t.id == id)
+    } else if let Some(id) = change_id.strip_prefix("pkg:") {
+        base.and_then(|s| s.manifest.snippet_packages.iter().find(|p| p.id == id))
+            != remote.manifest.snippet_packages.iter().find(|p| p.id == id)
+    } else {
+        false
+    }
+}
+
+pub fn merge_3way_selective(
+    base: Option<&CanonicalWorkspaceSnapshot>,
+    local: &CanonicalWorkspaceSnapshot,
+    remote: &CanonicalWorkspaceSnapshot,
+    scopes: &SyncScopeConfig,
+    pull_only: bool,
+    selected_change_ids: Option<&BTreeSet<String>>,
+    resolutions: &BTreeMap<String, SyncConflictResolutionChoice>,
+) -> SelectiveMergeOutcome {
+    let eff = scopes.effective();
+    let pending = compute_pending_sync_changes(local, base, &eff);
+    let pending_ids: BTreeSet<String> = pending.iter().map(|p| p.id.clone()).collect();
+
+    let mut effective_selected: BTreeSet<String> = if pull_only {
+        BTreeSet::new()
+    } else if let Some(sel) = selected_change_ids {
+        sel.iter()
+            .filter(|id| pending_ids.contains(*id))
+            .cloned()
+            .collect()
+    } else {
+        pending_ids.clone()
+    };
+
+    // Never emit an orphan note if its newly added machine is not selected
+    let orphaned_note_ids: Vec<String> = effective_selected
+        .iter()
+        .filter_map(|cid| {
+            let mid = cid.strip_prefix("note:")?;
+            let machine_in_base = base.is_some_and(|b| b.machines.contains_key(mid));
+            let machine_selected = effective_selected.contains(&format!("machine:{mid}"));
+            if !machine_in_base && !machine_selected && !remote.machines.contains_key(mid) {
+                Some(cid.clone())
+            } else {
+                None
+            }
+        })
+        .collect();
+    for nid in orphaned_note_ids {
+        effective_selected.remove(&nid);
+    }
+
+    let mut filtered_local = local.clone();
+    for p in &pending {
+        if !effective_selected.contains(&p.id) {
+            copy_item_between_snapshots(&p.id, base, &mut filtered_local);
+        }
+    }
+
+    let outcome = merge_3way_scoped_internal(base, &filtered_local, remote, &eff, resolutions);
+    let remote_merged = outcome.merged;
+    let mut local_next = remote_merged.clone();
+    let mut base_next = remote_merged.clone();
+    let mut warnings = Vec::new();
+
+    // Preserve unselected local drafts in local_next and keep old base in base_next
+    // so future syncs still detect 3-way conflicts accurately.
+    for p in &pending {
+        if !effective_selected.contains(&p.id) {
+            copy_item_between_snapshots(&p.id, Some(local), &mut local_next);
+            copy_item_between_snapshots(&p.id, base, &mut base_next);
+            if remote_differs_from_base(&p.id, base, remote) {
+                warnings.push(format!(
+                    "Kept local draft for '{}' (team copy also changed — review when ready to sync)",
+                    p.entity_name
+                ));
+            }
+        }
+    }
+
+    // Ensure local_next never loses disabled-scope local items either (apply_workspace_snapshot_scoped
+    // also enforces this, and this keeps local_next accurate for equality comparisons).
+    if !eff.machines {
+        local_next.machines = local.machines.clone();
+        local_next.manifest.groups = local.manifest.groups.clone();
+        local_next.manifest.tags = local.manifest.tags.clone();
+    }
+    if !eff.notes {
+        local_next.notes = local.notes.clone();
+    }
+    if !eff.topologies {
+        local_next.topologies = local.topologies.clone();
+    }
+    if !eff.snippets {
+        local_next.snippets = local.snippets.clone();
+        local_next.manifest.snippet_packages = local.manifest.snippet_packages.clone();
+    }
+    if !eff.port_forwards {
+        local_next.port_forwards = local.port_forwards.clone();
+    }
+    if !eff.layouts {
+        local_next.layouts = local.layouts.clone();
+    }
+
+    let has_local_changes_to_push = if pull_only {
+        false
+    } else {
+        outcome.has_local_changes_to_push
+    };
+
+    SelectiveMergeOutcome {
+        remote_merged,
+        local_next,
+        base_next,
+        conflicts: outcome.conflicts,
+        summary: outcome.summary,
+        warnings,
+        has_local_changes_to_push,
+    }
+}
+
+pub fn revert_changes_from_base(
+    workspace_id: &str,
+    base: &CanonicalWorkspaceSnapshot,
+    change_ids: &[String],
+    custom_hosts: &mut Vec<HostEntry>,
+    resources: &mut ResourcesStoreData,
+) {
+    if workspace_id == PERSONAL_WORKSPACE_ID {
+        return;
+    }
+    for change_id in change_ids {
+        if let Some(id) = change_id.strip_prefix("machine:") {
+            if let Some(rec) = base.machines.get(id) {
+                if let Some(existing) = custom_hosts
+                    .iter_mut()
+                    .find(|h| h.workspace_id == workspace_id && h.id == id)
+                {
+                    existing.alias = rec.alias.clone();
+                    existing.hostname = rec.hostname.clone();
+                    existing.port = rec.port;
+                    existing.group = rec.group.clone();
+                    existing.remark = rec.remark.clone();
+                    existing.tags = normalize_tags(&rec.tags);
+                    existing.jump_host_id = rec.jump_host_id.clone();
+                    existing.default_sftp_path = rec.default_sftp_path.clone();
+                    existing.agent_forwarding = rec.agent_forwarding_hint;
+                    existing.suggested_identity_name = rec.suggested_identity_name.clone();
+                } else {
+                    let note = base
+                        .notes
+                        .get(id)
+                        .map(|n| normalize_note_markdown(n))
+                        .unwrap_or_default();
+                    custom_hosts.push(HostEntry {
+                        id: rec.id.clone(),
+                        alias: rec.alias.clone(),
+                        hostname: rec.hostname.clone(),
+                        user: String::new(),
+                        port: rec.port,
+                        identity_file: None,
+                        identity_agent: None,
+                        group: rec.group.clone(),
+                        source: HostSource::Custom,
+                        remark: rec.remark.clone(),
+                        tags: normalize_tags(&rec.tags),
+                        auth_method: "passwordOrKey".to_string(),
+                        identity_id: None,
+                        ssh_key_id: None,
+                        proxy_profile_id: None,
+                        jump_host_id: rec.jump_host_id.clone(),
+                        show_status: true,
+                        default_sftp_path: rec.default_sftp_path.clone(),
+                        selected_network_interface: None,
+                        selected_volume_device: None,
+                        agent_forwarding: rec.agent_forwarding_hint,
+                        startup_command: String::new(),
+                        env_vars: String::new(),
+                        note,
+                        note_updated_at: 0,
+                        created_date: rec.created_date,
+                        workspace_id: workspace_id.to_string(),
+                        suggested_identity_name: rec.suggested_identity_name.clone(),
+                    });
+                }
+            } else {
+                custom_hosts.retain(|h| !(h.workspace_id == workspace_id && h.id == id));
+            }
+        } else if let Some(id) = change_id.strip_prefix("note:") {
+            if let Some(existing) = custom_hosts
+                .iter_mut()
+                .find(|h| h.workspace_id == workspace_id && h.id == id)
+            {
+                existing.note = base
+                    .notes
+                    .get(id)
+                    .map(|n| normalize_note_markdown(n))
+                    .unwrap_or_default();
+                if existing.note.is_empty() {
+                    existing.note_updated_at = 0;
+                }
+            }
+        } else if let Some(id) = change_id.strip_prefix("topology:") {
+            resources
+                .topologies
+                .retain(|t| !(t.workspace_id == workspace_id && t.id == id));
+            if let Some(mut topo) = base.topologies.get(id).cloned() {
+                topo.workspace_id = workspace_id.to_string();
+                resources.topologies.push(topo);
+            }
+        } else if let Some(id) = change_id.strip_prefix("snippet:") {
+            resources
+                .snippets
+                .retain(|s| !(s.workspace_id == workspace_id && s.id == id));
+            if let Some(rec) = base.snippets.get(id) {
+                resources.snippets.push(SnippetItem {
+                    id: rec.id.clone(),
+                    name: rec.name.clone(),
+                    remark: rec.remark.clone(),
+                    code: rec.code.clone(),
+                    package_id: rec.package_id.clone(),
+                    created_date: rec.created_date,
+                    workspace_id: workspace_id.to_string(),
+                });
+            }
+        } else if let Some(id) = change_id.strip_prefix("pf:") {
+            let prev_prefs = resources
+                .port_forwarding_rules
+                .iter()
+                .find(|r| r.workspace_id == workspace_id && r.id == id)
+                .map(|r| (r.auto_start, r.connection_proxy_profile_id.clone()));
+            resources
+                .port_forwarding_rules
+                .retain(|r| !(r.workspace_id == workspace_id && r.id == id));
+            if let Some(rec) = base.port_forwards.get(id) {
+                let (auto_start, connection_proxy_profile_id) =
+                    prev_prefs.unwrap_or((false, None));
+                resources.port_forwarding_rules.push(PortForwardingRule {
+                    id: rec.id.clone(),
+                    name: rec.name.clone(),
+                    remark: rec.remark.clone(),
+                    mode: rec.mode.clone(),
+                    machine_id: rec.machine_id.clone(),
+                    local_host: rec.local_host.clone(),
+                    local_port: rec.local_port,
+                    remote_host: rec.remote_host.clone(),
+                    remote_port: rec.remote_port,
+                    target_host: rec.target_host.clone(),
+                    target_port: rec.target_port,
+                    connection_proxy_profile_id,
+                    auto_start,
+                    auto_reconnect: rec.auto_reconnect,
+                    created_date: rec.created_date,
+                    last_started_date: None,
+                    status: "idle".to_string(),
+                    health_status: "unknown".to_string(),
+                    latency_ms: None,
+                    reconnect_attempts: 0,
+                    last_checked_at: None,
+                    error_message: None,
+                    workspace_id: workspace_id.to_string(),
+                });
+            }
+        } else if let Some(id) = change_id.strip_prefix("layout:") {
+            resources
+                .saved_workspaces
+                .retain(|l| !(l.workspace_id == workspace_id && l.id == id));
+            if let Some(rec) = base.layouts.get(id) {
+                let safe = sanitize_layout_record(rec.clone());
+                resources.saved_workspaces.push(SavedWorkspace {
+                    id: safe.id,
+                    name: safe.name,
+                    remark: safe.remark,
+                    tabs: safe.tabs,
+                    active_tab_index: safe.active_tab_index,
+                    created_date: safe.created_date,
+                    workspace_id: workspace_id.to_string(),
+                });
+            }
+        } else if let Some(id) = change_id.strip_prefix("group:") {
+            resources
+                .groups
+                .retain(|g| !(g.workspace_id == workspace_id && g.id == id));
+            if let Some(mut g) = base.manifest.groups.iter().find(|g| g.id == id).cloned() {
+                g.workspace_id = workspace_id.to_string();
+                resources.groups.push(g);
+            }
+        } else if let Some(id) = change_id.strip_prefix("tag:") {
+            resources
+                .tags
+                .retain(|t| !(t.workspace_id == workspace_id && t.id == id));
+            if let Some(mut t) = base.manifest.tags.iter().find(|t| t.id == id).cloned() {
+                t.workspace_id = workspace_id.to_string();
+                resources.tags.push(t);
+            }
+        } else if let Some(id) = change_id.strip_prefix("pkg:") {
+            resources
+                .snippet_packages
+                .retain(|p| !(p.workspace_id == workspace_id && p.id == id));
+            if let Some(mut p) = base
+                .manifest
+                .snippet_packages
+                .iter()
+                .find(|p| p.id == id)
+                .cloned()
+            {
+                p.workspace_id = workspace_id.to_string();
+                resources.snippet_packages.push(p);
+            }
+        }
+    }
 }
 
 fn mask_secret_value(raw: &str) -> String {
@@ -2544,5 +3598,244 @@ mod tests {
         )
         .unwrap();
         assert_eq!(after_sync.pending_changes, 0);
+    }
+
+    #[test]
+    fn topology_updated_date_and_manifest_label_do_not_cause_phantom_diffs() {
+        let mut meta = sample_meta("team-prod");
+        let mut res = ResourcesStoreData::default();
+        res.topologies.push(TopologyDiagram {
+            id: "topo:1".into(),
+            name: "Main".into(),
+            updated_date: 100,
+            workspace_id: "team-prod".into(),
+            ..Default::default()
+        });
+        let base = extract_workspace_snapshot(&meta, &[], &res);
+
+        // Bump updated_date only + rename local workspace metadata
+        res.topologies[0].updated_date = 9999;
+        meta.name = "Local Alias".into();
+        meta.remark = "Local remark".into();
+
+        let status = compute_workspace_sync_status(&meta, &[], &res, Some(&base)).unwrap();
+        assert_eq!(status.pending_changes, 0);
+        assert!(status.changes.is_empty());
+
+        let base_status =
+            compute_workspace_sync_status(&sample_meta("team-prod"), &[], &{
+                let mut r = res.clone();
+                r.topologies[0].updated_date = 100;
+                r
+            }, Some(&base))
+            .unwrap();
+        assert_eq!(status.local_hash, base_status.local_hash);
+    }
+
+    #[test]
+    fn sync_scopes_filter_status_remote_merge_and_local_apply() {
+        let mut meta = sample_meta("team-prod");
+        meta.sync = crate::workspace_store::WorkspaceSyncConfig::SharedFolder(
+            crate::workspace_store::FolderSyncConfig {
+                folder_path: "/tmp/sf".into(),
+                read_only: false,
+                auto_sync_on_launch: true,
+                auto_sync_on_change: false,
+                auto_sync_delay_secs: 30,
+                sync_scopes: SyncScopeConfig {
+                    topologies: false,
+                    ..Default::default()
+                },
+            },
+        );
+        let h1 = sample_host("custom:1", "team-prod");
+        let mut base_res = ResourcesStoreData::default();
+        base_res.topologies.push(TopologyDiagram {
+            id: "topo:base".into(),
+            name: "Base Topo".into(),
+            workspace_id: "team-prod".into(),
+            ..Default::default()
+        });
+        let base = extract_workspace_snapshot(&meta, &[h1.clone()], &base_res);
+
+        let mut local_res = base_res.clone();
+        local_res.topologies[0].name = "Local Draft Topo".into();
+        let local = extract_workspace_snapshot(&meta, &[h1.clone()], &local_res);
+
+        // Disabled scope must not show up in pending changes
+        let status = compute_workspace_sync_status(&meta, &[h1.clone()], &local_res, Some(&base)).unwrap();
+        assert_eq!(status.pending_changes, 0);
+
+        let mut remote_res = base_res;
+        remote_res.topologies[0].name = "Team Remote Topo".into();
+        let remote = extract_workspace_snapshot(&meta, &[h1.clone()], &remote_res);
+
+        let sel = merge_3way_selective(
+            Some(&base),
+            &local,
+            &remote,
+            &meta.sync.effective_scopes(),
+            false,
+            None,
+            &BTreeMap::new(),
+        );
+        assert!(sel.conflicts.is_empty());
+        assert_eq!(sel.remote_merged.topologies["topo:base"].name, "Team Remote Topo");
+        assert_eq!(sel.local_next.topologies["topo:base"].name, "Local Draft Topo");
+
+        let mut hosts = vec![h1];
+        let mut bindings = WorkspaceBindingsStore::default();
+        apply_workspace_snapshot_scoped(
+            "team-prod",
+            &sel.local_next,
+            &meta.sync.effective_scopes(),
+            &mut hosts,
+            &mut local_res,
+            &mut bindings,
+            1000,
+        );
+        assert_eq!(local_res.topologies[0].name, "Local Draft Topo");
+    }
+
+    #[test]
+    fn selective_push_holds_unselected_edits_and_preserves_future_conflict_detection() {
+        let meta = sample_meta("team-prod");
+        let h1 = sample_host("custom:1", "team-prod");
+        let mut h2 = sample_host("custom:2", "team-prod");
+        h2.alias = "api-2".into();
+        let base = extract_workspace_snapshot(
+            &meta,
+            &[h1.clone(), h2.clone()],
+            &ResourcesStoreData::default(),
+        );
+
+        let mut local_h1 = h1.clone();
+        local_h1.remark = "local h1".into();
+        let mut local_h2 = h2.clone();
+        local_h2.remark = "local h2".into();
+        let local = extract_workspace_snapshot(
+            &meta,
+            &[local_h1.clone(), local_h2.clone()],
+            &ResourcesStoreData::default(),
+        );
+
+        // Remote also changed h2!
+        let mut remote_h2 = h2.clone();
+        remote_h2.remark = "remote h2".into();
+        let remote = extract_workspace_snapshot(
+            &meta,
+            &[h1, remote_h2],
+            &ResourcesStoreData::default(),
+        );
+
+        let mut selected = BTreeSet::new();
+        selected.insert("machine:custom:1".to_string());
+
+        let first = merge_3way_selective(
+            Some(&base),
+            &local,
+            &remote,
+            &SyncScopeConfig::default(),
+            false,
+            Some(&selected),
+            &BTreeMap::new(),
+        );
+        assert!(first.conflicts.is_empty());
+        assert!(first.has_local_changes_to_push);
+        assert_eq!(first.remote_merged.machines["custom:1"].remark, "local h1");
+        assert_eq!(first.remote_merged.machines["custom:2"].remark, "remote h2");
+        assert_eq!(first.local_next.machines["custom:2"].remark, "local h2");
+        assert_eq!(first.base_next.machines["custom:2"].remark, "Primary API");
+        assert!(first.warnings.iter().any(|w| w.contains("api-2")));
+
+        // On next sync when user selects h2, base still holds "" so conflict MUST be detected!
+        let second = merge_3way_selective(
+            Some(&first.base_next),
+            &first.local_next,
+            &first.remote_merged,
+            &SyncScopeConfig::default(),
+            false,
+            None,
+            &BTreeMap::new(),
+        );
+        assert_eq!(second.conflicts.len(), 1);
+        assert_eq!(second.conflicts[0].entity_id, "custom:2");
+    }
+
+    #[test]
+    fn pull_only_pulls_remote_without_pushing_local_edits() {
+        let meta = sample_meta("team-prod");
+        let h1 = sample_host("custom:1", "team-prod");
+        let base = extract_workspace_snapshot(&meta, &[h1.clone()], &ResourcesStoreData::default());
+
+        let mut local_h1 = h1.clone();
+        local_h1.remark = "local edit".into();
+        let local = extract_workspace_snapshot(&meta, &[local_h1], &ResourcesStoreData::default());
+
+        let h2 = sample_host("custom:2", "team-prod");
+        let remote = extract_workspace_snapshot(&meta, &[h1, h2], &ResourcesStoreData::default());
+
+        let outcome = merge_3way_selective(
+            Some(&base),
+            &local,
+            &remote,
+            &SyncScopeConfig::default(),
+            true,
+            None,
+            &BTreeMap::new(),
+        );
+        assert!(!outcome.has_local_changes_to_push);
+        assert!(outcome.conflicts.is_empty());
+        assert!(outcome.local_next.machines.contains_key("custom:2"));
+        assert_eq!(outcome.local_next.machines["custom:1"].remark, "local edit");
+        assert_eq!(outcome.base_next.machines["custom:1"].remark, "Primary API");
+    }
+
+    #[test]
+    fn revert_changes_from_base_restores_targeted_entities_independently() {
+        let meta = sample_meta("team-prod");
+        let mut h1 = sample_host("custom:1", "team-prod");
+        h1.note = "base note".into();
+        let mut base_res = ResourcesStoreData::default();
+        base_res.topologies.push(TopologyDiagram {
+            id: "topo:1".into(),
+            name: "Base Topo".into(),
+            workspace_id: "team-prod".into(),
+            ..Default::default()
+        });
+        let base = extract_workspace_snapshot(&meta, &[h1.clone()], &base_res);
+
+        // Local edits: machine remark + note, delete topo:1, add snip:new
+        let mut hosts = vec![h1];
+        hosts[0].remark = "dirty remark".into();
+        hosts[0].note = "dirty note".into();
+        let mut res = ResourcesStoreData::default();
+        res.snippets.push(SnippetItem {
+            id: "snip:new".into(),
+            name: "Temp".into(),
+            remark: String::new(),
+            code: "ls".into(),
+            package_id: None,
+            created_date: 1,
+            workspace_id: "team-prod".into(),
+        });
+
+        // Revert machine only -> note stays dirty
+        revert_changes_from_base("team-prod", &base, &["machine:custom:1".into()], &mut hosts, &mut res);
+        assert_eq!(hosts[0].remark, "Primary API");
+        assert_eq!(hosts[0].note, "dirty note");
+
+        // Revert note, restore deleted topology, delete added snippet
+        revert_changes_from_base(
+            "team-prod",
+            &base,
+            &["note:custom:1".into(), "topology:topo:1".into(), "snippet:snip:new".into()],
+            &mut hosts,
+            &mut res,
+        );
+        assert_eq!(hosts[0].note, "base note\n");
+        assert_eq!(res.topologies.len(), 1);
+        assert_eq!(res.topologies[0].id, "topo:1");
+        assert!(res.snippets.is_empty());
     }
 }

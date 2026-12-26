@@ -1,11 +1,85 @@
 import type {
   IdentityItem,
   LocalAuthBinding,
+  PendingSyncChange,
   ResourcesStoreData,
   SshKeyItem,
+  SyncScopeConfig,
   WorkspaceInviteConfig,
   WorkspaceLocalBinding,
 } from "../types";
+
+export const DEFAULT_SYNC_SCOPES: SyncScopeConfig = {
+  machines: true,
+  notes: true,
+  topologies: true,
+  snippets: true,
+  portForwards: true,
+  layouts: true,
+};
+
+export function normalizeSyncScopes(
+  scopes?: Partial<SyncScopeConfig> | null,
+): SyncScopeConfig {
+  const machines = scopes?.machines ?? true;
+  return {
+    machines,
+    notes: machines && (scopes?.notes ?? true),
+    topologies: scopes?.topologies ?? true,
+    snippets: scopes?.snippets ?? true,
+    portForwards: scopes?.portForwards ?? true,
+    layouts: scopes?.layouts ?? true,
+  };
+}
+
+export function countEnabledScopes(scopes: SyncScopeConfig): number {
+  const eff = normalizeSyncScopes(scopes);
+  return (
+    Number(eff.machines) +
+    Number(eff.notes) +
+    Number(eff.topologies) +
+    Number(eff.snippets) +
+    Number(eff.portForwards) +
+    Number(eff.layouts)
+  );
+}
+
+export function filterDependentSelection(
+  changes: PendingSyncChange[],
+  selectedIds: Set<string>,
+  toggledId: string,
+  checked: boolean,
+): Set<string> {
+  const next = new Set(selectedIds);
+  if (checked) {
+    next.add(toggledId);
+    // If checking an added note whose machine is also newly added, check that machine too
+    if (toggledId.startsWith("note:")) {
+      const entityId = toggledId.slice("note:".length);
+      const noteChange = changes.find((c) => c.id === toggledId);
+      const machineChange = changes.find(
+        (c) => c.id === `machine:${entityId}` && c.action === "added",
+      );
+      if (noteChange?.action === "added" && machineChange) {
+        next.add(machineChange.id);
+      }
+    }
+  } else {
+    next.delete(toggledId);
+    // If unchecking a newly added machine, also uncheck its paired added note
+    if (toggledId.startsWith("machine:")) {
+      const entityId = toggledId.slice("machine:".length);
+      const machineChange = changes.find((c) => c.id === toggledId);
+      const noteChange = changes.find(
+        (c) => c.id === `note:${entityId}` && c.action === "added",
+      );
+      if (machineChange?.action === "added" && noteChange) {
+        next.delete(noteChange.id);
+      }
+    }
+  }
+  return next;
+}
 
 export const PERSONAL_WORKSPACE_ID = "personal";
 const SSH_CONFIG_GROUP = "~/.ssh/config";

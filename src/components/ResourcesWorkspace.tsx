@@ -74,10 +74,14 @@ import {
   interpolateSnippetVariables,
 } from "../i18n";
 import { SelectField } from "./SelectField";
+import { NavReturnPill } from "./NavReturnPill";
 import { SftpWorkspace } from "./SftpWorkspace";
 import { SessionLogsWorkspace } from "./SessionLogsWorkspace";
 import { MachineNotePanel } from "./MachineNotePanel";
-import { MachinesWorkspaceView } from "./MachinesWorkspaceView";
+import {
+  MachinesViewSnapshot,
+  MachinesWorkspaceView,
+} from "./MachinesWorkspaceView";
 import { hasNoteContent } from "../utils/markdownNote";
 import {
   formatRouteBadge,
@@ -94,7 +98,14 @@ interface ResourcesWorkspaceProps {
   initialTab?: TabResources;
   hideSidebar?: boolean;
   openCreateMachineSignal?: number;
-  vpsConfigLabel?: string;
+  returnLabel?: string | null;
+  returnTooltip?: string;
+  onBack?: () => void;
+  onOpenSftp?: (hostId: string) => void;
+  onOpenDocker?: (hostId: string) => void;
+  onSelectToolHost?: (hostId: string) => void;
+  machinesSnapshot?: MachinesViewSnapshot | null;
+  onMachinesSnapshotChange?: (snapshot: MachinesViewSnapshot) => void;
   onRefreshHosts: () => void;
   onUpdateResources: (next: ResourcesStoreData) => void;
   onSaveHost: (host: HostEntry, secret?: string) => Promise<void>;
@@ -103,7 +114,8 @@ interface ResourcesWorkspaceProps {
   onToggleHostMonitor?: (hostId: string, enabled: boolean) => void;
   onConnectHost: (host: HostEntry) => void;
   onInspectMachine?: (hostId: string) => void;
-  onOpenVpsConfig?: (hostId: string) => void;
+  onOpenSecurity?: (hostId: string) => void;
+  onOpenPackages?: (hostId: string) => void;
   onOpenLocalTerminal?: () => void;
   onOpenCommandTab?: (
     hostId: string,
@@ -152,7 +164,14 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   initialTab = "machines",
   hideSidebar = false,
   openCreateMachineSignal = 0,
-  vpsConfigLabel,
+  returnLabel,
+  returnTooltip,
+  onBack,
+  onOpenSftp,
+  onOpenDocker,
+  onSelectToolHost,
+  machinesSnapshot,
+  onMachinesSnapshotChange,
   onRefreshHosts,
   onUpdateResources,
   onSaveHost,
@@ -161,7 +180,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   onToggleHostMonitor,
   onConnectHost,
   onInspectMachine,
-  onOpenVpsConfig,
+  onOpenSecurity,
+  onOpenPackages,
   onOpenLocalTerminal,
   onOpenCommandTab,
   onRunSnippetInActivePane,
@@ -267,7 +287,9 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   }, [openCreateMachineSignal]);
 
   // Machine filters & modals
-  const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>("ALL");
+  const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>(
+    machinesSnapshot?.selectedGroupFilter ?? "ALL",
+  );
   const [editingHost, setEditingHost] = useState<HostEntry | null>(null);
   const [hostSecret, setHostSecret] = useState("");
   const [testingHost, setTestingHost] = useState(false);
@@ -357,6 +379,11 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   const [dockerHostId, setDockerHostId] = useState<string>(
     activeHostId || "local",
   );
+  useEffect(() => {
+    if (activeHostId) {
+      setDockerHostId(activeHostId);
+    }
+  }, [activeHostId]);
   const [dockerTab, setDockerTab] = useState<DockerPanelTab>("overview");
   const [dockerSnap, setDockerSnap] = useState<DockerFullSnapshot | null>(null);
   const [dockerLoading, setDockerLoading] = useState(false);
@@ -1612,7 +1639,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                   renamingFolder ||
                   activeNoteHost,
               )}
-              vpsConfigLabel={vpsConfigLabel || t.navVpsConfig}
+              initialSnapshot={machinesSnapshot}
+              onSnapshotChange={onMachinesSnapshotChange}
               onRefresh={onRefreshHosts}
               onConnectHost={onConnectHost}
               onCreateMachine={(defaultGroup) => {
@@ -1648,14 +1676,23 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
               onDeleteMachine={onDeleteHost}
               onInspectMachine={onInspectMachine}
               onOpenSftp={(hostId) => {
+                if (onOpenSftp) {
+                  onOpenSftp(hostId);
+                  return;
+                }
                 setSftpTargetHostId(hostId);
                 setActiveSubTab("sftp");
               }}
               onOpenDocker={(hostId) => {
+                if (onOpenDocker) {
+                  onOpenDocker(hostId);
+                  return;
+                }
                 setDockerHostId(hostId);
                 setActiveSubTab("docker");
               }}
-              onOpenVpsConfig={onOpenVpsConfig}
+              onOpenSecurity={onOpenSecurity}
+              onOpenPackages={onOpenPackages}
               onOpenNote={(hostId) => setNoteHostId(hostId)}
               onToggleHostMonitor={onToggleHostMonitor}
               onCreateFolder={handleCreateInlineFolder}
@@ -2504,6 +2541,19 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
               {/* Target Host Selector + Docker Sub-Tabs */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-card border border-border">
                 <div className="flex items-center gap-2.5">
+                  {returnLabel && onBack && (
+                    <>
+                      <NavReturnPill
+                        label={returnLabel}
+                        tooltip={returnTooltip}
+                        onBack={onBack}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="hidden sm:block w-px h-5 bg-border/70 shrink-0"
+                      />
+                    </>
+                  )}
                   <Container className="w-4 h-4 text-sky-400" />
                   <span className="text-xs font-medium text-muted-foreground">
                     Target Host:
@@ -2511,7 +2561,10 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                   <div className="w-64">
                     <SelectField
                       value={dockerHostId}
-                      onChange={setDockerHostId}
+                      onChange={(val) => {
+                        setDockerHostId(val);
+                        onSelectToolHost?.(val);
+                      }}
                       options={[
                         {
                           value: "local",
@@ -3199,6 +3252,10 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                 initialRemoteHostId={sftpTargetHostId || activeHostId}
                 language={appSettings?.language}
                 defaultFastSync={appSettings?.fastSyncEnabled}
+                returnLabel={returnLabel}
+                returnTooltip={returnTooltip}
+                onBack={onBack}
+                onSelectRemoteHost={onSelectToolHost}
               />
             </div>
           )}

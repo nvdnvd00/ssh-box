@@ -5,6 +5,9 @@ export interface AppI18nStrings {
   navDashboard: string;
   navHome: string;
   navBack: string;
+  navForward: string;
+  navBackTo: string;
+  navForwardTo: string;
   navKeychain: string;
   navMachines: string;
   navIdentities: string;
@@ -15,8 +18,55 @@ export interface AppI18nStrings {
   navSnippets: string;
   navDocker: string;
   navSftp: string;
-  navVpsConfig: string;
   navTerminal: string;
+  machineTabMonitor: string;
+  machineTabSecurity: string;
+  machineTabPackages: string;
+  secSudoCardTitle: string;
+  secSudoCardBody: string;
+  secCardSshTitle: string;
+  secCardFirewallTitle: string;
+  secCardAccessTitle: string;
+  secStatusSafe: string;
+  secStatusNeedsReview: string;
+  secStatusPasswordOn: string;
+  secStatusFwOn: string;
+  secStatusFwOff: string;
+  secStatusFwNone: string;
+  secStatusReadOnly: string;
+  secCardSshSummary: (port: number, rootLabel: string) => string;
+  secCardFwSummary: (exposed: number, rules: number) => string;
+  secCardUsersSummary: (users: number, keys: number) => string;
+  secLoadingSummary: string;
+  vpsSshPasswordHint: string;
+  vpsSshAdvancedTitle: string;
+  vpsSshAdvancedHint: string;
+  vpsSshSimpleSteps: string[];
+  vpsFwQuickOnlyMyIp: string;
+  vpsFwQuickBlock: string;
+  vpsFwQuickAllow: string;
+  vpsFwCurrentSshPort: string;
+  vpsFwPresetLabel: string;
+  vpsFwPresetCustom: string;
+  vpsFwSourceAnywhere: string;
+  vpsFwAddRuleBtn: string;
+  vpsUsersCurrentSession: string;
+  vpsUsersKeysCount: (n: number) => string;
+  vpsUsersPermissionsTitle: string;
+  vpsUsersCreateBtn: string;
+  instFilterAll: string;
+  instFilterRecommended: string;
+  instFilterInstalled: string;
+  instFilterAttention: string;
+  instManagersLabel: string;
+  instInstallMgrShort: (m: string) => string;
+  instInstallWithMgr: (m: string) => string;
+  instStarterPack: (n: number) => string;
+  instShowLog: string;
+  instHideLog: string;
+  instSearchAllPlaceholder: string;
+  instEmptyMatch: string;
+  instSearchRemoteTitle: (m: string) => string;
   navSettings: string;
   sidebarCollapse: string;
   sidebarExpand: string;
@@ -556,6 +606,29 @@ export interface AppI18nStrings {
   wsAutoSyncOnChangeFolderLabel: string;
   wsAutoSyncOnChangeGitLabel: string;
   wsPendingChangesTooltip: string;
+  wsSyncScopesLabel: string;
+  wsScopeMachines: string;
+  wsScopeNotes: string;
+  wsScopeTopologies: string;
+  wsScopeSnippets: string;
+  wsScopePortForwards: string;
+  wsScopeLayouts: string;
+  wsScopePfNoMachinesWarn: string;
+  wsAutoSyncIdleDelayLabel: string;
+  wsReviewTitle: string;
+  wsReviewUpToDate: string;
+  wsReviewPullOnlyBtn: string;
+  wsReviewSyncSelectedBtn: string;
+  wsReviewSelectAll: string;
+  wsReviewClearAll: string;
+  wsReviewRevertBtn: string;
+  wsReviewRevertConfirm: string;
+  wsReviewCommitPlaceholder: string;
+  wsReviewConfigureScopes: string;
+  wsReviewReadOnlyHint: string;
+  wsReviewActionAdded: string;
+  wsReviewActionModified: string;
+  wsReviewActionDeleted: string;
   pfStartAll: string;
   pfStopAll: string;
   pfNewRule: string;
@@ -867,6 +940,9 @@ const VI_STRINGS: AppI18nStrings = {
   navDashboard: "Bảng điều khiển",
   navHome: "Trang chủ",
   navBack: "Quay lại",
+  navForward: "Đi tới",
+  navBackTo: "Quay lại {target}",
+  navForwardTo: "Đi tới {target}",
   navKeychain: "Kho khóa (Keychain)",
   navMachines: "Máy chủ (Hosts)",
   navIdentities: "Định danh (Identities)",
@@ -877,8 +953,56 @@ const VI_STRINGS: AppI18nStrings = {
   navSnippets: "Đoạn lệnh (Snippets)",
   navDocker: "Quản lý Docker",
   navSftp: "Truyền tệp SFTP",
-  navVpsConfig: "Cấu hình VPS",
   navTerminal: "Terminal",
+  machineTabMonitor: "Giám sát",
+  machineTabSecurity: "Bảo mật",
+  machineTabPackages: "Gói phần mềm",
+  secSudoCardTitle: "Cần quyền quản trị (sudo)",
+  secSudoCardBody:
+    "Nhập mật khẩu đăng nhập của {user} trên máy chủ này để xem và cấu hình bảo mật. Mật khẩu chỉ giữ tạm trong phiên này và không lưu lại.",
+  secCardSshTitle: "Đăng nhập SSH",
+  secCardFirewallTitle: "Tường lửa",
+  secCardAccessTitle: "Tài khoản & Khoá",
+  secStatusSafe: "An toàn",
+  secStatusNeedsReview: "Nên rà soát",
+  secStatusPasswordOn: "Đang bật mật khẩu",
+  secStatusFwOn: "Đang bật",
+  secStatusFwOff: "Đang tắt",
+  secStatusFwNone: "Chưa cài",
+  secStatusReadOnly: "Chỉ xem",
+  secCardSshSummary: (port, rootLabel) => `Cổng ${port} · Root: ${rootLabel}`,
+  secCardFwSummary: (exposed, rules) => `${exposed} cổng mở · ${rules} quy tắc`,
+  secCardUsersSummary: (users, keys) => `${users} tài khoản · ${keys} SSH key`,
+  secLoadingSummary: "Đang tải…",
+  vpsSshPasswordHint: "Khuyên tắt sau khi đã đăng nhập ổn định bằng SSH key.",
+  vpsSshAdvancedTitle: "Tuỳ chọn nâng cao",
+  vpsSshAdvancedHint: "Giới hạn tài khoản, số lần thử đăng nhập và giữ kết nối",
+  vpsSshSimpleSteps: ["Sao lưu & áp dụng cấu hình", "Kiểm tra kết nối mới", "Hoàn tất"],
+  vpsFwQuickOnlyMyIp: "Chỉ IP tôi",
+  vpsFwQuickBlock: "Chặn",
+  vpsFwQuickAllow: "Mở cổng",
+  vpsFwCurrentSshPort: "Cổng SSH đang dùng",
+  vpsFwPresetLabel: "Mẫu nhanh",
+  vpsFwPresetCustom: "Tuỳ chỉnh",
+  vpsFwSourceAnywhere: "Mọi nơi",
+  vpsFwAddRuleBtn: "Thêm quy tắc",
+  vpsUsersCurrentSession: "Đang đăng nhập",
+  vpsUsersKeysCount: (n) => `${n} khoá`,
+  vpsUsersPermissionsTitle: "Quyền & trạng thái",
+  vpsUsersCreateBtn: "Tạo tài khoản",
+  instFilterAll: "Tất cả",
+  instFilterRecommended: "Nên cài",
+  instFilterInstalled: "Đã cài",
+  instFilterAttention: "Cần bật dịch vụ",
+  instManagersLabel: "Trình quản lý:",
+  instInstallMgrShort: (m) => `+ Cài ${m}`,
+  instInstallWithMgr: (m) => `Cài (+ ${m})`,
+  instStarterPack: (n) => `Chọn bộ cơ bản (${n})`,
+  instShowLog: "Xem log",
+  instHideLog: "Ẩn log",
+  instSearchAllPlaceholder: "Tìm phần mềm hoặc gói…",
+  instEmptyMatch: "Không tìm thấy phần mềm phù hợp.",
+  instSearchRemoteTitle: (m) => `Kho ${m}`,
   navSettings: "Cài đặt",
   sidebarCollapse: "Thu gọn thanh bên",
   sidebarExpand: "Mở rộng thanh bên",
@@ -1464,9 +1588,32 @@ const VI_STRINGS: AppI18nStrings = {
   wsAuthSourceWorkspace: "Workspace",
   wsAuthSourceSuggested: "Gợi ý",
   wsAuthSourceDefault: "Mặc định",
-  wsAutoSyncOnChangeFolderLabel: "Tự đồng bộ khi sửa dữ liệu (3s)",
-  wsAutoSyncOnChangeGitLabel: "Tự commit & push khi sửa dữ liệu (5s)",
-  wsPendingChangesTooltip: "{n} thay đổi chưa đồng bộ — bấm để đồng bộ ngay",
+  wsAutoSyncOnChangeFolderLabel: "Tự đồng bộ thông minh khi rảnh",
+  wsAutoSyncOnChangeGitLabel: "Tự commit & push thông minh khi rảnh",
+  wsPendingChangesTooltip: "{n} thay đổi chưa đồng bộ — bấm để xem & chọn lọc",
+  wsSyncScopesLabel: "Phạm vi tài nguyên đồng bộ",
+  wsScopeMachines: "Máy (Nhóm & Thẻ)",
+  wsScopeNotes: "Ghi chú máy (.md)",
+  wsScopeTopologies: "Sơ đồ Topology",
+  wsScopeSnippets: "Snippets",
+  wsScopePortForwards: "Port Forwards",
+  wsScopeLayouts: "Terminal Layouts",
+  wsScopePfNoMachinesWarn: "Port Forwards đang bật nhưng Máy bị tắt — tunnel mới có thể tham chiếu host chưa tồn tại trên máy đồng đội.",
+  wsAutoSyncIdleDelayLabel: "Chờ rảnh",
+  wsReviewTitle: "Kiểm tra & Đồng bộ",
+  wsReviewUpToDate: "Tất cả thay đổi đã đồng bộ.",
+  wsReviewPullOnlyBtn: "Kéo từ Team",
+  wsReviewSyncSelectedBtn: "Đồng bộ đã chọn ({n})",
+  wsReviewSelectAll: "Chọn tất cả",
+  wsReviewClearAll: "Bỏ chọn",
+  wsReviewRevertBtn: "Hoàn tác",
+  wsReviewRevertConfirm: "Hoàn tác thay đổi của \"{name}\" về bản đã đồng bộ gần nhất?",
+  wsReviewCommitPlaceholder: "Commit message (tuỳ chọn)...",
+  wsReviewConfigureScopes: "Cấu hình phạm vi",
+  wsReviewReadOnlyHint: "Chế độ chỉ đọc — chỉ kéo thay đổi từ Team",
+  wsReviewActionAdded: "Thêm",
+  wsReviewActionModified: "Sửa",
+  wsReviewActionDeleted: "Xoá",
   pfStartAll: "Bật tất cả",
   pfStopAll: "Dừng tất cả",
   pfNewRule: "Thêm Tunnel",
@@ -1777,6 +1924,9 @@ const EN_STRINGS: AppI18nStrings = {
   navDashboard: "Dashboard",
   navHome: "Home",
   navBack: "Back",
+  navForward: "Forward",
+  navBackTo: "Back to {target}",
+  navForwardTo: "Forward to {target}",
   navKeychain: "Keychain",
   navMachines: "Machines",
   navIdentities: "Identities",
@@ -1787,8 +1937,56 @@ const EN_STRINGS: AppI18nStrings = {
   navSnippets: "Snippets",
   navDocker: "Docker",
   navSftp: "SFTP Browser",
-  navVpsConfig: "Server Config",
   navTerminal: "Terminal",
+  machineTabMonitor: "Monitor",
+  machineTabSecurity: "Security",
+  machineTabPackages: "Packages",
+  secSudoCardTitle: "Administrator access (sudo) needed",
+  secSudoCardBody:
+    "Enter the login password for {user} on this server to view and edit security settings. Kept in memory for this session only and never saved.",
+  secCardSshTitle: "SSH Login",
+  secCardFirewallTitle: "Firewall",
+  secCardAccessTitle: "Users & Keys",
+  secStatusSafe: "Protected",
+  secStatusNeedsReview: "Needs review",
+  secStatusPasswordOn: "Password login on",
+  secStatusFwOn: "Active",
+  secStatusFwOff: "Inactive",
+  secStatusFwNone: "Not installed",
+  secStatusReadOnly: "Read only",
+  secCardSshSummary: (port, rootLabel) => `Port ${port} · Root: ${rootLabel}`,
+  secCardFwSummary: (exposed, rules) => `${exposed} exposed · ${rules} rules`,
+  secCardUsersSummary: (users, keys) => `${users} users · ${keys} SSH keys`,
+  secLoadingSummary: "Loading…",
+  vpsSshPasswordHint: "Recommended off once SSH key login works.",
+  vpsSshAdvancedTitle: "Advanced options",
+  vpsSshAdvancedHint: "User allow/deny lists, retry limits, and keep-alive",
+  vpsSshSimpleSteps: ["Back up & apply config", "Verify with a new connection", "Complete"],
+  vpsFwQuickOnlyMyIp: "Only my IP",
+  vpsFwQuickBlock: "Block",
+  vpsFwQuickAllow: "Allow",
+  vpsFwCurrentSshPort: "Active SSH port",
+  vpsFwPresetLabel: "Quick presets",
+  vpsFwPresetCustom: "Custom",
+  vpsFwSourceAnywhere: "Anywhere",
+  vpsFwAddRuleBtn: "Add rule",
+  vpsUsersCurrentSession: "Current user",
+  vpsUsersKeysCount: (n) => `${n} ${n === 1 ? "key" : "keys"}`,
+  vpsUsersPermissionsTitle: "Permissions & status",
+  vpsUsersCreateBtn: "New user",
+  instFilterAll: "All",
+  instFilterRecommended: "Recommended",
+  instFilterInstalled: "Installed",
+  instFilterAttention: "Needs attention",
+  instManagersLabel: "Managers:",
+  instInstallMgrShort: (m) => `+ Install ${m}`,
+  instInstallWithMgr: (m) => `Install (+ ${m})`,
+  instStarterPack: (n) => `Starter pack (${n})`,
+  instShowLog: "Show log",
+  instHideLog: "Hide log",
+  instSearchAllPlaceholder: "Search apps or packages…",
+  instEmptyMatch: "No matching packages found.",
+  instSearchRemoteTitle: (m) => `From ${m}`,
   navSettings: "Settings",
   sidebarCollapse: "Collapse sidebar",
   sidebarExpand: "Expand sidebar",
@@ -2374,9 +2572,32 @@ const EN_STRINGS: AppI18nStrings = {
   wsAuthSourceWorkspace: "Workspace",
   wsAuthSourceSuggested: "Suggested",
   wsAuthSourceDefault: "Default",
-  wsAutoSyncOnChangeFolderLabel: "Auto-sync on edit (3s)",
-  wsAutoSyncOnChangeGitLabel: "Auto-commit & push on edit (5s)",
-  wsPendingChangesTooltip: "{n} unsynced change(s) — click to sync now",
+  wsAutoSyncOnChangeFolderLabel: "Smart auto-sync when idle",
+  wsAutoSyncOnChangeGitLabel: "Smart auto-commit & push when idle",
+  wsPendingChangesTooltip: "{n} unsynced change(s) — click to review & sync",
+  wsSyncScopesLabel: "Synced Data Scopes",
+  wsScopeMachines: "Machines (Groups & Tags)",
+  wsScopeNotes: "Machine Notes (.md)",
+  wsScopeTopologies: "Topologies",
+  wsScopeSnippets: "Snippets",
+  wsScopePortForwards: "Port Forwards",
+  wsScopeLayouts: "Terminal Layouts",
+  wsScopePfNoMachinesWarn: "Port Forwards is enabled without Machines — new tunnels may reference hosts missing on teammates' machines.",
+  wsAutoSyncIdleDelayLabel: "Idle delay",
+  wsReviewTitle: "Sync Review",
+  wsReviewUpToDate: "All changes are synced.",
+  wsReviewPullOnlyBtn: "Pull from Team",
+  wsReviewSyncSelectedBtn: "Sync Selected ({n})",
+  wsReviewSelectAll: "Select all",
+  wsReviewClearAll: "Clear",
+  wsReviewRevertBtn: "Revert",
+  wsReviewRevertConfirm: "Revert \"{name}\" back to the last synced version?",
+  wsReviewCommitPlaceholder: "Commit message (optional)...",
+  wsReviewConfigureScopes: "Configure scopes",
+  wsReviewReadOnlyHint: "Read-only — pull updates from Team only",
+  wsReviewActionAdded: "Added",
+  wsReviewActionModified: "Modified",
+  wsReviewActionDeleted: "Deleted",
   pfStartAll: "Start All",
   pfStopAll: "Stop All",
   pfNewRule: "New Rule",

@@ -60,6 +60,7 @@ import {
 import { AppLanguage } from "../themes";
 import { getI18n } from "../i18n";
 import { SelectField } from "./SelectField";
+import { NavReturnPill } from "./NavReturnPill";
 import { SftpCodeEditorModal } from "./SftpCodeEditorModal";
 
 interface SftpWorkspaceProps {
@@ -67,6 +68,10 @@ interface SftpWorkspaceProps {
   initialRemoteHostId?: string;
   language?: AppLanguage;
   defaultFastSync?: boolean;
+  returnLabel?: string | null;
+  returnTooltip?: string;
+  onBack?: () => void;
+  onSelectRemoteHost?: (hostId: string) => void;
 }
 
 type Side = "local" | "remote";
@@ -227,6 +232,10 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
   initialRemoteHostId,
   language = "vi",
   defaultFastSync = true,
+  returnLabel,
+  returnTooltip,
+  onBack,
+  onSelectRemoteHost,
 }) => {
   const t = getI18n(language);
   const [fastSyncEnabled, setFastSyncEnabled] =
@@ -1092,7 +1101,10 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
                 <div className="w-56 min-w-0">
                   <SelectField
                     value={remoteHostId}
-                    onChange={(val) => setRemoteHostId(val)}
+                    onChange={(val) => {
+                      setRemoteHostId(val);
+                      onSelectRemoteHost?.(val);
+                    }}
                     placeholder={t.sftpSelectRemoteHost}
                     options={hosts.map((h) => ({
                       value: h.id,
@@ -1713,6 +1725,19 @@ export const SftpWorkspace: React.FC<SftpWorkspaceProps> = ({
       {/* Fast Sync & Chunk Streaming Control Bar */}
       <div className="surface-card px-3.5 py-2 rounded-2xl flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
+          {returnLabel && onBack && (
+            <>
+              <NavReturnPill
+                label={returnLabel}
+                tooltip={returnTooltip}
+                onBack={onBack}
+              />
+              <span
+                aria-hidden="true"
+                className="hidden sm:block w-px h-5 bg-border/70 shrink-0"
+              />
+            </>
+          )}
           <button
             type="button"
             onClick={() => setFastSyncEnabled((v) => !v)}

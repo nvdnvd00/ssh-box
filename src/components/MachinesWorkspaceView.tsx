@@ -24,6 +24,7 @@ import {
   LayoutGrid,
   List,
   Lock,
+  Package,
   PanelLeft,
   Plus,
   RefreshCw,
@@ -412,6 +413,16 @@ const AuthBadge: React.FC<{
   );
 };
 
+export interface MachinesViewSnapshot {
+  quickFilter: MachinesQuickFilter;
+  selectedGroupFilter: string;
+  tagFilter: string;
+  searchQuery: string;
+  peekHostId: string | null;
+  focusedRowId: string | null;
+  scrollTop: number;
+}
+
 export interface MachinesWorkspaceViewProps {
   hosts: HostEntry[];
   resources: ResourcesStoreData;
@@ -425,7 +436,8 @@ export interface MachinesWorkspaceViewProps {
   errorBanner: string | null;
   onDismissError: () => void;
   hasOpenModal: boolean;
-  vpsConfigLabel: string;
+  initialSnapshot?: MachinesViewSnapshot | null;
+  onSnapshotChange?: (snapshot: MachinesViewSnapshot) => void;
   onRefresh: () => void;
   onConnectHost: (host: HostEntry) => void;
   onCreateMachine: (defaultGroup?: string) => void;
@@ -434,7 +446,8 @@ export interface MachinesWorkspaceViewProps {
   onInspectMachine?: (hostId: string) => void;
   onOpenSftp: (hostId: string) => void;
   onOpenDocker: (hostId: string) => void;
-  onOpenVpsConfig?: (hostId: string) => void;
+  onOpenSecurity?: (hostId: string) => void;
+  onOpenPackages?: (hostId: string) => void;
   onOpenNote: (hostId: string) => void;
   onToggleHostMonitor?: (hostId: string, enabled: boolean) => void;
   onCreateFolder: (parentPath: string, name: string) => Promise<void>;
@@ -462,7 +475,8 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
   errorBanner,
   onDismissError,
   hasOpenModal,
-  vpsConfigLabel,
+  initialSnapshot,
+  onSnapshotChange,
   onRefresh,
   onConnectHost,
   onCreateMachine,
@@ -471,7 +485,8 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
   onInspectMachine,
   onOpenSftp,
   onOpenDocker,
-  onOpenVpsConfig,
+  onOpenSecurity,
+  onOpenPackages,
   onOpenNote,
   onToggleHostMonitor,
   onCreateFolder,
@@ -573,11 +588,80 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
     () => new Set(),
   );
 
-  const [quickFilter, setQuickFilter] = useState<MachinesQuickFilter>("all");
-  const [tagFilter, setTagFilter] = useState<string>("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [peekHostId, setPeekHostId] = useState<string | null>(null);
-  const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
+  const [quickFilter, setQuickFilter] = useState<MachinesQuickFilter>(
+    initialSnapshot?.quickFilter ?? "all",
+  );
+  const [tagFilter, setTagFilter] = useState<string>(
+    initialSnapshot?.tagFilter ?? "ALL",
+  );
+  const [searchQuery, setSearchQuery] = useState(
+    initialSnapshot?.searchQuery ?? "",
+  );
+  const [peekHostId, setPeekHostId] = useState<string | null>(
+    initialSnapshot?.peekHostId ?? null,
+  );
+  const [focusedRowId, setFocusedRowId] = useState<string | null>(
+    initialSnapshot?.focusedRowId ?? null,
+  );
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollTopRef = useRef<number>(initialSnapshot?.scrollTop ?? 0);
+  const snapshotCallbackRef = useRef(onSnapshotChange);
+  snapshotCallbackRef.current = onSnapshotChange;
+  const latestSnapshotRef = useRef<MachinesViewSnapshot>({
+    quickFilter,
+    selectedGroupFilter,
+    tagFilter,
+    searchQuery,
+    peekHostId,
+    focusedRowId,
+    scrollTop: scrollTopRef.current,
+  });
+
+  useEffect(() => {
+    const next: MachinesViewSnapshot = {
+      quickFilter,
+      selectedGroupFilter,
+      tagFilter,
+      searchQuery,
+      peekHostId,
+      focusedRowId,
+      scrollTop: scrollTopRef.current,
+    };
+    latestSnapshotRef.current = next;
+    snapshotCallbackRef.current?.(next);
+  }, [
+    quickFilter,
+    selectedGroupFilter,
+    tagFilter,
+    searchQuery,
+    peekHostId,
+    focusedRowId,
+  ]);
+
+  useEffect(() => {
+    const targetTop = initialSnapshot?.scrollTop ?? 0;
+    if (targetTop > 0) {
+      const raf = window.requestAnimationFrame(() => {
+        if (listScrollRef.current) {
+          listScrollRef.current.scrollTop = targetTop;
+          scrollTopRef.current = targetTop;
+        }
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+    return undefined;
+    // Restore scroll offset once when mounting the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      snapshotCallbackRef.current?.({
+        ...latestSnapshotRef.current,
+        scrollTop: scrollTopRef.current,
+      });
+    };
+  }, []);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedIpId, setCopiedIpId] = useState<string | null>(null);
   const [bulkSelectMode, setBulkSelectMode] = useState(false);
@@ -2032,7 +2116,13 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
         </div>
 
         {/* CENTER SCROLLABLE INVENTORY CANVAS */}
-        <div className="flex-1 overflow-y-auto min-w-0 p-4 space-y-4">
+        <div
+          ref={listScrollRef}
+          onScroll={(e) => {
+            scrollTopRef.current = e.currentTarget.scrollTop;
+          }}
+          className="flex-1 overflow-y-auto min-w-0 p-4 space-y-4"
+        >
           {/* Error Banner */}
           {errorBanner && (
             <div className="px-3.5 py-2.5 rounded-xl bg-danger/15 border border-danger/35 text-danger text-xs flex items-center justify-between gap-2">
@@ -2567,6 +2657,30 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                             >
                                               <HardDrive className="w-3.5 h-3.5" />
                                             </button>
+                                            {onOpenSecurity && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  onOpenSecurity(row.id)
+                                                }
+                                                title={t.machineTabSecurity}
+                                                className="p-1.5 rounded-lg bg-secondary/90 hover:bg-accent text-muted-foreground hover:text-emerald-400 transition-colors cursor-pointer"
+                                              >
+                                                <Shield className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
+                                            {onOpenPackages && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  onOpenPackages(row.id)
+                                                }
+                                                title={t.machineTabPackages}
+                                                className="p-1.5 rounded-lg bg-secondary/90 hover:bg-accent text-muted-foreground hover:text-violet-400 transition-colors cursor-pointer"
+                                              >
+                                                <Package className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
                                             <button
                                               type="button"
                                               onClick={() => onOpenNote(row.id)}
@@ -2940,6 +3054,30 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                                       >
                                         <HardDrive className="w-3.5 h-3.5 text-amber-400" />
                                       </button>
+                                      {onOpenSecurity && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onOpenSecurity(row.id)
+                                          }
+                                          className="h-8 w-8 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
+                                          title={t.machineTabSecurity}
+                                        >
+                                          <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                                        </button>
+                                      )}
+                                      {onOpenPackages && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onOpenPackages(row.id)
+                                          }
+                                          className="h-8 w-8 inline-flex items-center justify-center rounded-xl bg-secondary hover:bg-accent text-foreground border border-border/80 cursor-pointer transition-all"
+                                          title={t.machineTabPackages}
+                                        >
+                                          <Package className="w-3.5 h-3.5 text-violet-400" />
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         onClick={() => onOpenNote(row.id)}
@@ -3133,14 +3271,24 @@ export const MachinesWorkspaceView: React.FC<MachinesWorkspaceViewProps> = ({
                     <Container className="w-3.5 h-3.5 text-sky-400" />
                     <span>Docker</span>
                   </button>
-                  {onOpenVpsConfig && (
+                  {onOpenSecurity && (
                     <button
                       type="button"
-                      onClick={() => onOpenVpsConfig(activePeekRow.id)}
+                      onClick={() => onOpenSecurity(activePeekRow.id)}
                       className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Shield className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="truncate">{vpsConfigLabel}</span>
+                      <span className="truncate">{t.machineTabSecurity}</span>
+                    </button>
+                  )}
+                  {onOpenPackages && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPackages(activePeekRow.id)}
+                      className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Package className="w-3.5 h-3.5 text-violet-400" />
+                      <span className="truncate">{t.machineTabPackages}</span>
                     </button>
                   )}
                   <button

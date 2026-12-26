@@ -359,8 +359,7 @@ export type TabResources =
   | "snippets"
   | "docker"
   | "sftp"
-  | "sessionLogs"
-  | "vpsConfig";
+  | "sessionLogs";
 
 export interface SessionLogMeta {
   fileName: string;
@@ -385,7 +384,8 @@ export interface PaneDisconnectedEvent {
   exitStatus?: number | null;
 }
 
-export type VpsStudioTab = "ssh" | "firewall" | "access" | "installer";
+export type MachineDetailTab = "monitor" | "security" | "packages";
+export type SecuritySectionTab = "ssh" | "firewall" | "access";
 
 export type HostOs = "linux" | "macos" | "windows";
 export interface InstallMethod { os: HostOs; manager: string; package: string; service: string | null }
@@ -1319,6 +1319,17 @@ export type GitAuthMode =
   | { type: "sshKey"; sshKeyId: string }
   | { type: "httpsPat"; username?: string | null };
 
+export interface SyncScopeConfig {
+  machines: boolean;
+  notes: boolean;
+  topologies: boolean;
+  snippets: boolean;
+  portForwards: boolean;
+  layouts: boolean;
+}
+
+export type WorkspaceSyncMode = "sync" | "pullOnly";
+
 export interface GitSyncConfig {
   repoUrl: string;
   branch: string;
@@ -1328,6 +1339,8 @@ export interface GitSyncConfig {
   autoPullOnLaunch: boolean;
   autoSyncIntervalMins: number;
   autoSyncOnChange?: boolean;
+  autoSyncDelaySecs?: number;
+  syncScopes?: SyncScopeConfig;
 }
 
 export interface FolderSyncConfig {
@@ -1335,6 +1348,8 @@ export interface FolderSyncConfig {
   readOnly: boolean;
   autoSyncOnLaunch: boolean;
   autoSyncOnChange?: boolean;
+  autoSyncDelaySecs?: number;
+  syncScopes?: SyncScopeConfig;
 }
 
 export type WorkspaceSyncConfig =
@@ -1470,8 +1485,29 @@ export interface TransportTestResult {
   emptyRemote: boolean;
 }
 
+export interface PendingSyncChange {
+  id: string;
+  scope: keyof SyncScopeConfig;
+  entityKind:
+    | "machine"
+    | "note"
+    | "topology"
+    | "snippet"
+    | "portForward"
+    | "layout"
+    | "group"
+    | "tag"
+    | "snippetPackage";
+  entityId: string;
+  entityName: string;
+  action: "added" | "modified" | "deleted";
+  detail: string;
+}
+
 export interface WorkspaceSyncStatus {
   pendingChanges: number;
   localHash: string;
   readOnly: boolean;
+  changes: PendingSyncChange[];
+  hasBase: boolean;
 }

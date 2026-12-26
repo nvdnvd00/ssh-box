@@ -13,8 +13,13 @@ import {
   X,
 } from "lucide-react";
 import type { AppI18nStrings } from "../i18n";
-import type { WorkspaceMeta, WorkspacesStoreData } from "../types";
+import type {
+  WorkspaceMeta,
+  WorkspacesStoreData,
+  WorkspaceSyncStatus,
+} from "../types";
 import { PERSONAL_WORKSPACE_ID } from "../utils/workspaceSync";
+import { SyncReviewPopover } from "./SyncReviewPopover";
 
 interface WorkspaceSwitcherProps {
   workspacesStore: WorkspacesStoreData;
@@ -22,6 +27,7 @@ interface WorkspaceSwitcherProps {
   isMobileApp: boolean;
   syncing?: boolean;
   pendingChanges?: number;
+  syncStatus?: WorkspaceSyncStatus;
   lastSyncedAt?: number | null;
   t: AppI18nStrings;
   onSelectWorkspace: (workspaceId: string) => void | Promise<void>;
@@ -30,6 +36,12 @@ interface WorkspaceSwitcherProps {
   onOpenCreateConfig?: () => void;
   onOpenEditConfig?: (ws: WorkspaceMeta) => void;
   onSyncNow?: () => void | Promise<void>;
+  onPullOnly?: () => void | Promise<void>;
+  onSyncSelected?: (
+    selectedIds: string[],
+    commitMessage?: string,
+  ) => void | Promise<void>;
+  onRevertChange?: (changeId: string) => void | Promise<void>;
 }
 
 function getWorkspaceSyncBadge(
@@ -66,6 +78,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   isMobileApp,
   syncing = false,
   pendingChanges = 0,
+  syncStatus,
   lastSyncedAt = null,
   t,
   onSelectWorkspace,
@@ -74,9 +87,13 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   onOpenCreateConfig,
   onOpenEditConfig,
   onSyncNow,
+  onPullOnly,
+  onSyncSelected,
+  onRevertChange,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [newRemark, setNewRemark] = useState("");
@@ -84,17 +101,21 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open && !reviewOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
       ) {
         setOpen(false);
+        setReviewOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        setReviewOpen(false);
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -102,7 +123,7 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, reviewOpen]);
 
   const activeBadge = getWorkspaceSyncBadge(activeWorkspace, t);
   const displayName =
@@ -132,7 +153,10 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
     <div ref={containerRef} className="relative flex items-center gap-1 shrink-0">
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setReviewOpen(false);
+          setOpen((prev) => !prev);
+        }}
         title={t.wsSwitcherTitle}
         className={`titlebar-btn h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium border cursor-pointer max-w-[210px] ${
           open
@@ -159,39 +183,71 @@ export const WorkspaceSwitcher: React.FC<WorkspaceSwitcherProps> = ({
         <ChevronDown className="w-3 h-3 opacity-65 shrink-0" />
       </button>
 
-      {activeWorkspace.sync.kind !== "localOnly" && !isMobileApp && onSyncNow && (
-        <button
-          type="button"
-          disabled={syncing}
-          onClick={() => void onSyncNow()}
-          title={
-            syncing
-              ? t.wsSyncingLabel
-              : pendingChanges > 0 && !activeBadge.readOnly
-                ? t.wsPendingChangesTooltip.replace("{n}", String(pendingChanges))
-                : lastSyncedAt
-                  ? `${t.wsLastSyncedLabel} · ${new Date(lastSyncedAt).toLocaleTimeString()} — ${t.wsSyncNowBtn}`
-                  : t.wsSyncNowBtn
-          }
-          className={`titlebar-btn h-8 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-[10.5px] font-mono disabled:opacity-60 cursor-pointer shrink-0 ${
-            !syncing && pendingChanges > 0 && !activeBadge.readOnly
-              ? "bg-amber-500/12 hover:bg-amber-500/20 border-amber-500/40 text-amber-400"
-              : lastSyncedAt && !syncing
-                ? "bg-secondary/65 hover:bg-accent border-border/75 text-emerald-400"
-                : "bg-secondary/65 hover:bg-accent border-border/75 text-primary"
-          }`}
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-          {!syncing && pendingChanges > 0 && !activeBadge.readOnly ? (
-            <span className="font-semibold tabular-nums">↑{pendingChanges}</span>
-          ) : (
-            lastSyncedAt &&
-            !syncing && (
-              <span className="hidden xl:inline">{t.wsLastSyncedLabel}</span>
-            )
-          )}
-        </button>
-      )}
+      {activeWorkspace.sync.kind !== "localOnly" &&
+        !isMobileApp &&
+        (onPullOnly || onSyncSelected || onSyncNow) && (
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={() => {
+              if (syncStatus && onPullOnly && onSyncSelected && onRevertChange) {
+                setOpen(false);
+                setReviewOpen((prev) => !prev);
+              } else if (onSyncNow) {
+                void onSyncNow();
+              }
+            }}
+            title={
+              syncing
+                ? t.wsSyncingLabel
+                : pendingChanges > 0 && !activeBadge.readOnly
+                  ? t.wsPendingChangesTooltip.replace("{n}", String(pendingChanges))
+                  : lastSyncedAt
+                    ? `${t.wsLastSyncedLabel} · ${new Date(lastSyncedAt).toLocaleTimeString()} — ${t.wsSyncNowBtn}`
+                    : t.wsSyncNowBtn
+            }
+            className={`titlebar-btn h-8 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-[10.5px] font-mono disabled:opacity-60 cursor-pointer shrink-0 ${
+              reviewOpen
+                ? "bg-primary/15 border-primary/40 text-primary"
+                : !syncing && pendingChanges > 0 && !activeBadge.readOnly
+                  ? "bg-amber-500/12 hover:bg-amber-500/20 border-amber-500/40 text-amber-400"
+                  : lastSyncedAt && !syncing
+                    ? "bg-secondary/65 hover:bg-accent border-border/75 text-emerald-400"
+                    : "bg-secondary/65 hover:bg-accent border-border/75 text-primary"
+            }`}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+            {!syncing && pendingChanges > 0 && !activeBadge.readOnly ? (
+              <span className="font-semibold tabular-nums">↑{pendingChanges}</span>
+            ) : (
+              lastSyncedAt &&
+              !syncing && (
+                <span className="hidden xl:inline">{t.wsLastSyncedLabel}</span>
+              )
+            )}
+          </button>
+        )}
+
+      {reviewOpen &&
+        activeWorkspace.sync.kind !== "localOnly" &&
+        !isMobileApp &&
+        syncStatus &&
+        onPullOnly &&
+        onSyncSelected &&
+        onRevertChange && (
+          <SyncReviewPopover
+            activeWorkspace={activeWorkspace}
+            syncStatus={syncStatus}
+            syncing={syncing}
+            lastSyncedAt={lastSyncedAt}
+            t={t}
+            onPullOnly={onPullOnly}
+            onSyncSelected={onSyncSelected}
+            onRevertChange={onRevertChange}
+            onOpenConfig={() => onOpenEditConfig?.(activeWorkspace)}
+            onClose={() => setReviewOpen(false)}
+          />
+        )}
 
       {open && (
         <div className="titlebar-sheet absolute left-0 top-full mt-2 z-50 w-80 rounded-2xl bg-popover/95 backdrop-blur-xl border border-border shadow-2xl p-3 space-y-2.5">

@@ -406,6 +406,9 @@ async fn test_workspace_sync_connection(
 
 async fn execute_workspace_sync(
     workspace_id: &str,
+    mode: &str,
+    selected_change_ids: Option<&[String]>,
+    commit_message: Option<&str>,
     resolutions: Option<&[sync_engine::SyncConflictResolution]>,
     override_secret_ids: &[String],
 ) -> Result<sync_engine::SyncWorkspaceResult, String> {
@@ -420,6 +423,18 @@ async fn execute_workspace_sync(
         .cloned()
         .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
     let (transport, read_only) = build_transport(workspace_id, &meta.sync, None)?;
+    let scopes = meta.sync.effective_scopes();
+    let pull_only = mode == "pullOnly" || read_only;
+    let selected_set: Option<std::collections::BTreeSet<String>> = selected_change_ids
+        .map(|ids| ids.iter().cloned().collect());
+    let resolution_map: std::collections::BTreeMap<String, sync_engine::SyncConflictResolutionChoice> =
+        resolutions
+            .map(|list| {
+                list.iter()
+                    .map(|r| (r.conflict_id.clone(), r.choice.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
 
     let state_dir = sync_engine::default_sync_state_dir();
     let (_, custom_cfg) = host_store::default_paths();
@@ -457,43 +472,60 @@ async fn execute_workspace_sync(
 
         let local_snap = sync_engine::extract_workspace_snapshot(&meta, &custom_hosts, &res_store);
 
-        let outcome = match resolutions {
-            Some(list) => sync_engine::apply_conflict_resolutions(
-                base_snap.as_ref(),
-                &local_snap,
-                &remote_snap,
-                list,
-            )?,
-            None => sync_engine::merge_3way(base_snap.as_ref(), &local_snap, &remote_snap),
-        };
+        let outcome = sync_engine::merge_3way_selective(
+            base_snap.as_ref(),
+            &local_snap,
+            &remote_snap,
+            &scopes,
+            pull_only,
+            selected_set.as_ref(),
+            &resolution_map,
+        );
+
+        let mut all_warnings = remote_pull.warnings;
+        all_warnings.extend(outcome.warnings);
 
         if !outcome.conflicts.is_empty() {
             return Ok(sync_engine::SyncWorkspaceResult {
                 status: "conflict".to_string(),
                 summary: outcome.summary,
-                warnings: remote_pull.warnings,
+                warnings: all_warnings,
                 conflicts: outcome.conflicts,
                 secret_findings: Vec::new(),
             });
         }
 
-        let merged_files = sync_engine::snapshot_to_files(&outcome.merged)?;
-        if !read_only && (outcome.has_local_changes_to_push || remote_pull.is_empty_remote) {
-            let findings = sync_engine::scan_files_for_secrets(&merged_files, override_secret_ids);
+        if !pull_only
+            && !read_only
+            && (outcome.has_local_changes_to_push || remote_pull.is_empty_remote)
+        {
+            let scoped_files =
+                sync_engine::snapshot_to_scoped_files(&outcome.remote_merged, &scopes)?;
+            let findings = sync_engine::scan_files_for_secrets(&scoped_files, override_secret_ids);
             if !findings.is_empty() {
                 return Ok(sync_engine::SyncWorkspaceResult {
                     status: "secretBlocked".to_string(),
                     summary: outcome.summary,
-                    warnings: remote_pull.warnings,
+                    warnings: all_warnings,
                     conflicts: Vec::new(),
                     secret_findings: findings,
                 });
             }
-            let commit_msg = format!(
-                "ssh-box sync: {} (+{} / -{} / ~{})",
-                meta.name, outcome.summary.pushed, outcome.summary.deleted, outcome.summary.auto_merged
-            );
-            let push_res = transport.push_snapshot(&merged_files, &commit_msg).await?;
+            let full_merged_files = sync_engine::snapshot_to_files(&outcome.remote_merged)?;
+            let commit_msg = commit_message
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| {
+                    format!(
+                        "ssh-box sync: {} (+{} / -{} / ~{})",
+                        meta.name,
+                        outcome.summary.pushed,
+                        outcome.summary.deleted,
+                        outcome.summary.auto_merged
+                    )
+                });
+            let push_res = transport.push_snapshot(&full_merged_files, &commit_msg).await?;
             if push_res.non_fast_forward {
                 if attempt == 0 {
                     continue;
@@ -505,27 +537,33 @@ async fn execute_workspace_sync(
             }
         }
 
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        sync_engine::apply_workspace_snapshot(
-            workspace_id,
-            &outcome.merged,
-            &mut custom_hosts,
-            &mut res_store,
-            &mut bindings_store,
-            now,
-        );
-        host_store::write_custom_hosts(&custom_cfg, &custom_hosts)?;
-        resources::save_resources_at(&res_path, &res_store)?;
-        workspace_store::save_bindings_at(&bindings_path, &bindings_store)?;
-        sync_engine::save_base_snapshot_at(&state_dir, workspace_id, &outcome.merged)?;
+        let should_write_local = base_snap.is_none() || outcome.local_next != local_snap;
+        if should_write_local {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            sync_engine::apply_workspace_snapshot_scoped(
+                workspace_id,
+                &outcome.local_next,
+                &scopes,
+                &mut custom_hosts,
+                &mut res_store,
+                &mut bindings_store,
+                now,
+            );
+            host_store::write_custom_hosts(&custom_cfg, &custom_hosts)?;
+            resources::save_resources_at(&res_path, &res_store)?;
+            workspace_store::save_bindings_at(&bindings_path, &bindings_store)?;
+        }
+        if base_snap.as_ref() != Some(&outcome.base_next) {
+            sync_engine::save_base_snapshot_at(&state_dir, workspace_id, &outcome.base_next)?;
+        }
 
         return Ok(sync_engine::SyncWorkspaceResult {
             status: "synced".to_string(),
             summary: outcome.summary,
-            warnings: remote_pull.warnings,
+            warnings: all_warnings,
             conflicts: Vec::new(),
             secret_findings: Vec::new(),
         });
@@ -537,20 +575,42 @@ async fn execute_workspace_sync(
 #[tauri::command]
 async fn sync_workspace(
     workspace_id: String,
+    mode: Option<String>,
+    selected_change_ids: Option<Vec<String>>,
+    commit_message: Option<String>,
     override_secret_ids: Option<Vec<String>>,
 ) -> Result<sync_engine::SyncWorkspaceResult, String> {
     let overrides = override_secret_ids.unwrap_or_default();
-    execute_workspace_sync(&workspace_id, None, &overrides).await
+    execute_workspace_sync(
+        &workspace_id,
+        mode.as_deref().unwrap_or("sync"),
+        selected_change_ids.as_deref(),
+        commit_message.as_deref(),
+        None,
+        &overrides,
+    )
+    .await
 }
 
 #[tauri::command]
 async fn resolve_workspace_sync_conflicts(
     workspace_id: String,
     resolutions: Vec<sync_engine::SyncConflictResolution>,
+    mode: Option<String>,
+    selected_change_ids: Option<Vec<String>>,
+    commit_message: Option<String>,
     override_secret_ids: Option<Vec<String>>,
 ) -> Result<sync_engine::SyncWorkspaceResult, String> {
     let overrides = override_secret_ids.unwrap_or_default();
-    execute_workspace_sync(&workspace_id, Some(&resolutions), &overrides).await
+    execute_workspace_sync(
+        &workspace_id,
+        mode.as_deref().unwrap_or("sync"),
+        selected_change_ids.as_deref(),
+        commit_message.as_deref(),
+        Some(&resolutions),
+        &overrides,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -562,6 +622,8 @@ fn get_workspace_sync_status(
             pending_changes: 0,
             local_hash: String::new(),
             read_only: false,
+            changes: Vec::new(),
+            has_base: false,
         });
     }
     let ws_store = workspace_store::ensure_workspaces_initialized()?;
@@ -570,6 +632,8 @@ fn get_workspace_sync_status(
             pending_changes: 0,
             local_hash: String::new(),
             read_only: false,
+            changes: Vec::new(),
+            has_base: false,
         });
     };
     if matches!(meta.sync, workspace_store::WorkspaceSyncConfig::LocalOnly) {
@@ -577,6 +641,8 @@ fn get_workspace_sync_status(
             pending_changes: 0,
             local_hash: String::new(),
             read_only: false,
+            changes: Vec::new(),
+            has_base: false,
         });
     }
     let base_snap =
@@ -585,6 +651,40 @@ fn get_workspace_sync_status(
     let custom_hosts = host_store::read_custom_hosts(&custom_cfg);
     let res_store = resources::load_resources();
     sync_engine::compute_workspace_sync_status(meta, &custom_hosts, &res_store, base_snap.as_ref())
+}
+
+#[tauri::command]
+fn revert_workspace_sync_changes(
+    workspace_id: String,
+    change_ids: Vec<String>,
+) -> Result<sync_engine::WorkspaceSyncStatus, String> {
+    if workspace_id == workspace_store::PERSONAL_WORKSPACE_ID {
+        return Err("Personal workspace is local-only and has no sync base.".to_string());
+    }
+    let ws_store = workspace_store::ensure_workspaces_initialized()?;
+    let meta = ws_store
+        .workspaces
+        .iter()
+        .find(|w| w.id == workspace_id)
+        .ok_or_else(|| format!("Workspace not found: {workspace_id}"))?;
+    let base_snap =
+        sync_engine::load_base_snapshot_at(&sync_engine::default_sync_state_dir(), &workspace_id)
+            .ok_or_else(|| "No synced base snapshot found to revert to.".to_string())?;
+    let (_, custom_cfg) = host_store::default_paths();
+    let res_path = resources::default_resources_path();
+    let mut custom_hosts = host_store::read_custom_hosts(&custom_cfg);
+    let mut res_store = resources::load_resources_at(&res_path);
+
+    sync_engine::revert_changes_from_base(
+        &workspace_id,
+        &base_snap,
+        &change_ids,
+        &mut custom_hosts,
+        &mut res_store,
+    );
+    host_store::write_custom_hosts(&custom_cfg, &custom_hosts)?;
+    resources::save_resources_at(&res_path, &res_store)?;
+    sync_engine::compute_workspace_sync_status(meta, &custom_hosts, &res_store, Some(&base_snap))
 }
 
 #[tauri::command]
@@ -2818,6 +2918,7 @@ pub fn run() {
             sync_workspace,
             resolve_workspace_sync_conflicts,
             get_workspace_sync_status,
+            revert_workspace_sync_changes,
             list_hosts,
             get_ui_settings,
             save_ui_settings,

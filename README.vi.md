@@ -117,6 +117,16 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
       <p>Tổ chức server theo thư mục lồng nhau, cập nhật hàng loạt bằng <strong>Bulk Edit</strong> và lưu <strong>Ghi chú Markdown theo từng máy</strong> (checklist tương tác, dán lệnh vào terminal 1 chạm, export/import bundle).</p>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>↩️ Điều hướng Quay lại / Đi tới thống nhất</h4>
+      <p>Di chuyển mượt giữa Dashboard, Machine Detail Hub, Tài nguyên, Cài đặt và các tab Terminal với lịch sử xuyên suốt (<code>Ctrl+-</code> / <code>Ctrl+⇧+-</code> trên macOS, <code>Alt+[</code> / <code>Alt+]</code> trên Windows/Linux), nút quay lại theo ngữ cảnh và giữ nguyên trạng thái từng màn hình.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h4>🔄 Workspace nhóm &amp; Đồng bộ chọn lọc</h4>
+      <p>Đồng bộ qua <strong>Git Repo</strong> hoặc <strong>Thư mục dùng chung</strong> với phạm vi linh hoạt (<code>Machines</code>, <code>Notes</code>, <code>Topologies</code>, <code>Snippets</code>, <code>Port Forwards</code>, <code>Layouts</code>), cửa sổ <strong>Sync Review Popover</strong> chọn lọc mục đẩy/hoàn tác, commit message tuỳ chỉnh, ghi delta và chế độ <strong>Chỉ kéo về (Pull-Only)</strong>.</p>
+    </td>
+  </tr>
 </table>
 
 <br />
@@ -166,8 +176,8 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
     <td width="50%" valign="top">
       <h4>📊 Giám sát Live &amp; Quản lý Docker</h4>
       <p>Theo dõi tải CPU từng nhân, RAM &amp; Swap, ổ đĩa, tốc độ mạng RX/TX, nhiệt độ CPU và top tiến trình. Quản lý container/image và xem stream log Docker trực tiếp (<code>-f</code>, timestamps, lọc, tìm kiếm, tải <code>.log</code>).</p>
-      <h4>🛡️ Cấu hình máy chủ an toàn (đa HĐH)</h4>
-      <p>Chỉnh trực quan <strong>SSH</strong>, <strong>Tường lửa (Firewall)</strong> và <strong>Người dùng &amp; Khoá SSH</strong> trên Linux, macOS và Windows. Xem trước mọi khác biệt <code>cũ → mới</code>—SSH Box tự kiểm tra kết nối trước khi áp dụng và hoàn tác nếu có nguy cơ mất truy cập.</p>
+      <h4>🛡️ Cấu hình máy chủ an toàn (Machine Detail Hub)</h4>
+      <p>Tích hợp trực tiếp trong <strong>Machine Detail Hub</strong> của từng máy bên cạnh tab <strong>Giám sát</strong>: tab <strong>Bảo mật</strong> gom <strong>Đăng nhập SSH</strong>, <strong>Tường lửa</strong> và <strong>Tài khoản &amp; Khoá</strong> với thẻ trạng thái trực tiếp và mở khoá <code>sudo</code> thống nhất; tab <strong>Gói phần mềm</strong> nhúng sẵn <strong>Tool Installer</strong> theo máy. Mọi thay đổi đều xem trước diff <code>cũ → mới</code> kèm kiểm tra kết nối và tự hoàn tác chống khoá.</p>
     </td>
     <td width="50%" valign="top">
       <h4>📂 SFTP 2 cột &amp; Hàng đợi truyền tệp</h4>
@@ -280,6 +290,7 @@ Bạn có thể tuỳ chỉnh lại toàn bộ phím tắt trong **Cài đặt �
 | **Bật/tắt bảng giám sát máy chủ** | <kbd>⌘</kbd> <kbd>I</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
 | **Thu gọn / mở rộng thanh bên** | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
 | **Tìm kiếm trong Terminal** | <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> |
+| **Quay lại / Đi tới màn hình** | <kbd>Ctrl</kbd> + <kbd>-</kbd> &nbsp;/&nbsp; <kbd>Ctrl</kbd> + <kbd>⇧</kbd> + <kbd>-</kbd> | <kbd>Alt</kbd> + <kbd>[</kbd> &nbsp;/&nbsp; <kbd>Alt</kbd> + <kbd>]</kbd> |
 | **Mở Cài đặt** | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 
 <picture>

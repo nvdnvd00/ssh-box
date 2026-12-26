@@ -702,6 +702,11 @@ fn write_canonical_tree(root: &Path, files: &BTreeMap<String, String>) -> Result
             return Err(format!("Sync file '{rel}' exceeds 2 MB limit"));
         }
         let target = root.join(rel);
+        if target.is_file()
+            && std::fs::read_to_string(&target).ok().as_deref() == Some(content.as_str())
+        {
+            continue;
+        }
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -765,6 +770,8 @@ mod tests {
             auto_pull_on_launch: true,
             auto_sync_interval_mins: 0,
             auto_sync_on_change: false,
+            auto_sync_delay_secs: 60,
+            sync_scopes: crate::workspace_store::SyncScopeConfig::default(),
         }
     }
 

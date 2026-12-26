@@ -30,6 +30,7 @@ import {
   LayoutGrid,
   List,
   Maximize2,
+  Package,
   PanelLeft,
   Pause,
   Play,
@@ -53,6 +54,7 @@ import {
   TelemetryStatusEvent,
 } from "../types";
 import { AppSettingsConfig } from "../themes";
+import { getI18n } from "../i18n";
 import { buildFolderTree, FolderTreeNode } from "../utils/hostFolders";
 import {
   formatRouteBadge,
@@ -335,8 +337,8 @@ export interface DashboardFleetOverviewProps {
   onOpenAddMachine: () => void;
   onOpenDockerManager: (hostId: string) => void;
   onOpenSftpManager?: (hostId: string) => void;
-  onOpenVpsConfig?: (hostId: string) => void;
-  vpsConfigLabel: string;
+  onOpenSecurity?: (hostId: string) => void;
+  onOpenPackages?: (hostId: string) => void;
 }
 
 function readJsonArray(key: string): string[] {
@@ -719,10 +721,11 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
   onOpenAddMachine,
   onOpenDockerManager,
   onOpenSftpManager,
-  onOpenVpsConfig,
-  vpsConfigLabel,
+  onOpenSecurity,
+  onOpenPackages,
 }) => {
   const lang = appSettings.language === "en" ? "en" : "vi";
+  const t = getI18n(appSettings.language);
   const c = useMemo(() => getCopy(lang), [lang]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -3234,14 +3237,24 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                       <span>SFTP</span>
                     </button>
                   )}
-                  {onOpenVpsConfig && (
+                  {onOpenSecurity && (
                     <button
                       type="button"
-                      onClick={() => onOpenVpsConfig(activePeekRow.id)}
+                      onClick={() => onOpenSecurity(activePeekRow.id)}
                       className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Shield className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="truncate">{vpsConfigLabel}</span>
+                      <span className="truncate">{t.machineTabSecurity}</span>
+                    </button>
+                  )}
+                  {onOpenPackages && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPackages(activePeekRow.id)}
+                      className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Package className="w-3.5 h-3.5 text-violet-400" />
+                      <span className="truncate">{t.machineTabPackages}</span>
                     </button>
                   )}
                 </div>

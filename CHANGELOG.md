@@ -2,6 +2,18 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.5.1] - 2026-12-26
+
+### Changed
+- **Machine Detail Hub — Integrated Docker Tab**: Moved Docker management out of the top-level sidebar and `ResourcesWorkspace` into each SSH host's **Machine Detail Hub** alongside **Monitor**, **Security**, and **Packages** (removing standalone `Local Machine` Docker management and preserving **AI Diagnose** drawer integration). Rebuilt as a dedicated module (`MachineDockerPanel`, `ContainersView`, `ComposeView`, `DockerResourcesView`, `ContainerInspectDrawer`) featuring:
+  - Compact engine status strip replacing the redundant `Overview` tab (version, OS/arch, running/stopped/paused counters, optional `10s`/`30s` auto-refresh, and smart empty states distinguishing missing CLI with a 1-click jump to **Packages** vs daemon unavailable errors).
+  - Opens directly on **Containers** with dense table view (default) and cards toggle, instant search, state filters, and collapsible **Compose stack** grouping with stack `Start`/`Restart`/`Stop` controls.
+  - Slide-over **Container Inspect** drawer (`inspect_docker_container`) showing full ID, command/entrypoint, restart policy, health status, copyable port mappings, filterable env vars with automatic masking for sensitive keys (per-row reveal/copy), mounts, and networks.
+  - Per-item loading spinners, real exit-code error propagation in `docker_action`, confirmation dialogs for all destructive `rm` and `prune` actions, **Image Prune**, and full bilingual VI/EN localization.
+
+### Fixed
+- **Packages Tab Search Input Overlap**: Fixed the search icon overlapping placeholder text inside `InstallerStudio` (`pl-10!` override against unlayered `.ui-input` padding).
+
 ## [0.5.0] - 2026-12-26
 
 ### Added

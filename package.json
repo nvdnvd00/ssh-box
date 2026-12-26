@@ -1,7 +1,7 @@
 {
   "name": "ssh-box",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "The Modern SSH Client, Terminal & Server Manager",
   "license": "Apache-2.0",
   "author": {

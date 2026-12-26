@@ -2,6 +2,17 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.4.1] - 2026-12-26
+
+### Added
+- **Process, External & Cluster-Level Topology Schema**: Extended `TopologyDiagram` (`category`, `note`, `tags`), `TopologyGroup` (`subtitle`, `hostId`, `kind`: `vps`/`cross-vps`/`external`/`logical`, `borderStyle`: `solid`/`dashed`, `note`), `TopologyNode` (`kind`: `machine`/`service`/`process`/`external`, `runtime`, `role`, `env`, `ports`, `domains`, `note`, `metadata`), and `TopologyEdge` (`protocol`, `port`, `note`, `evidence`) with full backward compatibility (`serde` defaults, omitting null fields) for legacy `kind: "machine"` `topologies/*.json` files in Git sync.
+- **2-Tab Right Inspector Drawer & Markdown Notes**: Inspect and edit **Details** and auto-saved Markdown **Notes** (Edit/Preview, formatting toolbar, checklists, code copy, Git-synced) across Node, Edge, Group, and Topology selections, featuring Inbound/Outbound jump focus, searchable/copyable domains, `External` warning callouts, metadata editing (secret-key guarded), and quick SSH Terminal launch from nodes or clusters.
+- **Multi-Topology Sidebar & Global Search**: Collapsible left **Diagrams** sidebar grouped by `category` with node/edge/`External`/note badges, global cross-diagram search (diagram name, cluster/IP, process, port, domain, note, evidence, `external`) with canvas highlight & jump-to-next, quick filters (`All`, `External`, `Cross-VPS`, `Staging/Test`, `Has Note`), plus quick `Process` and `External` placement in the Palette tab.
+- **Batch JSON Import & SVG/PNG Export**: Import single or batch topology JSON files atomically (`save_topologies_batch`, stripping secret metadata keys) and export standalone theme-aware **SVG** or **PNG** images (`export_topology_asset`).
+
+### Changed
+- **High-Density Topology Canvas & Smart Auto-Layout**: Crisp 3-line node cards with role accent bars, `staging`/`test`/`external` visual cues, ellipsis-safe cluster headers, **1-hop neighborhood highlight**, **`Focus-only edges`** mode (auto-enabled above 55 edges), automatic edge-label hiding on dense maps, fast dense-graph edge routing for 130+ nodes / 300+ edges, smart cluster-aware **Auto-Layout** (role-tier columns for ≤20 nodes, compact multi-column grid for >20 nodes, macro columns `Primary VPS → Cross-VPS Infra → DB Cluster → EXTERNAL`), and inset-aware **Fit to Screen** with zoom down to 12%.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

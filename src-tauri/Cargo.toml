@@ -1,6 +1,6 @@
 [package]
 name = "ssh-box"
-version = "0.4.0"
+version = "0.4.1"
 description = "The Modern SSH Client, Terminal & Server Manager"
 authors = ["Neos Nguyen <17423070+nvdnvd00@users.noreply.github.com>"]
 license = "Apache-2.0"

@@ -1,8 +1,10 @@
 use crate::ssh_pool::SshPool;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
+use tauri::{AppHandle, Emitter};
 
 pub const TELEMETRY_PROBE_CMD: &str = r#"LC_ALL=C sh -c '
 export PATH="$HOME/.docker/bin:/usr/local/bin:/opt/homebrew/bin:/usr/sbin:/sbin:$PATH"
@@ -1335,8 +1337,93 @@ async fn probe_windows_snapshot(host_id: &str, pool: &SshPool) -> Result<String,
 // ponytail: each Windows sample starts a PowerShell (~1.5 s of host CPU), so Windows hosts, and this machine when it
 // runs Windows, are sampled at most this often; a long-lived PowerShell printing one snapshot per tick would remove that cost.
 const WINDOWS_MIN_INTERVAL: Duration = Duration::from_secs(10);
+const REMOTE_PROBE_MAX_CONCURRENCY: usize = 8;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetryStatusEvent {
+    pub host_id: String,
+    /// One of: "connecting", "live", "offline", "auth_error", "missing_auth", "unsupported"
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_in_secs: Option<u64>,
+}
+
+fn remote_probe_limiter() -> &'static Arc<tokio::sync::Semaphore> {
+    static REMOTE_PROBE_LIMITER: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+    REMOTE_PROBE_LIMITER.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(REMOTE_PROBE_MAX_CONCURRENCY)))
+}
+
+fn stagger_delay_ms(host_id: &str) -> u64 {
+    let hash = host_id
+        .bytes()
+        .fold(0u64, |acc, b| acc.wrapping_mul(31).wrapping_add(u64::from(b)));
+    (hash % 8) * 120
+}
+
+pub fn classify_telemetry_error(err: &str) -> &'static str {
+    let lower = err.to_ascii_lowercase();
+    if lower.contains("authentication failed")
+        || lower.contains("authentication required")
+        || lower.contains("permission denied")
+        || lower.contains("host key")
+        || lower.contains("fingerprint")
+    {
+        "auth_error"
+    } else {
+        "offline"
+    }
+}
+
+pub fn compute_backoff_secs(consecutive_failures: u32) -> u64 {
+    match consecutive_failures {
+        0 => 0,
+        1 => 5,
+        2 => 15,
+        3 => 30,
+        4 => 60,
+        _ => 120,
+    }
+}
+
+fn preflight_host_auth(host_id: &str, pool_has_session: bool) -> Result<(), String> {
+    if host_id == "local" || pool_has_session {
+        return Ok(());
+    }
+    let hosts = crate::host_store::load_all_hosts();
+    let Some(host) = hosts.iter().find(|h| h.id == host_id) else {
+        return Err(format!("Host {host_id} not found"));
+    };
+    let store = crate::resources::load_resources();
+    let resolved = crate::resources::resolve_host_credentials_from(&store, host, None);
+    if host.hostname.trim().is_empty() || resolved.user.trim().is_empty() {
+        return Err("Missing username or hostname for local auth".to_string());
+    }
+    Ok(())
+}
+
+fn emit_telemetry_status(
+    app: &AppHandle,
+    host_id: &str,
+    state: &str,
+    message: Option<String>,
+    retry_in_secs: Option<u64>,
+) {
+    let _ = app.emit(
+        "telemetry-status",
+        TelemetryStatusEvent {
+            host_id: host_id.to_string(),
+            state: state.to_string(),
+            message,
+            retry_in_secs,
+        },
+    );
+}
 
 pub fn start_monitoring(
+    app: AppHandle,
     host_id: String,
     pool: SshPool,
     interval_secs: u64,
@@ -1344,53 +1431,107 @@ pub fn start_monitoring(
     mut stop_rx: tokio::sync::mpsc::Receiver<()>,
 ) {
     tokio::spawn(async move {
+        emit_telemetry_status(&app, &host_id, "connecting", None, None);
+
+        if host_id != "local" {
+            let has_session = pool.has_active_session(&host_id).await;
+            if let Err(msg) = preflight_host_auth(&host_id, has_session) {
+                emit_telemetry_status(&app, &host_id, "missing_auth", Some(msg), None);
+                return;
+            }
+            let delay_ms = stagger_delay_ms(&host_id);
+            if delay_ms > 0 {
+                tokio::select! {
+                    _ = stop_rx.recv() => return,
+                    _ = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+                }
+            }
+        }
+
         let mut prev_counters: Option<RawCpuCounters> = None;
         let mut last_tick = Instant::now();
         let mut interval = tokio::time::interval(Duration::from_secs(interval_secs.clamp(1, 60)));
-        let mut consecutive_failures = 0u8;
-        let mut backoff_skip = 0u8;
+        let mut consecutive_failures = 0u32;
+        let mut last_emitted_state = "connecting";
         let mut windows = cfg!(target_os = "windows") && host_id == "local";
 
         loop {
             tokio::select! {
                 _ = stop_rx.recv() => break,
                 _ = interval.tick() => {
-                    if backoff_skip > 0 {
-                        backoff_skip -= 1;
-                        continue;
-                    }
                     if windows && last_tick.elapsed() < WINDOWS_MIN_INTERVAL {
                         continue;
                     }
                     let raw_res = if host_id == "local" {
                         probe_local_snapshot().await
-                    } else if windows {
-                        probe_windows_snapshot(&host_id, &pool).await
                     } else {
-                        match run_host_or_local_cmd(&host_id, &pool, TELEMETRY_PROBE_CMD).await {
-                            Ok(raw) if !is_snapshot(&raw) => {
-                                let win = probe_windows_snapshot(&host_id, &pool).await;
-                                windows = matches!(&win, Ok(w) if is_snapshot(w));
-                                if windows { win } else { Ok(raw) }
+                        let Ok(_permit) = remote_probe_limiter().acquire().await else {
+                            break;
+                        };
+                        if windows {
+                            probe_windows_snapshot(&host_id, &pool).await
+                        } else {
+                            match run_host_or_local_cmd(&host_id, &pool, TELEMETRY_PROBE_CMD).await {
+                                Ok(raw) if !is_snapshot(&raw) => {
+                                    let win = probe_windows_snapshot(&host_id, &pool).await;
+                                    windows = matches!(&win, Ok(w) if is_snapshot(w));
+                                    if windows {
+                                        win
+                                    } else {
+                                        Ok(raw)
+                                    }
+                                }
+                                other => other,
                             }
-                            other => other,
                         }
                     };
 
-                    if let Ok(raw) = raw_res {
-                        consecutive_failures = 0;
-                        let elapsed = last_tick.elapsed().as_secs_f32().max(0.1);
-                        last_tick = Instant::now();
-                        let (metrics, counters) =
-                            parse_linux_telemetry(&host_id, &raw, prev_counters.as_ref(), elapsed);
-                        prev_counters = Some(counters);
-                        if channel.send(metrics).is_err() {
+                    match raw_res {
+                        Ok(raw) if is_snapshot(&raw) => {
+                            consecutive_failures = 0;
+                            if last_emitted_state != "live" {
+                                emit_telemetry_status(&app, &host_id, "live", None, None);
+                                last_emitted_state = "live";
+                            }
+                            let elapsed = last_tick.elapsed().as_secs_f32().max(0.1);
+                            last_tick = Instant::now();
+                            let (metrics, counters) =
+                                parse_linux_telemetry(&host_id, &raw, prev_counters.as_ref(), elapsed);
+                            prev_counters = Some(counters);
+                            if channel.send(metrics).is_err() {
+                                break;
+                            }
+                        }
+                        Ok(_) => {
+                            emit_telemetry_status(
+                                &app,
+                                &host_id,
+                                "unsupported",
+                                Some("Host does not support Linux/macOS/Windows telemetry probes".to_string()),
+                                None,
+                            );
                             break;
                         }
-                    } else {
-                        consecutive_failures = consecutive_failures.saturating_add(1);
-                        if consecutive_failures >= 3 {
-                            backoff_skip = 2;
+                        Err(err) => {
+                            let kind = classify_telemetry_error(&err);
+                            if kind == "auth_error" {
+                                emit_telemetry_status(&app, &host_id, "auth_error", Some(err), None);
+                                break;
+                            }
+                            consecutive_failures = consecutive_failures.saturating_add(1);
+                            let wait_secs = compute_backoff_secs(consecutive_failures);
+                            emit_telemetry_status(
+                                &app,
+                                &host_id,
+                                "offline",
+                                Some(err),
+                                Some(wait_secs),
+                            );
+                            last_emitted_state = "offline";
+                            tokio::select! {
+                                _ = stop_rx.recv() => break,
+                                _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => {}
+                            }
                         }
                     }
                 }
@@ -1668,5 +1809,48 @@ net123|bridge|bridge|local
         assert_eq!(snap.images.len(), 1);
         assert_eq!(snap.volumes.len(), 1);
         assert_eq!(snap.networks.len(), 1);
+    }
+
+    #[test]
+    fn classifies_telemetry_errors_for_circuit_breaker() {
+        assert_eq!(
+            classify_telemetry_error("Authentication failed for root@10.0.0.1:22"),
+            "auth_error"
+        );
+        assert_eq!(
+            classify_telemetry_error("HTTP proxy authentication required (407)"),
+            "auth_error"
+        );
+        assert_eq!(
+            classify_telemetry_error("Permission denied (publickey)"),
+            "auth_error"
+        );
+        assert_eq!(
+            classify_telemetry_error("Host key verification failed"),
+            "auth_error"
+        );
+        assert_eq!(
+            classify_telemetry_error("SSH fingerprint mismatch"),
+            "auth_error"
+        );
+        assert_eq!(
+            classify_telemetry_error("Connection timed out to 10.0.0.1:22"),
+            "offline"
+        );
+        assert_eq!(
+            classify_telemetry_error("Connection refused"),
+            "offline"
+        );
+    }
+
+    #[test]
+    fn computes_exponential_backoff_schedule() {
+        assert_eq!(compute_backoff_secs(0), 0);
+        assert_eq!(compute_backoff_secs(1), 5);
+        assert_eq!(compute_backoff_secs(2), 15);
+        assert_eq!(compute_backoff_secs(3), 30);
+        assert_eq!(compute_backoff_secs(4), 60);
+        assert_eq!(compute_backoff_secs(5), 120);
+        assert_eq!(compute_backoff_secs(99), 120);
     }
 }

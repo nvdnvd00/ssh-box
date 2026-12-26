@@ -459,6 +459,103 @@ export interface AppI18nStrings {
   workspaceEmptyHint: string;
   workspaceUpdateCurrent: string;
   workspaceSavedToast: string;
+  // Unified Workspace & Team Sync
+  wsSwitcherTitle: string;
+  wsPersonalName: string;
+  wsBadgeLocal: string;
+  wsBadgeGit: string;
+  wsBadgeFolder: string;
+  wsBadgeReadOnly: string;
+  wsComingSoon: string;
+  wsMobileSyncTitle: string;
+  wsMobileSyncHint: string;
+  wsNewWorkspaceBtn: string;
+  wsNewWorkspaceNamePlaceholder: string;
+  wsNewWorkspaceRemarkPlaceholder: string;
+  wsCreateBtn: string;
+  wsDeleteBtn: string;
+  wsDeleteConfirm: string;
+  wsLocalDefaultAuthTitle: string;
+  wsDefaultSshUserLabel: string;
+  wsDefaultSshUserPlaceholder: string;
+  wsDefaultIdentityLabel: string;
+  wsDefaultSshKeyLabel: string;
+  wsDefaultAuthNone: string;
+  wsDefaultAuthSaveBtn: string;
+  wsDefaultAuthSavedToast: string;
+  wsSyncNowBtn: string;
+  wsSyncReadOnlyLabel: string;
+  wsAllWorkspacesSearchBadge: string;
+  wsConflictTitle: string;
+  wsSecretGuardTitle: string;
+  // Phase 2 — Config, Conflicts & Secret Guard
+  wsConfigCreateTitle: string;
+  wsConfigEditTitle: string;
+  wsNameLabel: string;
+  wsRemarkLabel: string;
+  wsSyncChannelLabel: string;
+  wsFolderPathLabel: string;
+  wsFolderBrowseBtn: string;
+  wsAutoSyncLaunchLabel: string;
+  wsTestConnectionBtn: string;
+  wsTestingConnection: string;
+  wsGitPhase3Hint: string;
+  wsSaveConfigBtn: string;
+  wsEditConfigBtn: string;
+  wsSyncingLabel: string;
+  wsSyncedToast: string;
+  wsConflictDesc: string;
+  wsConflictLocalLabel: string;
+  wsConflictRemoteLabel: string;
+  wsConflictKeepLocal: string;
+  wsConflictTakeRemote: string;
+  wsConflictKeepBoth: string;
+  wsConflictAllLocal: string;
+  wsConflictAllRemote: string;
+  wsConflictApplyBtn: string;
+  wsSecretGuardDesc: string;
+  wsSecretGuardGoBack: string;
+  wsSecretGuardOverrideCheck: string;
+  wsSecretGuardPushAnyway: string;
+  // Phase 3 — Git Repo, Invite Config & Local Overrides
+  wsGitRepoUrlLabel: string;
+  wsGitRepoUrlPlaceholder: string;
+  wsGitEmbeddedCredsError: string;
+  wsGitBranchLabel: string;
+  wsGitSubdirLabel: string;
+  wsGitSubdirPlaceholder: string;
+  wsGitAuthModeLabel: string;
+  wsGitAuthSystem: string;
+  wsGitAuthSshKey: string;
+  wsGitAuthHttpsPat: string;
+  wsGitSshKeySelectLabel: string;
+  wsGitPatUsernameLabel: string;
+  wsGitPatUsernamePlaceholder: string;
+  wsGitPatTokenLabel: string;
+  wsGitPatTokenPlaceholder: string;
+  wsGitPatSavedBadge: string;
+  wsGitPatClearBtn: string;
+  wsGitAutoPullLabel: string;
+  wsGitAutoSyncIntervalLabel: string;
+  wsCopyInviteBtn: string;
+  wsPasteInviteBtn: string;
+  wsInviteCopiedToast: string;
+  wsInviteAppliedToast: string;
+  wsInvitePastePlaceholder: string;
+  wsInviteApplyBtn: string;
+  wsLastSyncedLabel: string;
+  wsLocalOverrideBtn: string;
+  wsLocalOverrideFolderTitle: string;
+  wsLocalOverrideHostTitle: string;
+  wsLocalOverrideClearBtn: string;
+  wsAuthSourceHost: string;
+  wsAuthSourceFolder: string;
+  wsAuthSourceWorkspace: string;
+  wsAuthSourceSuggested: string;
+  wsAuthSourceDefault: string;
+  wsAutoSyncOnChangeFolderLabel: string;
+  wsAutoSyncOnChangeGitLabel: string;
+  wsPendingChangesTooltip: string;
   pfStartAll: string;
   pfStopAll: string;
   pfNewRule: string;
@@ -1101,16 +1198,16 @@ const VI_STRINGS: AppI18nStrings = {
   vpsUsersNoLocalKeys: "Kho key của ssh-box đang trống.",
   vpsUsersRootReadOnly: "Tài khoản root chỉ xem được ở đây.",
   vpsUsersSudoModes: { none: "Không có sudo", noPassword: "Sudo không cần mật khẩu", withPassword: "Sudo có mật khẩu" },
-  workspacesBtn: "Không gian làm việc",
-  workspacesTitle: "Saved Workspaces",
+  workspacesBtn: "Bố cục Terminal",
+  workspacesTitle: "Bố cục Terminal",
   workspaceSaveCurrent: "Lưu các tab đang mở",
   workspaceNamePlaceholder: "VD: Prod Ops, Debug API...",
   workspaceSaveBtn: "Lưu",
-  workspaceEmpty: "Chưa có workspace nào được lưu.",
+  workspaceEmpty: "Chưa có bố cục terminal nào được lưu.",
   workspaceLaunch: "Mở",
   workspaceTabsPanes: "{tabs} tab · {panes} pane",
   workspaceSkippedNotice: "Đã bỏ qua {n} pane do host không còn tồn tại hoặc không hỗ trợ.",
-  cmdPaletteSectionWorkspaces: "Workspaces đã lưu",
+  cmdPaletteSectionWorkspaces: "Bố cục Terminal đã lưu",
   pfAutoReconnect: "Tự kết nối lại",
   pfAutoReconnectLabel: "Tự động kết nối lại khi SSH bị ngắt",
   pfCheckHealth: "Kiểm tra sức khỏe",
@@ -1225,7 +1322,101 @@ const VI_STRINGS: AppI18nStrings = {
   bulkTitle: "Chỉnh sửa hàng loạt ({n} máy)",
   workspaceEmptyHint: "Mở các tab SSH hoặc chia pane, sau đó quay lại đây để lưu bố cục.",
   workspaceUpdateCurrent: "Cập nhật bằng bố cục hiện tại",
-  workspaceSavedToast: "Đã lưu workspace \"{name}\"",
+  workspaceSavedToast: "Đã lưu bố cục \"{name}\"",
+  wsSwitcherTitle: "Không gian làm việc",
+  wsPersonalName: "Personal",
+  wsBadgeLocal: "Local",
+  wsBadgeGit: "Git",
+  wsBadgeFolder: "Folder",
+  wsBadgeReadOnly: "RO",
+  wsComingSoon: "Coming soon",
+  wsMobileSyncTitle: "Mobile Sync",
+  wsMobileSyncHint: "Đồng bộ Git API trên iOS/Android sẽ ra mắt ở Milestone 2.",
+  wsNewWorkspaceBtn: "Tạo Workspace",
+  wsNewWorkspaceNamePlaceholder: "VD: Team Prod, Hạ tầng EU...",
+  wsNewWorkspaceRemarkPlaceholder: "Ghi chú ngắn (tuỳ chọn)",
+  wsCreateBtn: "Tạo",
+  wsDeleteBtn: "Xoá workspace",
+  wsDeleteConfirm: "Xoá workspace \"{name}\" và cấu hình Local Binding của nó?",
+  wsLocalDefaultAuthTitle: "Local Default Auth (chỉ lưu máy này)",
+  wsDefaultSshUserLabel: "SSH User mặc định",
+  wsDefaultSshUserPlaceholder: "VD: ubuntu, deploy...",
+  wsDefaultIdentityLabel: "Identity mặc định",
+  wsDefaultSshKeyLabel: "SSH Key mặc định",
+  wsDefaultAuthNone: "Không đặt (kế thừa / hỏi khi kết nối)",
+  wsDefaultAuthSaveBtn: "Lưu Local Auth",
+  wsDefaultAuthSavedToast: "Đã lưu Local Default Auth cho \"{name}\"",
+  wsSyncNowBtn: "Sync Now",
+  wsSyncReadOnlyLabel: "Read-Only",
+  wsAllWorkspacesSearchBadge: "Workspace",
+  wsConflictTitle: "Xung đột đồng bộ",
+  wsSecretGuardTitle: "Phát hiện dữ liệu nhạy cảm",
+  wsConfigCreateTitle: "Tạo / Tham gia Workspace",
+  wsConfigEditTitle: "Cấu hình Workspace",
+  wsNameLabel: "Tên Workspace",
+  wsRemarkLabel: "Ghi chú",
+  wsSyncChannelLabel: "Kênh đồng bộ",
+  wsFolderPathLabel: "Thư mục chia sẻ (Dropbox / iCloud / Drive / OneDrive / SMB)",
+  wsFolderBrowseBtn: "Chọn thư mục",
+  wsAutoSyncLaunchLabel: "Tự đồng bộ khi mở ứng dụng",
+  wsTestConnectionBtn: "Test Connection",
+  wsTestingConnection: "Đang kiểm tra...",
+  wsGitPhase3Hint: "Git Repo Transport (SSH / SSH Key / HTTPS+PAT) sẽ được bật ở Phase 3.",
+  wsSaveConfigBtn: "Lưu cấu hình",
+  wsEditConfigBtn: "Cấu hình",
+  wsSyncingLabel: "Đang đồng bộ...",
+  wsSyncedToast: "Đồng bộ thành công (+{p} / ↓{l} / ~{m})",
+  wsConflictDesc: "Một số mục đã thay đổi trên cả máy này và bản Team. Chọn cách giải quyết trước khi tiếp tục.",
+  wsConflictLocalLabel: "Bản máy mình",
+  wsConflictRemoteLabel: "Bản Team",
+  wsConflictKeepLocal: "Giữ máy mình",
+  wsConflictTakeRemote: "Lấy bản Team",
+  wsConflictKeepBoth: "Lưu cả hai",
+  wsConflictAllLocal: "Tất cả: Máy mình",
+  wsConflictAllRemote: "Tất cả: Team",
+  wsConflictApplyBtn: "Áp dụng & Tiếp tục",
+  wsSecretGuardDesc: "Secret Guard đã chặn thao tác đẩy vì phát hiện nội dung có thể là khoá bí mật hoặc token.",
+  wsSecretGuardGoBack: "Quay lại sửa",
+  wsSecretGuardOverrideCheck: "Tôi xác nhận mục này là false positive",
+  wsSecretGuardPushAnyway: "Xác nhận & Đẩy tiếp",
+  wsGitRepoUrlLabel: "Repository URL (SSH hoặc HTTPS)",
+  wsGitRepoUrlPlaceholder: "git@github.com:org/infra.git hoặc https://github.com/org/infra.git",
+  wsGitEmbeddedCredsError: "Không dán token hoặc mật khẩu trực tiếp vào URL. Hãy chọn chế độ HTTPS + PAT bên dưới.",
+  wsGitBranchLabel: "Branch",
+  wsGitSubdirLabel: "Subfolder (tuỳ chọn, cho monorepo)",
+  wsGitSubdirPlaceholder: "VD: workspaces/prod",
+  wsGitAuthModeLabel: "Phương thức xác thực Git",
+  wsGitAuthSystem: "System Git / SSH (Mặc định)",
+  wsGitAuthSshKey: "SSH Key từ ssh-box",
+  wsGitAuthHttpsPat: "HTTPS + PAT",
+  wsGitSshKeySelectLabel: "Chọn SSH Key cá nhân",
+  wsGitPatUsernameLabel: "Username (tuỳ chọn cho GitLab / Bitbucket / Gitea)",
+  wsGitPatUsernamePlaceholder: "VD: oauth2 hoặc để trống",
+  wsGitPatTokenLabel: "Personal Access Token (chỉ lưu trong Keychain)",
+  wsGitPatTokenPlaceholder: "Nhập PAT mới để lưu / thay thế...",
+  wsGitPatSavedBadge: "Đã lưu PAT trong Keychain",
+  wsGitPatClearBtn: "Xoá PAT",
+  wsGitAutoPullLabel: "Tự pull khi mở ứng dụng",
+  wsGitAutoSyncIntervalLabel: "Tự động đồng bộ định kỳ (phút, 0 = tắt)",
+  wsCopyInviteBtn: "Copy Invite Config",
+  wsPasteInviteBtn: "Paste Invite Config",
+  wsInviteCopiedToast: "Đã sao chép Invite Config (không kèm PAT)",
+  wsInviteAppliedToast: "Đã điền cấu hình từ Invite Config — nhập SSH User cục bộ và bấm Lưu.",
+  wsInvitePastePlaceholder: "Dán chuỗi JSON Invite Config...",
+  wsInviteApplyBtn: "Áp dụng",
+  wsLastSyncedLabel: "Synced",
+  wsLocalOverrideBtn: "Local Auth",
+  wsLocalOverrideFolderTitle: "Local Auth Override cho thư mục",
+  wsLocalOverrideHostTitle: "Local Auth Override cho máy",
+  wsLocalOverrideClearBtn: "Xoá override",
+  wsAuthSourceHost: "Host",
+  wsAuthSourceFolder: "Folder",
+  wsAuthSourceWorkspace: "Workspace",
+  wsAuthSourceSuggested: "Gợi ý",
+  wsAuthSourceDefault: "Mặc định",
+  wsAutoSyncOnChangeFolderLabel: "Tự đồng bộ khi sửa dữ liệu (3s)",
+  wsAutoSyncOnChangeGitLabel: "Tự commit & push khi sửa dữ liệu (5s)",
+  wsPendingChangesTooltip: "{n} thay đổi chưa đồng bộ — bấm để đồng bộ ngay",
   pfStartAll: "Bật tất cả",
   pfStopAll: "Dừng tất cả",
   pfNewRule: "Thêm Tunnel",
@@ -1867,16 +2058,16 @@ const EN_STRINGS: AppI18nStrings = {
   vpsUsersNoLocalKeys: "ssh-box has no saved keys.",
   vpsUsersRootReadOnly: "The root account is read only here.",
   vpsUsersSudoModes: { none: "No sudo", noPassword: "Sudo without password", withPassword: "Sudo with password" },
-  workspacesBtn: "Workspaces",
-  workspacesTitle: "Saved Workspaces",
+  workspacesBtn: "Terminal Layouts",
+  workspacesTitle: "Terminal Layouts",
   workspaceSaveCurrent: "Save current tabs & splits",
   workspaceNamePlaceholder: "e.g. Prod Ops, Debug API...",
   workspaceSaveBtn: "Save",
-  workspaceEmpty: "No saved workspaces yet.",
+  workspaceEmpty: "No terminal layouts saved yet.",
   workspaceLaunch: "Open",
   workspaceTabsPanes: "{tabs} tabs · {panes} panes",
   workspaceSkippedNotice: "Skipped {n} pane(s) because their host no longer exists or is unsupported.",
-  cmdPaletteSectionWorkspaces: "Saved Workspaces",
+  cmdPaletteSectionWorkspaces: "Saved Terminal Layouts",
   pfAutoReconnect: "Auto-reconnect",
   pfAutoReconnectLabel: "Auto-reconnect if SSH connection drops",
   pfCheckHealth: "Check health",
@@ -1991,7 +2182,101 @@ const EN_STRINGS: AppI18nStrings = {
   bulkTitle: "Bulk Edit ({n} machines)",
   workspaceEmptyHint: "Open SSH tabs or split panes, then return here to save your layout.",
   workspaceUpdateCurrent: "Update with current layout",
-  workspaceSavedToast: "Saved workspace \"{name}\"",
+  workspaceSavedToast: "Saved terminal layout \"{name}\"",
+  wsSwitcherTitle: "Workspaces",
+  wsPersonalName: "Personal",
+  wsBadgeLocal: "Local",
+  wsBadgeGit: "Git",
+  wsBadgeFolder: "Folder",
+  wsBadgeReadOnly: "RO",
+  wsComingSoon: "Coming soon",
+  wsMobileSyncTitle: "Mobile Sync",
+  wsMobileSyncHint: "Git API sync for iOS/Android is coming in Milestone 2.",
+  wsNewWorkspaceBtn: "New Workspace",
+  wsNewWorkspaceNamePlaceholder: "e.g. Team Prod, EU Infra...",
+  wsNewWorkspaceRemarkPlaceholder: "Short remark (optional)",
+  wsCreateBtn: "Create",
+  wsDeleteBtn: "Delete workspace",
+  wsDeleteConfirm: "Delete workspace \"{name}\" and its local bindings?",
+  wsLocalDefaultAuthTitle: "Local Default Auth (this device only)",
+  wsDefaultSshUserLabel: "Default SSH User",
+  wsDefaultSshUserPlaceholder: "e.g. ubuntu, deploy...",
+  wsDefaultIdentityLabel: "Default Identity",
+  wsDefaultSshKeyLabel: "Default SSH Key",
+  wsDefaultAuthNone: "Unset (fallback / prompt on connect)",
+  wsDefaultAuthSaveBtn: "Save Local Auth",
+  wsDefaultAuthSavedToast: "Saved Local Default Auth for \"{name}\"",
+  wsSyncNowBtn: "Sync Now",
+  wsSyncReadOnlyLabel: "Read-Only",
+  wsAllWorkspacesSearchBadge: "Workspace",
+  wsConflictTitle: "Sync Conflicts",
+  wsSecretGuardTitle: "Sensitive Data Detected",
+  wsConfigCreateTitle: "Create / Join Workspace",
+  wsConfigEditTitle: "Configure Workspace",
+  wsNameLabel: "Workspace Name",
+  wsRemarkLabel: "Remark",
+  wsSyncChannelLabel: "Sync Channel",
+  wsFolderPathLabel: "Shared Folder (Dropbox / iCloud / Drive / OneDrive / SMB)",
+  wsFolderBrowseBtn: "Browse",
+  wsAutoSyncLaunchLabel: "Auto-sync on launch",
+  wsTestConnectionBtn: "Test Connection",
+  wsTestingConnection: "Testing...",
+  wsGitPhase3Hint: "Git Repo Transport (SSH / SSH Key / HTTPS+PAT) will be enabled in Phase 3.",
+  wsSaveConfigBtn: "Save Configuration",
+  wsEditConfigBtn: "Configure",
+  wsSyncingLabel: "Syncing...",
+  wsSyncedToast: "Synced (+{p} / ↓{l} / ~{m})",
+  wsConflictDesc: "Some items changed both locally and on the team copy. Choose how to resolve each conflict.",
+  wsConflictLocalLabel: "Local",
+  wsConflictRemoteLabel: "Team",
+  wsConflictKeepLocal: "Keep Local",
+  wsConflictTakeRemote: "Take Team",
+  wsConflictKeepBoth: "Keep Both",
+  wsConflictAllLocal: "All Local",
+  wsConflictAllRemote: "All Team",
+  wsConflictApplyBtn: "Apply & Continue",
+  wsSecretGuardDesc: "Secret Guard blocked this push because outgoing files appear to contain a private key or token.",
+  wsSecretGuardGoBack: "Go Back & Fix",
+  wsSecretGuardOverrideCheck: "I confirm this finding is a false positive",
+  wsSecretGuardPushAnyway: "Override & Push",
+  wsGitRepoUrlLabel: "Repository URL (SSH or HTTPS)",
+  wsGitRepoUrlPlaceholder: "git@github.com:org/infra.git or https://github.com/org/infra.git",
+  wsGitEmbeddedCredsError: "Do not embed tokens or passwords in the URL. Use the HTTPS + PAT auth mode below.",
+  wsGitBranchLabel: "Branch",
+  wsGitSubdirLabel: "Subfolder (optional, for monorepos)",
+  wsGitSubdirPlaceholder: "e.g. workspaces/prod",
+  wsGitAuthModeLabel: "Git Authentication Mode",
+  wsGitAuthSystem: "System Git / SSH (Default)",
+  wsGitAuthSshKey: "SSH Key from ssh-box",
+  wsGitAuthHttpsPat: "HTTPS + PAT",
+  wsGitSshKeySelectLabel: "Select Personal SSH Key",
+  wsGitPatUsernameLabel: "Username (optional for GitLab / Bitbucket / Gitea)",
+  wsGitPatUsernamePlaceholder: "e.g. oauth2 or leave blank",
+  wsGitPatTokenLabel: "Personal Access Token (stored in Keychain only)",
+  wsGitPatTokenPlaceholder: "Enter new PAT to save / replace...",
+  wsGitPatSavedBadge: "PAT saved in Keychain",
+  wsGitPatClearBtn: "Remove PAT",
+  wsGitAutoPullLabel: "Auto-pull on launch",
+  wsGitAutoSyncIntervalLabel: "Auto-sync interval (mins, 0 = off)",
+  wsCopyInviteBtn: "Copy Invite Config",
+  wsPasteInviteBtn: "Paste Invite Config",
+  wsInviteCopiedToast: "Copied Invite Config (no PAT included)",
+  wsInviteAppliedToast: "Applied Invite Config — set your local SSH user and Save.",
+  wsInvitePastePlaceholder: "Paste JSON Invite Config...",
+  wsInviteApplyBtn: "Apply",
+  wsLastSyncedLabel: "Synced",
+  wsLocalOverrideBtn: "Local Auth",
+  wsLocalOverrideFolderTitle: "Local Auth Override for folder",
+  wsLocalOverrideHostTitle: "Local Auth Override for machine",
+  wsLocalOverrideClearBtn: "Clear override",
+  wsAuthSourceHost: "Host",
+  wsAuthSourceFolder: "Folder",
+  wsAuthSourceWorkspace: "Workspace",
+  wsAuthSourceSuggested: "Suggested",
+  wsAuthSourceDefault: "Default",
+  wsAutoSyncOnChangeFolderLabel: "Auto-sync on edit (3s)",
+  wsAutoSyncOnChangeGitLabel: "Auto-commit & push on edit (5s)",
+  wsPendingChangesTooltip: "{n} unsynced change(s) — click to sync now",
   pfStartAll: "Start All",
   pfStopAll: "Stop All",
   pfNewRule: "New Rule",

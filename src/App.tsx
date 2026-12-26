@@ -35,6 +35,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  ActiveWorkspacePayload,
   AgentActiveContext,
   AgentTopologyContext,
   collectLeaves,
@@ -47,15 +48,32 @@ import {
   removePaneFromTree,
   ResourcesStoreData,
   SavedWorkspace,
+  SecretGuardFinding,
   ServerMetrics,
   SnippetItem,
   splitPaneInTree,
+  SyncConflict,
+  SyncConflictResolution,
+  SyncWorkspaceResult,
   TabResources,
+  TelemetryStatusEvent,
   TopologyAiProposal,
   updateLeafInTree,
   updateSplitRatioInTree,
+  WorkspaceMeta,
+  WorkspacesStoreData,
+  WorkspaceSyncStatus,
   WorkspaceTab,
 } from "./types";
+import {
+  filterByWorkspace,
+  filterResourcesByWorkspace,
+  PERSONAL_WORKSPACE_ID,
+} from "./utils/workspaceSync";
+import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
+import { WorkspaceConfigModal } from "./components/WorkspaceConfigModal";
+import { SyncConflictModal } from "./components/SyncConflictModal";
+import { SecretGuardModal } from "./components/SecretGuardModal";
 import {
   applyAppThemeToRoot,
   AppSettingsConfig,
@@ -156,6 +174,22 @@ const EMPTY_RESOURCES: ResourcesStoreData = {
   snippetHistory: [],
   savedWorkspaces: [],
   topologies: [],
+};
+
+const DEFAULT_PERSONAL_WORKSPACE: WorkspaceMeta = {
+  id: PERSONAL_WORKSPACE_ID,
+  name: "Personal",
+  remark: "",
+  icon: null,
+  color: null,
+  sync: { kind: "localOnly" },
+  createdDate: 0,
+  updatedDate: 0,
+};
+
+const EMPTY_WORKSPACES_STORE: WorkspacesStoreData = {
+  activeWorkspaceId: PERSONAL_WORKSPACE_ID,
+  workspaces: [DEFAULT_PERSONAL_WORKSPACE],
 };
 
 function isProdHost(host?: HostEntry | null): boolean {
@@ -264,6 +298,62 @@ export default function App() {
   const [hosts, setHosts] = useState<HostEntry[]>([]);
   const [resources, setResources] =
     useState<ResourcesStoreData>(EMPTY_RESOURCES);
+  const [workspacesStore, setWorkspacesStore] =
+    useState<WorkspacesStoreData>(EMPTY_WORKSPACES_STORE);
+  const [workspaceConfigModal, setWorkspaceConfigModal] = useState<{
+    mode: "create" | "edit";
+    workspace: WorkspaceMeta | null;
+  } | null>(null);
+  const [syncingWorkspace, setSyncingWorkspace] = useState(false);
+  const [pendingSyncConflicts, setPendingSyncConflicts] = useState<{
+    workspaceId: string;
+    conflicts: SyncConflict[];
+  } | null>(null);
+  const [pendingSecretFindings, setPendingSecretFindings] = useState<{
+    workspaceId: string;
+    resolutions: SyncConflictResolution[] | null;
+    findings: SecretGuardFinding[];
+  } | null>(null);
+  const [lastSyncedAtByWorkspace, setLastSyncedAtByWorkspace] = useState<
+    Record<string, number>
+  >({});
+  const [workspaceSyncStatus, setWorkspaceSyncStatus] =
+    useState<WorkspaceSyncStatus>({
+      pendingChanges: 0,
+      localHash: "",
+      readOnly: false,
+    });
+  const lastAutoSyncedHashRef = useRef<string>("");
+
+  const activeWorkspace = useMemo<WorkspaceMeta>(() => {
+    return (
+      workspacesStore.workspaces.find(
+        (w) => w.id === workspacesStore.activeWorkspaceId,
+      ) ??
+      workspacesStore.workspaces.find((w) => w.id === PERSONAL_WORKSPACE_ID) ??
+      DEFAULT_PERSONAL_WORKSPACE
+    );
+  }, [workspacesStore]);
+
+  const activeWorkspaceId = activeWorkspace.id;
+
+  const activeWorkspaceHosts = useMemo(
+    () => filterByWorkspace(hosts, activeWorkspaceId),
+    [hosts, activeWorkspaceId],
+  );
+
+  const activeWorkspaceResources = useMemo(
+    () => filterResourcesByWorkspace(resources, activeWorkspaceId),
+    [resources, activeWorkspaceId],
+  );
+
+  const workspaceNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ws of workspacesStore.workspaces) {
+      map.set(ws.id, ws.id === PERSONAL_WORKSPACE_ID ? "Personal" : ws.name);
+    }
+    return map;
+  }, [workspacesStore.workspaces]);
 
   // Resource & Dashboard are the core default experience; Terminal is opened on-demand
   const [workspaceView, setWorkspaceView] =
@@ -616,6 +706,12 @@ export default function App() {
   const [metricsMap, setMetricsMap] = useState<Record<string, ServerMetrics>>(
     {},
   );
+  const [telemetryStatusMap, setTelemetryStatusMap] = useState<
+    Record<string, TelemetryStatusEvent>
+  >({});
+  const [monitorRetryNonce, setMonitorRetryNonce] = useState<
+    Record<string, number>
+  >({});
   const [cpuHistoryMap, setCpuHistoryMap] = useState<Record<string, number[]>>(
     {},
   );
@@ -773,6 +869,16 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
+  const loadWorkspaces = useCallback(() => {
+    invoke<WorkspacesStoreData>("list_workspaces")
+      .then((data) => {
+        if (data?.workspaces?.length) {
+          setWorkspacesStore(data);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
   // Deleting a tag also strips it from machines, so refresh them alongside.
   const handleUpdateResources = useCallback(
     (data: ResourcesStoreData) => {
@@ -783,9 +889,286 @@ export default function App() {
   );
 
   useEffect(() => {
+    loadWorkspaces();
     loadHosts();
     loadResources();
-  }, [loadHosts, loadResources]);
+  }, [loadWorkspaces, loadHosts, loadResources]);
+
+  const refreshWorkspaceSyncStatus = useCallback(
+    (wsId: string, isLocalOnly: boolean) => {
+      if (isMobileApp || isLocalOnly || wsId === PERSONAL_WORKSPACE_ID) {
+        setWorkspaceSyncStatus({
+          pendingChanges: 0,
+          localHash: "",
+          readOnly: false,
+        });
+        return;
+      }
+      invoke<WorkspaceSyncStatus>("get_workspace_sync_status", {
+        workspaceId: wsId,
+      })
+        .then((status) => setWorkspaceSyncStatus(status))
+        .catch(() => undefined);
+    },
+    [isMobileApp],
+  );
+
+  const handleSelectWorkspace = useCallback(
+    async (workspaceId: string) => {
+      try {
+        lastAutoSyncedHashRef.current = "";
+        const payload = await invoke<ActiveWorkspacePayload>(
+          "set_active_workspace",
+          { workspaceId },
+        );
+        setWorkspacesStore((prev) => ({
+          ...prev,
+          activeWorkspaceId: payload.workspace.id,
+        }));
+        loadHosts();
+        loadResources();
+        setInspectedHostId((prev) =>
+          prev && payload.hosts.some((h) => h.id === prev) ? prev : null,
+        );
+      } catch (err) {
+        setWorkspaceNotice(String(err));
+      }
+    },
+    [loadHosts, loadResources],
+  );
+
+  const handleCreateWorkspace = useCallback(
+    async (name: string, remark: string) => {
+      const meta: WorkspaceMeta = {
+        id: "",
+        name,
+        remark,
+        icon: null,
+        color: null,
+        sync: { kind: "localOnly" },
+        createdDate: 0,
+        updatedDate: 0,
+      };
+      const next = await invoke<WorkspacesStoreData>("save_workspace_config", {
+        meta,
+      });
+      setWorkspacesStore(next);
+      const created = next.workspaces[next.workspaces.length - 1];
+      if (created) {
+        await handleSelectWorkspace(created.id);
+      }
+    },
+    [handleSelectWorkspace],
+  );
+
+  const handleDeleteUnifiedWorkspace = useCallback(
+    async (workspaceId: string) => {
+      const next = await invoke<WorkspacesStoreData>("delete_workspace_config", {
+        workspaceId,
+      });
+      setWorkspacesStore(next);
+      loadHosts();
+      loadResources();
+    },
+    [loadHosts, loadResources],
+  );
+
+  const handleSaveWorkspaceConfig = useCallback(
+    async (meta: WorkspaceMeta, patToSave?: string | null) => {
+      const next = await invoke<WorkspacesStoreData>("save_workspace_config", {
+        meta,
+      });
+      setWorkspacesStore(next);
+      const savedMeta = meta.id
+        ? next.workspaces.find((w) => w.id === meta.id)
+        : next.workspaces[next.workspaces.length - 1];
+      const targetId = savedMeta?.id ?? meta.id;
+      if (targetId) {
+        if (patToSave && patToSave.trim()) {
+          await invoke("set_workspace_git_pat", {
+            workspaceId: targetId,
+            pat: patToSave.trim(),
+          });
+        }
+        if (!meta.id) {
+          await handleSelectWorkspace(targetId);
+        }
+      }
+    },
+    [handleSelectWorkspace],
+  );
+
+  const applySyncOutcome = useCallback(
+    (
+      wsId: string,
+      res: SyncWorkspaceResult,
+      resolutions: SyncConflictResolution[] | null,
+    ) => {
+      if (res.status === "conflict") {
+        setPendingSyncConflicts({ workspaceId: wsId, conflicts: res.conflicts });
+        return;
+      }
+      if (res.status === "secretBlocked") {
+        setPendingSecretFindings({
+          workspaceId: wsId,
+          resolutions,
+          findings: res.secretFindings,
+        });
+        return;
+      }
+      loadHosts();
+      loadResources();
+      setLastSyncedAtByWorkspace((prev) => ({ ...prev, [wsId]: Date.now() }));
+      refreshWorkspaceSyncStatus(wsId, false);
+      const msg = t.wsSyncedToast
+        .replace("{p}", String(res.summary.pushed))
+        .replace("{l}", String(res.summary.pulled))
+        .replace("{m}", String(res.summary.autoMerged));
+      setWorkspaceNotice(
+        res.warnings.length > 0 ? `${msg} (${res.warnings.length} warning)` : msg,
+      );
+    },
+    [loadHosts, loadResources, refreshWorkspaceSyncStatus, t.wsSyncedToast],
+  );
+
+  const handleSyncWorkspace = useCallback(
+    async (wsId?: string, overrideSecretIds?: string[]) => {
+      const targetId = wsId ?? activeWorkspaceId;
+      setSyncingWorkspace(true);
+      try {
+        const res = await invoke<SyncWorkspaceResult>("sync_workspace", {
+          workspaceId: targetId,
+          overrideSecretIds: overrideSecretIds ?? null,
+        });
+        applySyncOutcome(targetId, res, null);
+      } catch (err) {
+        setWorkspaceNotice(String(err));
+      } finally {
+        setSyncingWorkspace(false);
+      }
+    },
+    [activeWorkspaceId, applySyncOutcome],
+  );
+
+  const handleResolveSyncConflicts = useCallback(
+    async (
+      resolutions: SyncConflictResolution[],
+      wsId?: string,
+      overrideSecretIds?: string[],
+    ) => {
+      const targetId = wsId ?? pendingSyncConflicts?.workspaceId;
+      if (!targetId) return;
+      setPendingSyncConflicts(null);
+      setSyncingWorkspace(true);
+      try {
+        const res = await invoke<SyncWorkspaceResult>(
+          "resolve_workspace_sync_conflicts",
+          {
+            workspaceId: targetId,
+            resolutions,
+            overrideSecretIds: overrideSecretIds ?? null,
+          },
+        );
+        applySyncOutcome(targetId, res, resolutions);
+      } catch (err) {
+        setWorkspaceNotice(String(err));
+      } finally {
+        setSyncingWorkspace(false);
+      }
+    },
+    [applySyncOutcome, pendingSyncConflicts],
+  );
+
+  const handleOpenEditWorkspaceConfig = useCallback((ws: WorkspaceMeta) => {
+    setWorkspaceConfigModal({ mode: "edit", workspace: ws });
+  }, []);
+
+  // Auto-sync active Shared Folder or Git workspace once on Desktop launch (non-blocking)
+  const autoSyncedWsRef = useRef(false);
+  useEffect(() => {
+    if (isMobileApp || autoSyncedWsRef.current) return;
+    const shouldAuto =
+      (activeWorkspace.sync.kind === "sharedFolder" &&
+        activeWorkspace.sync.autoSyncOnLaunch) ||
+      (activeWorkspace.sync.kind === "git" &&
+        activeWorkspace.sync.autoPullOnLaunch);
+    if (shouldAuto) {
+      autoSyncedWsRef.current = true;
+      void handleSyncWorkspace(activeWorkspace.id);
+    }
+  }, [activeWorkspace, handleSyncWorkspace, isMobileApp]);
+
+  // Periodic auto-sync interval for active Git workspace on Desktop
+  useEffect(() => {
+    if (isMobileApp) return;
+    if (activeWorkspace.sync.kind !== "git") return;
+    const mins = activeWorkspace.sync.autoSyncIntervalMins ?? 0;
+    if (mins <= 0) return;
+    const timer = window.setInterval(() => {
+      if (
+        syncingWorkspace ||
+        pendingSyncConflicts ||
+        pendingSecretFindings
+      ) {
+        return;
+      }
+      void handleSyncWorkspace(activeWorkspace.id);
+    }, mins * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [
+    activeWorkspace,
+    handleSyncWorkspace,
+    isMobileApp,
+    pendingSecretFindings,
+    pendingSyncConflicts,
+    syncingWorkspace,
+  ]);
+
+  // Refresh unsynced change count whenever workspace or local data changes
+  useEffect(() => {
+    refreshWorkspaceSyncStatus(
+      activeWorkspace.id,
+      activeWorkspace.sync.kind === "localOnly",
+    );
+  }, [activeWorkspace, hosts, resources, refreshWorkspaceSyncStatus]);
+
+  // Option 1: debounced auto-sync on edit (default ON 3s for Shared Folder, opt-in 5s for Git)
+  useEffect(() => {
+    if (isMobileApp) return;
+    const syncCfg = activeWorkspace.sync;
+    if (syncCfg.kind === "localOnly" || syncCfg.readOnly) return;
+    const enabled =
+      syncCfg.kind === "sharedFolder"
+        ? (syncCfg.autoSyncOnChange ?? true)
+        : (syncCfg.autoSyncOnChange ?? false);
+    if (!enabled) return;
+    if (
+      syncingWorkspace ||
+      pendingSyncConflicts ||
+      pendingSecretFindings ||
+      workspaceSyncStatus.pendingChanges <= 0 ||
+      !workspaceSyncStatus.localHash ||
+      workspaceSyncStatus.localHash === lastAutoSyncedHashRef.current
+    ) {
+      return;
+    }
+    const delayMs = syncCfg.kind === "sharedFolder" ? 3000 : 5000;
+    const targetHash = workspaceSyncStatus.localHash;
+    const targetWsId = activeWorkspace.id;
+    const timer = window.setTimeout(() => {
+      lastAutoSyncedHashRef.current = targetHash;
+      void handleSyncWorkspace(targetWsId);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeWorkspace,
+    handleSyncWorkspace,
+    isMobileApp,
+    pendingSecretFindings,
+    pendingSyncConflicts,
+    syncingWorkspace,
+    workspaceSyncStatus,
+  ]);
 
   // Once per launch (the ref also absorbs StrictMode's double effect); a webview
   // reload skips rules the backend still reports as running
@@ -837,28 +1220,8 @@ export default function App() {
     return "localhost";
   }, [activeLeaf]);
 
-  const [localMonitorEnabled, setLocalMonitorEnabled] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem("ssh-box:local-monitor-enabled") !== "false";
-    } catch {
-      return true;
-    }
-  });
-
   const handleToggleHostMonitor = useCallback(
     async (hostId: string, enabled: boolean) => {
-      if (hostId === "local") {
-        setLocalMonitorEnabled(enabled);
-        try {
-          localStorage.setItem(
-            "ssh-box:local-monitor-enabled",
-            String(enabled),
-          );
-        } catch {
-          // ignore
-        }
-        return;
-      }
       const target = hosts.find((h) => h.id === hostId);
       if (!target) return;
       const updatedHost: HostEntry = { ...target, showStatus: enabled };
@@ -878,60 +1241,113 @@ export default function App() {
     [hosts],
   );
 
-  // Determine which hosts need live telemetry right now:
-  // - If viewing Dashboard: automatically poll all machines whose auto-update switch is enabled
-  //   (without requiring tap-to-connect)
-  // - If inside Terminal view AND `telemetryDrawerOpen` is true: poll `activeTerminalHostId`
+  const handleRetryHostMonitor = useCallback((hostId: string) => {
+    setTelemetryStatusMap((prev) => {
+      const next = { ...prev };
+      next[hostId] = { hostId, state: "connecting" };
+      return next;
+    });
+    setMonitorRetryNonce((prev) => ({
+      ...prev,
+      [hostId]: (prev[hostId] ?? 0) + 1,
+    }));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    listen<TelemetryStatusEvent>("telemetry-status", (event) => {
+      if (!active) return;
+      const payload = event.payload;
+      if (!payload?.hostId) return;
+      setTelemetryStatusMap((prev) => ({
+        ...prev,
+        [payload.hostId]: payload,
+      }));
+      if (
+        payload.state === "offline" ||
+        payload.state === "auth_error" ||
+        payload.state === "missing_auth" ||
+        payload.state === "unsupported"
+      ) {
+        setMetricsMap((prev) => {
+          if (!(payload.hostId in prev)) return prev;
+          const next = { ...prev };
+          delete next[payload.hostId];
+          return next;
+        });
+      }
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
+  // Determine which remote hosts need live telemetry right now:
+  // - If viewing Dashboard: automatically poll all remote machines in the active workspace
+  //   whose auto-update switch is enabled (without requiring tap-to-connect)
+  // - If inside an SSH Terminal view AND `telemetryDrawerOpen` is true: poll `activeTerminalHostId`
   const monitoredHostIds = useMemo(() => {
     if (workspaceView === "dashboard") {
       const ids: string[] = [];
-      if (localMonitorEnabled) {
-        ids.push("local");
-      }
-      for (const h of hosts) {
+      for (const h of activeWorkspaceHosts) {
         if (h.showStatus !== false) {
           ids.push(h.id);
         }
       }
       return ids;
     }
-    if (workspaceView === "terminal" && telemetryDrawerOpen && activeLeaf) {
-      if (activeLeaf.kind === "ssh" && activeLeaf.status !== "connected") {
-        return [];
-      }
+    if (
+      workspaceView === "terminal" &&
+      telemetryDrawerOpen &&
+      activeLeaf?.kind === "ssh" &&
+      activeLeaf.status === "connected"
+    ) {
       return [activeTerminalHostId];
     }
     return [];
   }, [
     workspaceView,
-    localMonitorEnabled,
-    hosts,
+    activeWorkspaceHosts,
     telemetryDrawerOpen,
     activeLeaf,
     activeTerminalHostId,
   ]);
 
-  const activeSubsRef = useRef<Map<string, number>>(new Map());
+  const activeSubsRef = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
     const targetSet = new Set(monitoredHostIds);
     const intervalSecs = appSettings.dashboardRefreshSecs;
     const currentSubs = activeSubsRef.current;
 
-    for (const [hostId, prevInterval] of Array.from(currentSubs.entries())) {
-      if (!targetSet.has(hostId) || prevInterval !== intervalSecs) {
+    for (const [hostId, prevSubKey] of Array.from(currentSubs.entries())) {
+      const nextSubKey = `${intervalSecs}:${monitorRetryNonce[hostId] ?? 0}`;
+      if (!targetSet.has(hostId) || prevSubKey !== nextSubKey) {
         currentSubs.delete(hostId);
         invoke("unsubscribe_telemetry", { hostId }).catch(() => undefined);
       }
     }
 
     for (const hostId of targetSet) {
+      const subKey = `${intervalSecs}:${monitorRetryNonce[hostId] ?? 0}`;
       if (currentSubs.has(hostId)) continue;
-      currentSubs.set(hostId, intervalSecs);
+      currentSubs.set(hostId, subKey);
 
       const channel = new Channel<ServerMetrics>();
       channel.onmessage = (m) => {
         if (!activeSubsRef.current.has(m.hostId)) return;
+        setTelemetryStatusMap((prev) => {
+          const cur = prev[m.hostId];
+          if (!cur || cur.state === "live") return prev;
+          return { ...prev, [m.hostId]: { hostId: m.hostId, state: "live" } };
+        });
         setMetricsMap((prev) => ({ ...prev, [m.hostId]: m }));
         setCpuHistoryMap((prev) => ({
           ...prev,
@@ -959,7 +1375,7 @@ export default function App() {
         onMetrics: channel,
       }).catch(() => undefined);
     }
-  }, [monitoredHostIds, appSettings.dashboardRefreshSecs]);
+  }, [monitoredHostIds, appSettings.dashboardRefreshSecs, monitorRetryNonce]);
 
   useEffect(() => {
     const currentSubs = activeSubsRef.current;
@@ -1070,7 +1486,7 @@ export default function App() {
       e.preventDefault();
       const name = workspaceNameInput.trim();
       if (!name || tabs.length === 0) return;
-      const existing = (resources.savedWorkspaces ?? []).find(
+      const existing = (activeWorkspaceResources.savedWorkspaces ?? []).find(
         (w) => w.name.trim().toLowerCase() === name.toLowerCase(),
       );
       const snapshot = serializeTabsToWorkspace(tabs, activeTabId);
@@ -1081,6 +1497,7 @@ export default function App() {
         tabs: snapshot.tabs,
         activeTabIndex: snapshot.activeTabIndex,
         createdDate: existing?.createdDate ?? 0,
+        workspaceId: existing?.workspaceId ?? activeWorkspaceId,
       };
       try {
         const next = await invoke<ResourcesStoreData>("save_workspace", {
@@ -1093,7 +1510,14 @@ export default function App() {
         setWorkspaceNotice(String(err));
       }
     },
-    [workspaceNameInput, tabs, activeTabId, resources.savedWorkspaces, t.workspaceSavedToast],
+    [
+      workspaceNameInput,
+      tabs,
+      activeTabId,
+      activeWorkspaceResources.savedWorkspaces,
+      activeWorkspaceId,
+      t.workspaceSavedToast,
+    ],
   );
 
   const handleOverwriteWorkspace = useCallback(
@@ -1155,6 +1579,7 @@ export default function App() {
         source: "custom",
         group: quickHost.group || "Quick Connect",
         showStatus: true,
+        workspaceId: activeWorkspaceId,
       };
       const updated = await invoke<HostEntry[]>("save_host", {
         host: toSave,
@@ -1386,13 +1811,20 @@ export default function App() {
 
   const handleSaveHost = useCallback(
     async (host: HostEntry, secret?: string) => {
+      const payload: HostEntry = {
+        ...host,
+        workspaceId: host.workspaceId || activeWorkspaceId,
+      };
       const updated = await invoke<HostEntry[]>("save_host", {
-        host,
+        host: payload,
         secret: secret ?? null,
       });
       setHosts(updated);
+      if (payload.showStatus !== false) {
+        handleRetryHostMonitor(payload.id);
+      }
     },
-    [],
+    [activeWorkspaceId, handleRetryHostMonitor],
   );
 
   const handleDeleteHost = useCallback(async (hostId: string) => {
@@ -1737,7 +2169,7 @@ export default function App() {
           focusPane(-1);
           break;
         case "toggleMonitor":
-          if (workspaceView === "terminal") {
+          if (workspaceView === "terminal" && activeLeaf?.kind === "ssh") {
             setTelemetryDrawerOpen((prev) => {
               const next = !prev;
               if (next) {
@@ -2020,32 +2452,34 @@ export default function App() {
     {
       id: "machines",
       label: t.navMachines,
-      count: hosts.length,
+      count: activeWorkspaceHosts.length,
       icon: <Server className="w-4 h-4 text-emerald-400" />,
     },
     {
       id: "topology",
       label: t.navTopology,
-      count: (resources.topologies ?? []).length,
+      count: (activeWorkspaceResources.topologies ?? []).length,
       icon: <Network className="w-4 h-4 text-violet-400" />,
     },
     {
       id: "identities",
       tabs: KEYCHAIN_TABS,
       label: t.navKeychain,
-      count: resources.identities.length + resources.sshKeys.length,
+      count:
+        activeWorkspaceResources.identities.length +
+        activeWorkspaceResources.sshKeys.length,
       icon: <KeyRound className="w-4 h-4 text-amber-400" />,
     },
     {
       id: "snippets",
       label: t.navSnippets,
-      count: resources.snippets.length,
+      count: activeWorkspaceResources.snippets.length,
       icon: <Code2 className="w-4 h-4 text-pink-400" />,
     },
     {
       id: "portForwarding",
       label: t.navPortForwarding,
-      count: resources.portForwardingRules.length,
+      count: activeWorkspaceResources.portForwardingRules.length,
       icon: <Waypoints className="w-4 h-4 text-indigo-400" />,
     },
     {
@@ -2079,17 +2513,17 @@ export default function App() {
 
   const activeTunnels = useMemo(
     () =>
-      resources.portForwardingRules.filter(
+      activeWorkspaceResources.portForwardingRules.filter(
         (r) => r.status === "running" || r.status === "reconnecting",
       ),
-    [resources.portForwardingRules],
+    [activeWorkspaceResources.portForwardingRules],
   );
   const runningTunnelsCount = activeTunnels.length;
   const keychainItemsCount =
     resources.identities.length + resources.sshKeys.length;
 
   const activeToolsCount =
-    Number(telemetryDrawerOpen) +
+    Number(telemetryDrawerOpen && activeLeaf?.kind === "ssh") +
     Number(snippetsDrawerOpen) +
     Number(noteDrawerOpen) +
     Number(broadcastMode !== "off");
@@ -2147,6 +2581,27 @@ export default function App() {
             <Home className="w-3.5 h-3.5 text-primary" />
             <span>{t.navHome}</span>
           </button>
+
+          <WorkspaceSwitcher
+            workspacesStore={workspacesStore}
+            activeWorkspace={activeWorkspace}
+            isMobileApp={isMobileApp}
+            syncing={syncingWorkspace}
+            pendingChanges={workspaceSyncStatus.pendingChanges}
+            lastSyncedAt={lastSyncedAtByWorkspace[activeWorkspaceId] ?? null}
+            t={t}
+            onSelectWorkspace={handleSelectWorkspace}
+            onCreateWorkspace={handleCreateWorkspace}
+            onDeleteWorkspace={handleDeleteUnifiedWorkspace}
+            onOpenCreateConfig={() =>
+              setWorkspaceConfigModal({
+                mode: "create",
+                workspace: null,
+              })
+            }
+            onOpenEditConfig={(ws) => handleOpenEditWorkspaceConfig(ws)}
+            onSyncNow={() => void handleSyncWorkspace(activeWorkspaceId)}
+          />
 
           {tabs.length > 0 && (
             <div
@@ -2289,43 +2744,47 @@ export default function App() {
                         {t.headerToolsPanelsGroup}
                       </div>
 
-                      <button
-                        type="button"
-                        style={{ "--item-i": 0 } as React.CSSProperties}
-                        onClick={() => {
-                          setTelemetryDrawerOpen((p) => {
-                            const next = !p;
-                            if (next) {
-                              setAiDrawerOpen(false);
-                              setNoteDrawerOpen(false);
-                            }
-                            return next;
-                          });
-                          setToolsMenuOpen(false);
-                        }}
-                        className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          <span className="titlebar-sheet-icon w-6 h-6 rounded-lg bg-emerald-500/12 text-emerald-400 flex items-center justify-center shrink-0">
-                            <Activity className="w-3.5 h-3.5" />
+                      {activeLeaf?.kind === "ssh" && (
+                        <button
+                          type="button"
+                          style={{ "--item-i": 0 } as React.CSSProperties}
+                          onClick={() => {
+                            setTelemetryDrawerOpen((p) => {
+                              const next = !p;
+                              if (next) {
+                                setAiDrawerOpen(false);
+                                setNoteDrawerOpen(false);
+                              }
+                              return next;
+                            });
+                            setToolsMenuOpen(false);
+                          }}
+                          className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span className="titlebar-sheet-icon w-6 h-6 rounded-lg bg-emerald-500/12 text-emerald-400 flex items-center justify-center shrink-0">
+                              <Activity className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="truncate">
+                              {t.headerToolsMonitor}
+                            </span>
                           </span>
-                          <span className="truncate">{t.headerToolsMonitor}</span>
-                        </span>
-                        <span className="flex items-center gap-1.5 shrink-0">
-                          {shortcutHint("toggleMonitor") && (
-                            <kbd className="px-1.5 py-0.5 rounded bg-muted/80 border border-border/70 text-[9.5px] font-mono text-muted-foreground">
-                              {shortcutHint("toggleMonitor")}
-                            </kbd>
-                          )}
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                              telemetryDrawerOpen
-                                ? "bg-success shadow-[0_0_6px_rgba(52,211,153,0.85)]"
-                                : "bg-border"
-                            }`}
-                          />
-                        </span>
-                      </button>
+                          <span className="flex items-center gap-1.5 shrink-0">
+                            {shortcutHint("toggleMonitor") && (
+                              <kbd className="px-1.5 py-0.5 rounded bg-muted/80 border border-border/70 text-[9.5px] font-mono text-muted-foreground">
+                                {shortcutHint("toggleMonitor")}
+                              </kbd>
+                            )}
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                                telemetryDrawerOpen
+                                  ? "bg-success shadow-[0_0_6px_rgba(52,211,153,0.85)]"
+                                  : "bg-border"
+                              }`}
+                            />
+                          </span>
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -2545,9 +3004,9 @@ export default function App() {
             >
               <Layers className="w-3.5 h-3.5 text-primary" />
               <span className="hidden 2xl:inline">{t.workspacesBtn}</span>
-              {(resources.savedWorkspaces?.length ?? 0) > 0 && (
+              {(activeWorkspaceResources.savedWorkspaces?.length ?? 0) > 0 && (
                 <span className="px-1.5 py-0.2 rounded-md bg-primary/15 text-primary text-[10px] font-mono tabular-nums font-semibold">
-                  {resources.savedWorkspaces.length}
+                  {activeWorkspaceResources.savedWorkspaces.length}
                 </span>
               )}
             </button>
@@ -2596,7 +3055,7 @@ export default function App() {
                 )}
 
                 <div className="space-y-1.5 max-h-72 overflow-y-auto">
-                  {(resources.savedWorkspaces?.length ?? 0) === 0 ? (
+                  {(activeWorkspaceResources.savedWorkspaces?.length ?? 0) === 0 ? (
                     <div className="py-6 px-3 text-center space-y-1.5">
                       <Layers className="w-6 h-6 text-muted-foreground/50 mx-auto" />
                       <div className="text-xs font-medium text-foreground">
@@ -2607,7 +3066,7 @@ export default function App() {
                       </div>
                     </div>
                   ) : (
-                    resources.savedWorkspaces.map((ws) => {
+                    activeWorkspaceResources.savedWorkspaces.map((ws) => {
                       const paneCount = countSavedWorkspacePanes(ws);
                       const previewTabs = ws.tabs.slice(0, 3);
                       const extraTabs = Math.max(0, ws.tabs.length - previewTabs.length);
@@ -2772,8 +3231,8 @@ export default function App() {
             t={t}
             navItems={navItems}
             activeTunnels={activeTunnels}
-            totalTunnelsCount={resources.portForwardingRules.length}
-            hosts={hosts}
+            totalTunnelsCount={activeWorkspaceResources.portForwardingRules.length}
+            hosts={activeWorkspaceHosts}
             collapsed={sidebarCollapsed}
             mobileOpen={mobileSidebarOpen}
             onToggleCollapse={handleToggleSidebar}
@@ -2869,16 +3328,18 @@ export default function App() {
           {workspaceView === "dashboard" && (
             <DashboardWorkspace
               vpsConfigLabel={t.navVpsConfig}
-              hosts={hosts}
-              resources={resources}
+              hosts={activeWorkspaceHosts}
+              resources={activeWorkspaceResources}
               metricsMap={metricsMap}
+              cpuHistoryMap={cpuHistoryMap}
+              memHistoryMap={memHistoryMap}
+              telemetryStatusMap={telemetryStatusMap}
               selectedHostId={inspectedHostId}
               appSettings={appSettings}
-              localMonitorEnabled={localMonitorEnabled}
               onToggleHostMonitor={handleToggleHostMonitor}
+              onRetryHostMonitor={handleRetryHostMonitor}
               onSelectHost={(hostId) => setInspectedHostId(hostId)}
               onConnectHostTerminal={handleConnectHostTab}
-              onOpenLocalTerminal={openLocalTab}
               onOpenAddMachine={() => {
                 setResourceSubTab("machines");
                 setWorkspaceView("resources");
@@ -2907,8 +3368,8 @@ export default function App() {
             <div className="flex flex-col h-full">
               {resourceSubTab === "vpsConfig" ? (
                 <VpsConfigWorkspace
-                  hosts={hosts}
-                  resources={resources}
+                  hosts={activeWorkspaceHosts}
+                  resources={activeWorkspaceResources}
                   activeHostId={inspectedHostId || activeTerminalHostId}
                   appSettings={appSettings}
                   onSelectHost={(hostId) => setInspectedHostId(hostId)}
@@ -2917,8 +3378,8 @@ export default function App() {
                 />
               ) : resourceSubTab === "topology" ? (
                 <TopologyWorkspace
-                  hosts={hosts}
-                  resources={resources}
+                  hosts={activeWorkspaceHosts}
+                  resources={activeWorkspaceResources}
                   language={appSettings.language}
                   onUpdateResources={handleUpdateResources}
                   onSaveHostNote={handleSaveHostNote}
@@ -2955,8 +3416,8 @@ export default function App() {
                   )}
                   <div className="flex-1 min-h-0">
                     <ResourcesWorkspace
-                      hosts={hosts}
-                      resources={resources}
+                      hosts={activeWorkspaceHosts}
+                      resources={activeWorkspaceResources}
                       metricsMap={metricsMap}
                       appSettings={appSettings}
                       activeHostId={inspectedHostId || activeTerminalHostId}
@@ -3019,7 +3480,7 @@ export default function App() {
             <SettingsWorkspace
               themeConfig={themeConfig}
               appSettings={appSettings}
-              resources={resources}
+              resources={activeWorkspaceResources}
               activeTab={settingsSection}
               onChangeTheme={handleUpdateTheme}
               onChangeAppSettings={handleUpdateAppSettings}
@@ -3081,7 +3542,7 @@ export default function App() {
               </div>
             </div>
             <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
-              {resources.snippets
+              {activeWorkspaceResources.snippets
                 .filter((s: SnippetItem) => {
                   const q = snippetDrawerSearch.trim().toLowerCase();
                   if (!q) return true;
@@ -3134,8 +3595,8 @@ export default function App() {
           </aside>
         )}
 
-        {/* On-Demand Side Monitor Drawer (Only when inside Terminal view and explicitly toggled open) */}
-        {workspaceView === "terminal" && (
+        {/* On-Demand Side Monitor Drawer (Only for connected SSH sessions in Terminal view) */}
+        {workspaceView === "terminal" && activeLeaf?.kind === "ssh" && (
           <>
             <TelemetryDrawer
               isOpen={telemetryDrawerOpen}
@@ -3605,6 +4066,15 @@ export default function App() {
                                       {h.group}
                                     </span>
                                   )}
+                                  {workspacesStore.workspaces.length > 1 &&
+                                    (h.workspaceId || PERSONAL_WORKSPACE_ID) !==
+                                      activeWorkspaceId && (
+                                      <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30 text-[9.5px] font-mono shrink-0">
+                                        {workspaceNameMap.get(
+                                          h.workspaceId || PERSONAL_WORKSPACE_ID,
+                                        ) ?? h.workspaceId}
+                                      </span>
+                                    )}
                                 </div>
                                 <div className="text-[11px] font-mono text-muted-foreground truncate">
                                   {h.user}@{h.hostname}:{h.port}
@@ -3820,6 +4290,49 @@ export default function App() {
         />
       )}
 
+      {workspaceConfigModal && (
+        <WorkspaceConfigModal
+          isOpen={true}
+          mode={workspaceConfigModal.mode}
+          initialWorkspace={workspaceConfigModal.workspace}
+          sshKeys={resources.sshKeys}
+          isMobileApp={isMobileApp}
+          t={t}
+          onClose={() => setWorkspaceConfigModal(null)}
+          onSave={handleSaveWorkspaceConfig}
+        />
+      )}
+
+      {pendingSyncConflicts && (
+        <SyncConflictModal
+          conflicts={pendingSyncConflicts.conflicts}
+          t={t}
+          onCancel={() => setPendingSyncConflicts(null)}
+          onResolve={(resolutions) => handleResolveSyncConflicts(resolutions)}
+        />
+      )}
+
+      {pendingSecretFindings && (
+        <SecretGuardModal
+          findings={pendingSecretFindings.findings}
+          t={t}
+          onCancel={() => setPendingSecretFindings(null)}
+          onOverridePush={async (overrideIds) => {
+            const current = pendingSecretFindings;
+            setPendingSecretFindings(null);
+            if (current.resolutions) {
+              await handleResolveSyncConflicts(
+                current.resolutions,
+                current.workspaceId,
+                overrideIds,
+              );
+            } else {
+              await handleSyncWorkspace(current.workspaceId, overrideIds);
+            }
+          }}
+        />
+      )}
+
       {/* Bottom Status Bar (~28px) */}
       <footer className="h-7 shrink-0 px-3.5 bg-header/95 border-t border-border/80 flex items-center justify-between gap-3 text-[10.5px] font-mono tabular-nums text-muted-foreground z-30 select-none">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -3903,7 +4416,7 @@ export default function App() {
             </button>
           ) : (
             <span className="inline-flex items-center gap-2 truncate">
-              <span>{hosts.length} hosts</span>
+              <span>{activeWorkspaceHosts.length} hosts</span>
               <span className="text-border">·</span>
               <span>{tabs.length} sessions</span>
             </span>

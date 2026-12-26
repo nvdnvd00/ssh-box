@@ -151,6 +151,14 @@ pub struct HostEntry {
     pub note_updated_at: u64,
     #[serde(default)]
     pub created_date: u64,
+    #[serde(default = "default_personal_workspace_id")]
+    pub workspace_id: String,
+    #[serde(default)]
+    pub suggested_identity_name: Option<String>,
+}
+
+pub fn default_personal_workspace_id() -> String {
+    crate::workspace_store::default_personal_workspace_id()
 }
 
 fn default_auth_method() -> String {
@@ -190,6 +198,8 @@ impl Default for HostEntry {
             note: String::new(),
             note_updated_at: 0,
             created_date: 0,
+            workspace_id: default_personal_workspace_id(),
+            suggested_identity_name: None,
         }
     }
 }
@@ -351,7 +361,11 @@ pub fn load_merged_hosts(ssh_config_path: &Path, custom_json_path: &Path) -> Vec
     }
     if let Ok(raw) = std::fs::read_to_string(custom_json_path) {
         if let Ok(custom) = serde_json::from_str::<Vec<HostEntry>>(&raw) {
-            for host in custom {
+            for mut host in custom {
+                let is_sshcfg = host.id.starts_with("sshcfg:");
+                if is_sshcfg || host.workspace_id.trim().is_empty() {
+                    host.workspace_id = default_personal_workspace_id();
+                }
                 // An edited ~/.ssh/config host is saved under its sshcfg: id and
                 // replaces the parsed one.
                 // ponytail: whole-entry override, so later HostName/User/Port edits
@@ -360,6 +374,7 @@ pub fn load_merged_hosts(ssh_config_path: &Path, custom_json_path: &Path) -> Vec
                     Some(existing) => {
                         *existing = HostEntry {
                             source: HostSource::SshConfig,
+                            workspace_id: default_personal_workspace_id(),
                             ..host
                         }
                     }
@@ -371,19 +386,51 @@ pub fn load_merged_hosts(ssh_config_path: &Path, custom_json_path: &Path) -> Vec
     result
 }
 
-fn read_custom_hosts(custom_json_path: &Path) -> Vec<HostEntry> {
+pub(crate) fn read_custom_hosts(custom_json_path: &Path) -> Vec<HostEntry> {
     std::fs::read_to_string(custom_json_path)
         .ok()
         .and_then(|raw| serde_json::from_str::<Vec<HostEntry>>(&raw).ok())
         .unwrap_or_default()
 }
 
-fn write_custom_hosts(custom_json_path: &Path, list: &[HostEntry]) -> Result<(), String> {
+pub(crate) fn write_custom_hosts(custom_json_path: &Path, list: &[HostEntry]) -> Result<(), String> {
     if let Some(parent) = custom_json_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
     std::fs::write(custom_json_path, json).map_err(|e| e.to_string())
+}
+
+pub fn load_materialized_hosts_at(
+    ssh_config_path: &Path,
+    custom_json_path: &Path,
+    bindings: &crate::workspace_store::WorkspaceBindingsStore,
+    global_identities: &[crate::resources::IdentityItem],
+    global_keys: &[crate::resources::SshKeyItem],
+) -> Vec<HostEntry> {
+    load_merged_hosts(ssh_config_path, custom_json_path)
+        .into_iter()
+        .map(|host| {
+            if host.source == HostSource::SshConfig
+                || host.id.starts_with("sshcfg:")
+                || host.workspace_id == crate::workspace_store::PERSONAL_WORKSPACE_ID
+            {
+                return host;
+            }
+            let default_binding = crate::workspace_store::WorkspaceLocalBinding::default();
+            let ws_binding = bindings
+                .workspaces
+                .get(&host.workspace_id)
+                .unwrap_or(&default_binding);
+            crate::workspace_store::apply_local_overlay_to_host(
+                &host,
+                ws_binding,
+                host.suggested_identity_name.as_deref(),
+                global_identities,
+                global_keys,
+            )
+        })
+        .collect()
 }
 
 pub fn upsert_custom_host_at(
@@ -393,6 +440,14 @@ pub fn upsert_custom_host_at(
     entry.source = HostSource::Custom;
     if entry.id.trim().is_empty() {
         entry.id = format!("custom:{}", uuid::Uuid::new_v4());
+    }
+    if entry.workspace_id.trim().is_empty() {
+        entry.workspace_id = default_personal_workspace_id();
+    }
+    if entry.id.starts_with("sshcfg:")
+        && entry.workspace_id != crate::workspace_store::PERSONAL_WORKSPACE_ID
+    {
+        return Err("Hosts from ~/.ssh/config must stay in the Personal workspace".to_string());
     }
     if entry.group.trim().is_empty() {
         entry.group = "Custom Hosts".into();
@@ -735,13 +790,15 @@ pub fn default_paths() -> (PathBuf, PathBuf) {
 
 pub fn load_all_hosts() -> Vec<HostEntry> {
     let (ssh_cfg, custom_cfg) = default_paths();
-    load_merged_hosts(&ssh_cfg, &custom_cfg)
+    let bindings = crate::workspace_store::load_bindings();
+    let res = crate::resources::load_resources();
+    load_materialized_hosts_at(&ssh_cfg, &custom_cfg, &bindings, &res.identities, &res.ssh_keys)
 }
 
 pub fn upsert_custom_host(entry: HostEntry) -> Result<Vec<HostEntry>, String> {
-    let (ssh_cfg, custom_cfg) = default_paths();
+    let (_, custom_cfg) = default_paths();
     upsert_custom_host_at(&custom_cfg, entry)?;
-    Ok(load_merged_hosts(&ssh_cfg, &custom_cfg))
+    Ok(load_all_hosts())
 }
 
 pub fn remove_tag_from_hosts(tag_name: &str) -> Result<(), String> {
@@ -750,14 +807,15 @@ pub fn remove_tag_from_hosts(tag_name: &str) -> Result<(), String> {
 }
 
 pub fn delete_custom_host(host_id: &str) -> Result<Vec<HostEntry>, String> {
-    let (ssh_cfg, custom_cfg) = default_paths();
+    let (_, custom_cfg) = default_paths();
     delete_custom_host_at(&custom_cfg, host_id)?;
-    Ok(load_merged_hosts(&ssh_cfg, &custom_cfg))
+    Ok(load_all_hosts())
 }
 
 pub fn update_host_note(host_id: &str, note: &str) -> Result<Vec<HostEntry>, String> {
     let (ssh_cfg, custom_cfg) = default_paths();
-    update_host_note_at(&ssh_cfg, &custom_cfg, host_id, note)
+    update_host_note_at(&ssh_cfg, &custom_cfg, host_id, note)?;
+    Ok(load_all_hosts())
 }
 
 pub fn bulk_update_hosts(
@@ -765,12 +823,14 @@ pub fn bulk_update_hosts(
     patch: &BulkHostPatch,
 ) -> Result<Vec<HostEntry>, String> {
     let (ssh_cfg, custom_cfg) = default_paths();
-    bulk_update_hosts_at(&ssh_cfg, &custom_cfg, host_ids, patch)
+    bulk_update_hosts_at(&ssh_cfg, &custom_cfg, host_ids, patch)?;
+    Ok(load_all_hosts())
 }
 
 pub fn bulk_delete_hosts(host_ids: &[String]) -> Result<Vec<HostEntry>, String> {
     let (ssh_cfg, custom_cfg) = default_paths();
-    bulk_delete_hosts_at(&ssh_cfg, &custom_cfg, host_ids)
+    bulk_delete_hosts_at(&ssh_cfg, &custom_cfg, host_ids)?;
+    Ok(load_all_hosts())
 }
 
 pub fn rename_group_in_hosts(old_prefix: &str, new_prefix: &str) -> Result<(), String> {
@@ -1230,6 +1290,99 @@ mod tests {
         // Unknown host returns Err
         let err = update_host_note_at(&ssh_cfg, &custom_json, "missing:id", "hi");
         assert!(err.is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn legacy_hosts_default_to_personal_and_sshcfg_cannot_move_to_team_workspace() {
+        let legacy: HostEntry = serde_json::from_str(
+            r#"{
+                "id": "custom:old",
+                "alias": "old-vps",
+                "hostname": "10.0.0.5",
+                "user": "ubuntu",
+                "port": 22,
+                "group": "Prod",
+                "source": "custom"
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.workspace_id, "personal");
+        assert_eq!(legacy.suggested_identity_name, None);
+
+        let tmp_dir =
+            std::env::temp_dir().join(format!("ssh-box-ws-lock-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let ssh_cfg = tmp_dir.join("config");
+        let custom_json = tmp_dir.join("hosts.json");
+        std::fs::write(&ssh_cfg, "Host local-ssh\n  HostName 10.0.0.2\n  User dev\n").unwrap();
+
+        let move_err = upsert_custom_host_at(
+            &custom_json,
+            HostEntry {
+                id: "sshcfg:local-ssh".into(),
+                alias: "local-ssh".into(),
+                hostname: "10.0.0.2".into(),
+                user: "dev".into(),
+                port: 22,
+                workspace_id: "team-prod".into(),
+                ..Default::default()
+            },
+        );
+        assert!(move_err.is_err());
+
+        // Even if hosts.json was hand-edited, load_merged_hosts pins sshcfg:* back to personal
+        write_custom_hosts(
+            &custom_json,
+            &[
+                HostEntry {
+                    id: "sshcfg:local-ssh".into(),
+                    alias: "local-ssh".into(),
+                    hostname: "10.0.0.2".into(),
+                    user: "dev".into(),
+                    port: 22,
+                    workspace_id: "team-prod".into(),
+                    source: HostSource::SshConfig,
+                    ..Default::default()
+                },
+                HostEntry {
+                    id: "custom:team-1".into(),
+                    alias: "team-api".into(),
+                    hostname: "10.1.0.5".into(),
+                    user: String::new(),
+                    port: 22,
+                    group: "Prod/API".into(),
+                    workspace_id: "team-prod".into(),
+                    ..Default::default()
+                },
+            ],
+        )
+        .unwrap();
+
+        let mut bindings = crate::workspace_store::WorkspaceBindingsStore::default();
+        let ws_binding = bindings
+            .workspaces
+            .entry("team-prod".into())
+            .or_default();
+        ws_binding.default_auth.user = Some("team-member".into());
+        ws_binding.folders.insert(
+            "Prod".into(),
+            crate::workspace_store::LocalAuthBinding {
+                ssh_key_id: Some("key:team".into()),
+                ..Default::default()
+            },
+        );
+
+        let loaded = load_materialized_hosts_at(&ssh_cfg, &custom_json, &bindings, &[], &[]);
+        let sshcfg_host = loaded.iter().find(|h| h.id == "sshcfg:local-ssh").unwrap();
+        assert_eq!(sshcfg_host.workspace_id, "personal");
+        assert_eq!(sshcfg_host.user, "dev");
+
+        let team_host = loaded.iter().find(|h| h.id == "custom:team-1").unwrap();
+        assert_eq!(team_host.workspace_id, "team-prod");
+        assert_eq!(team_host.user, "team-member");
+        assert_eq!(team_host.ssh_key_id.as_deref(), Some("key:team"));
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

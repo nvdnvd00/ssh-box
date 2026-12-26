@@ -134,7 +134,6 @@ const hosts: HostEntry[] = [
 ];
 
 const metricsMap: Record<string, ServerMetrics> = {
-  local: makeMetrics("local", { osName: "Darwin 27.2.0", cpuPercent: 12 }),
   "h-live": makeMetrics("h-live", { cpuPercent: 30, memUsedMb: 4096, memTotalMb: 8192, netTxKbps: 50, netRxKbps: 100 }),
   "h-hot": makeMetrics("h-hot", { cpuPercent: 92, memUsedMb: 4096, memTotalMb: 8192, netTxKbps: 10, netRxKbps: 20 }),
 };
@@ -142,7 +141,6 @@ const metricsMap: Record<string, ServerMetrics> = {
 const rows = buildFleetRows({
   hosts,
   metricsMap,
-  localMonitorEnabled: true,
   pinnedIds: new Set(["h-pinned"]),
 });
 
@@ -157,13 +155,12 @@ const smartSorted = filterAndSortFleetRows(rows, {
 
 check(
   smartSorted.map((r) => r.id).join(",") ===
-    "h-pinned,local,h-connecting,h-hot,h-live,h-standby",
+    "h-pinned,h-connecting,h-hot,h-live,h-standby",
   `Smart sort order mismatch: ${smartSorted.map((r) => r.id).join(",")}`,
 );
 
 // 2b. Telemetry reload stability: mutating live metrics must NOT reorder smart sort or folder groups
 const reloadedMetricsMap: Record<string, ServerMetrics> = {
-  local: makeMetrics("local", { osName: "Darwin 27.2.0", cpuPercent: 95 }),
   "h-connecting": makeMetrics("h-connecting", { cpuPercent: 99 }),
   "h-live": makeMetrics("h-live", { cpuPercent: 88 }),
   "h-hot": makeMetrics("h-hot", { cpuPercent: 5 }),
@@ -171,7 +168,6 @@ const reloadedMetricsMap: Record<string, ServerMetrics> = {
 const reloadedRows = buildFleetRows({
   hosts,
   metricsMap: reloadedMetricsMap,
-  localMonitorEnabled: true,
   pinnedIds: new Set(["h-pinned"]),
 });
 const smartSortedReloaded = filterAndSortFleetRows(reloadedRows, {
@@ -206,7 +202,6 @@ const naturalSorted = filterAndSortFleetRows(
   buildFleetRows({
     hosts: naturalHosts,
     metricsMap: {},
-    localMonitorEnabled: true,
     pinnedIds: new Set(),
   }),
   {
@@ -219,24 +214,24 @@ const naturalSorted = filterAndSortFleetRows(
   },
 );
 check(
-  naturalSorted.map((r) => r.id).join(",") === "local,b1,b2,b10",
-  `Expected natural numeric sort local,b1,b2,b10, got ${naturalSorted.map((r) => r.id).join(",")}`,
+  naturalSorted.map((r) => r.id).join(",") === "b1,b2,b10",
+  `Expected natural numeric sort b1,b2,b10, got ${naturalSorted.map((r) => r.id).join(",")}`,
 );
 
-// 3. Summary averages CPU/RAM strictly across reporting live machines (local 12, live 30, hot 92)
+// 3. Summary averages CPU/RAM strictly across reporting remote live machines (live 30, hot 92)
 const summary = computeFleetSummary(rows);
-check(summary.total === 6, `Expected total 6, got ${summary.total}`);
-check(summary.liveCount === 3, `Expected liveCount 3, got ${summary.liveCount}`);
+check(summary.total === 5, `Expected total 5, got ${summary.total}`);
+check(summary.liveCount === 2, `Expected liveCount 2, got ${summary.liveCount}`);
 check(summary.hotCount === 1, `Expected hotCount 1, got ${summary.hotCount}`);
 check(summary.connectingCount === 1, `Expected connectingCount 1, got ${summary.connectingCount}`);
 check(summary.standbyCount === 2, `Expected standbyCount 2, got ${summary.standbyCount}`);
 check(
-  Math.abs(summary.avgCpuPct - (12 + 30 + 92) / 3) < 0.01,
+  Math.abs(summary.avgCpuPct - (30 + 92) / 2) < 0.01,
   `avgCpuPct must ignore standby/connecting hosts, got ${summary.avgCpuPct}`,
 );
 check(
-  summary.totalTxKbps === 80 && summary.totalRxKbps === 130,
-  `Expected net totals 80/130, got ${summary.totalTxKbps}/${summary.totalRxKbps}`,
+  summary.totalTxKbps === 60 && summary.totalRxKbps === 120,
+  `Expected net totals 60/120, got ${summary.totalTxKbps}/${summary.totalRxKbps}`,
 );
 
 // 4. Nested folder matching: Prod matches Prod and Prod/API, NOT Production
@@ -267,7 +262,7 @@ const noTags = filterAndSortFleetRows(rows, {
   sortBy: "name",
 });
 check(
-  noTags.every((r) => r.tags.length === 0) && noTags.length === 3,
+  noTags.every((r) => r.tags.length === 0) && noTags.length === 2,
   `NO_TAGS filter mismatch: ${noTags.map((r) => r.id).join(",")}`,
 );
 
@@ -297,27 +292,23 @@ check(
   "Search by remark must match h-standby",
 );
 
-// 6. Grouping surfaces Local, monitored folders (natural name order), then all-standby folders
+// 6. Grouping surfaces monitored folders (natural name order), then all-standby folders
 const folderGroups = groupFleetRows(smartSorted, "folder");
 check(
-  folderGroups[0].label === "Local",
-  `Expected Local group first, got ${folderGroups[0].label}`,
+  folderGroups[0].label === "Prod",
+  `Expected monitored folder Prod before Prod/API, got ${folderGroups[0].label}`,
 );
 check(
-  folderGroups[1].label === "Prod",
-  `Expected monitored folder Prod before Prod/API, got ${folderGroups[1].label}`,
+  folderGroups[1].label === "Prod/API",
+  `Expected monitored folder Prod/API before Production, got ${folderGroups[1].label}`,
 );
 check(
-  folderGroups[2].label === "Prod/API",
-  `Expected monitored folder Prod/API before Production, got ${folderGroups[2].label}`,
+  folderGroups[2].label === "Production",
+  `Expected monitored folder Production before standby Archive, got ${folderGroups[2].label}`,
 );
 check(
-  folderGroups[3].label === "Production",
-  `Expected monitored folder Production before standby Archive, got ${folderGroups[3].label}`,
-);
-check(
-  folderGroups[4].label === "Archive",
-  `Expected standby folder Archive last, got ${folderGroups[4].label}`,
+  folderGroups[3].label === "Archive",
+  `Expected standby folder Archive last, got ${folderGroups[3].label}`,
 );
 
 const statusGroups = groupFleetRows(smartSorted, "status");
@@ -353,7 +344,6 @@ const noiseSorted = filterAndSortFleetRows(
       "n-b": makeMetrics("n-b", { cpuPercent: 12.4 }),
       "n-c": makeMetrics("n-c", { cpuPercent: 13.0 }),
     },
-    localMonitorEnabled: false,
     pinnedIds: new Set(),
   }),
   {
@@ -366,8 +356,8 @@ const noiseSorted = filterAndSortFleetRows(
   },
 );
 check(
-  noiseSorted.map((r) => r.id).join(",") === "n-c,n-a,n-b,local",
-  `Expected rounded CPU sort n-c,n-a,n-b,local, got ${noiseSorted.map((r) => r.id).join(",")}`,
+  noiseSorted.map((r) => r.id).join(",") === "n-c,n-a,n-b",
+  `Expected rounded CPU sort n-c,n-a,n-b, got ${noiseSorted.map((r) => r.id).join(",")}`,
 );
 
 // 9. computeFlipOffsets computes exact deltas, skips <=1px moves, and culls off-viewport items
@@ -402,5 +392,80 @@ check(
 check(!deltaById.has("row:still"), "Sub-pixel movement must be skipped");
 check(!deltaById.has("row:offscreen"), "Offscreen movement must be culled");
 check(deltaById.has("row:entering"), "Item entering viewport must animate");
+
+// 10. Telemetry safeguard statuses classify, summarize, filter, and group without dropping rows
+const guardHosts: HostEntry[] = [
+  makeHost("g-miss", "team-no-auth", { showStatus: true }),
+  makeHost("g-auth", "prod-2fa", { showStatus: true }),
+  makeHost("g-off", "vpn-node", { showStatus: true }),
+  makeHost("g-unsup", "mikrotik-gw", { showStatus: true }),
+  makeHost("g-pause", "manual-off", { showStatus: false }),
+];
+const guardRows = buildFleetRows({
+  hosts: guardHosts,
+  metricsMap: {},
+  telemetryStatusMap: {
+    "g-miss": { hostId: "g-miss", state: "missing_auth", message: "Missing user" },
+    "g-auth": { hostId: "g-auth", state: "auth_error", message: "Authentication failed" },
+    "g-off": { hostId: "g-off", state: "offline", message: "Timed out", retryInSecs: 15 },
+    "g-unsup": { hostId: "g-unsup", state: "unsupported", message: "No shell probe" },
+  },
+  pinnedIds: new Set(),
+});
+const guardById = new Map(guardRows.map((r) => [r.id, r]));
+check(guardById.get("g-miss")?.status === "missing_auth", "Expected missing_auth status");
+check(guardById.get("g-auth")?.status === "auth_error", "Expected auth_error status");
+check(guardById.get("g-off")?.status === "offline", "Expected offline status");
+check(guardById.get("g-unsup")?.status === "unsupported", "Expected unsupported status");
+check(guardById.get("g-pause")?.status === "standby", "Paused host must stay standby");
+check(guardById.get("g-off")?.telemetryStatus?.retryInSecs === 15, "Telemetry status metadata preserved");
+
+const guardSummary = computeFleetSummary(guardRows);
+check(
+  guardSummary.issueCount === 4,
+  `Expected issueCount=4 (missing_auth, auth_error, offline, unsupported), got ${guardSummary.issueCount}`,
+);
+
+const guardStatusGroups = groupFleetRows(guardRows, "status");
+check(
+  guardStatusGroups.map((g) => g.key).join(",") ===
+    "status:offline,status:auth_error,status:missing_auth,status:unsupported,status:standby",
+  `Unexpected guard status groups: ${guardStatusGroups.map((g) => g.key).join(",")}`,
+);
+check(
+  guardStatusGroups.reduce((acc, g) => acc + g.rows.length, 0) === guardRows.length,
+  "groupFleetRows by status must not drop any row",
+);
+
+const guardFilteredStandby = filterAndSortFleetRows(guardRows, {
+  statusFilter: "standby",
+  folderFilter: "ALL",
+  tagFilter: "ALL",
+  tags,
+  searchQuery: "",
+  sortBy: "smart",
+});
+check(
+  guardFilteredStandby.length === guardRows.length,
+  `Expected standby filter to include all non-live/issue rows, got ${guardFilteredStandby.length}`,
+);
+
+// 11. Localhost is never included in Dashboard fleet rows even if local metrics exist
+const emptyFleetRows = buildFleetRows({
+  hosts: [],
+  metricsMap: { local: makeMetrics("local") },
+  pinnedIds: new Set(["local"]),
+});
+check(
+  emptyFleetRows.length === 0,
+  `Expected empty rows when hosts=[], got ${emptyFleetRows.length}`,
+);
+const emptyFleetSummary = computeFleetSummary(emptyFleetRows);
+check(
+  emptyFleetSummary.total === 0 &&
+    emptyFleetSummary.liveCount === 0 &&
+    emptyFleetSummary.pinnedCount === 0,
+  `Expected zeroed summary for empty fleet, got ${JSON.stringify(emptyFleetSummary)}`,
+);
 
 console.log("dashboardFleet: all checks passed");

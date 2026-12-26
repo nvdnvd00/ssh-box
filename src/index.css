@@ -814,12 +814,32 @@ input[type="checkbox"][switch]:focus-visible {
   .fleet-stagger-item,
   .fleet-beacon-live,
   .fleet-beacon-hot,
-  .fleet-peek-enter {
+  .fleet-peek-swap,
+  .fleet-selected-card,
+  .fleet-selected-card::before,
+  .fleet-rail-item[data-active="true"]::before,
+  .fleet-row-active,
+  .fleet-bar-hot::after,
+  .fleet-skeleton-bar,
+  .fleet-copy-pop {
     animation: none !important;
   }
   .fleet-accordion-body,
+  .fleet-accordion-body > div,
   .fleet-spectrum-segment,
+  .fleet-spotlight-card,
   .fleet-spotlight-card::after,
+  .fleet-bar-fill,
+  .fleet-arc-fill,
+  .fleet-peek-dock,
+  .fleet-peek-panel,
+  .fleet-peek-scrim,
+  .fleet-rail-dock,
+  .fleet-rail-panel,
+  .fleet-rail-item,
+  .fleet-tree-children,
+  .fleet-tag-chip,
+  .fleet-action-reveal,
   .app-sidebar,
   .app-sidebar-backdrop,
   .app-sidebar-label,
@@ -1042,7 +1062,51 @@ input[type="checkbox"][switch]:focus-visible {
 @keyframes fleet-peek-slide {
   from {
     opacity: 0;
-    transform: translate3d(24px, 0, 0);
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fleet-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(200%, 0, 0);
+  }
+}
+
+@keyframes fleet-skeleton-pulse {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes fleet-copy-pop {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.65;
+  }
+  55% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes fleet-peek-content-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
@@ -1051,19 +1115,212 @@ input[type="checkbox"][switch]:focus-visible {
 }
 
 .fleet-stagger-item {
-  animation: fleet-item-rise 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: fleet-item-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   animation-delay: calc(var(--stagger-i, 0) * 16ms);
 }
 
-.fleet-peek-enter {
-  animation: fleet-peek-slide 220ms cubic-bezier(0.16, 1, 0.3, 1);
+.fleet-peek-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(1px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
+:root[data-theme-mode="light"] .fleet-peek-scrim {
+  background: rgba(15, 23, 42, 0.14);
+}
+
+.fleet-peek-scrim[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.fleet-peek-dock {
+  position: relative;
+  flex-shrink: 0;
+  width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fleet-peek-dock[data-reserved="true"] {
+  width: 356px;
+}
+
+.fleet-peek-dock[data-open="true"] {
+  pointer-events: auto;
+}
+
+.fleet-peek-panel {
+  width: 356px;
+  height: 100%;
+  will-change: transform, opacity;
+  transform: translate3d(100%, 0, 0);
+  opacity: 0;
+  border-left: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  transition:
+    transform 200ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 160ms ease;
+}
+
+.fleet-peek-dock[data-open="true"] .fleet-peek-panel {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+
+@media (max-width: 1023px) {
+  .fleet-peek-dock {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(356px, 92vw);
+    overflow: visible;
+    visibility: hidden;
+    transition: visibility 0s linear 220ms;
+  }
+
+  .fleet-peek-dock[data-reserved="true"],
+  .fleet-peek-dock[data-open="true"] {
+    width: min(356px, 92vw);
+  }
+
+  .fleet-peek-dock[data-open="true"] {
+    visibility: visible;
+    transition: visibility 0s linear 0s;
+  }
+
+  .fleet-peek-panel {
+    width: 100%;
+    transform: translate3d(104%, 0, 0);
+    box-shadow:
+      -16px 0 40px -16px rgba(0, 0, 0, 0.52),
+      -1px 0 0 0 color-mix(in srgb, var(--border) 90%, transparent);
+  }
+
+  :root[data-theme-mode="light"] .fleet-peek-panel {
+    box-shadow:
+      -14px 0 36px -14px rgba(15, 23, 42, 0.16),
+      -1px 0 0 0 color-mix(in srgb, var(--border) 95%, transparent);
+  }
+}
+
+.fleet-peek-swap {
+  animation: fleet-peek-content-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fleet-rail-dock {
+  position: relative;
+  flex-shrink: 0;
+  width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fleet-rail-dock[data-reserved="true"] {
+  width: 224px;
+}
+
+.fleet-rail-dock[data-open="true"] {
+  pointer-events: auto;
+}
+
+.fleet-rail-panel {
+  width: 224px;
+  height: 100%;
+  will-change: transform, opacity;
+  transform: translate3d(-100%, 0, 0);
+  opacity: 0;
+  transition:
+    transform 190ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 150ms ease;
+}
+
+.fleet-rail-dock[data-open="true"] .fleet-rail-panel {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+
+.fleet-rail-item {
+  position: relative;
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.fleet-rail-item:hover {
+  transform: translate3d(2px, 0, 0);
+}
+
+.fleet-rail-item:active {
+  transform: translate3d(1px, 0, 0) scale(0.985);
+}
+
+.fleet-rail-item[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 999px 999px 0;
+  background: var(--primary);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--primary) 65%, transparent);
+  transform-origin: center;
+  animation: fleet-rail-grow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fleet-tree-children {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+.fleet-tree-children[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.fleet-tree-children > div {
+  overflow: hidden;
+}
+
+.fleet-tag-chip {
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.fleet-tag-chip:hover {
+  transform: translate3d(0, -1px, 0);
+}
+
+.fleet-tag-chip:active {
+  transform: scale(0.95);
 }
 
 .fleet-spotlight-card {
   position: relative;
   overflow: hidden;
   transition:
-    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 180ms ease,
     box-shadow 180ms ease,
     background-color 180ms ease;
@@ -1078,7 +1335,7 @@ input[type="checkbox"][switch]:focus-visible {
   transition: opacity 220ms ease;
   background: radial-gradient(
     240px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-    color-mix(in srgb, var(--primary) 13%, transparent),
+    color-mix(in srgb, var(--primary) 9%, transparent),
     transparent 68%
   );
   z-index: 0;
@@ -1087,13 +1344,22 @@ input[type="checkbox"][switch]:focus-visible {
 :root[data-theme-mode="light"] .fleet-spotlight-card::after {
   background: radial-gradient(
     240px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-    color-mix(in srgb, var(--primary) 9%, transparent),
+    color-mix(in srgb, var(--primary) 6%, transparent),
     transparent 68%
   );
 }
 
-.fleet-spotlight-card:hover {
-  transform: translate3d(0, -1px, 0);
+.fleet-spotlight-card:not(.fleet-selected-card):hover {
+  box-shadow:
+    0 6px 18px -12px rgba(0, 0, 0, 0.36),
+    0 0 0 1px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+:root[data-theme-mode="light"]
+  .fleet-spotlight-card:not(.fleet-selected-card):hover {
+  box-shadow:
+    0 6px 16px -12px rgba(15, 23, 42, 0.12),
+    0 0 0 1px color-mix(in srgb, var(--primary) 12%, transparent);
 }
 
 .fleet-spotlight-card:hover::after {
@@ -1105,22 +1371,105 @@ input[type="checkbox"][switch]:focus-visible {
   z-index: 1;
 }
 
+.fleet-bar-track {
+  background-color: color-mix(in srgb, var(--foreground) 13%, var(--background));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+
+:root[data-theme-mode="light"] .fleet-bar-track {
+  background-color: color-mix(in srgb, var(--foreground) 11%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+
+.fleet-bar-fill {
+  position: relative;
+  overflow: hidden;
+  transition:
+    width 540ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 280ms ease;
+}
+
+.fleet-arc-track {
+  stroke: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+
+.fleet-arc-fill {
+  transition:
+    stroke-dasharray 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    stroke-dashoffset 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    stroke 280ms ease;
+}
+
+.fleet-bar-hot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.38) 50%,
+    transparent 100%
+  );
+  animation: fleet-shimmer 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.fleet-skeleton-bar {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--foreground) 11%, var(--background)) 25%,
+    color-mix(in srgb, var(--foreground) 22%, var(--background)) 50%,
+    color-mix(in srgb, var(--foreground) 11%, var(--background)) 75%
+  );
+  background-size: 200% 100%;
+  animation: fleet-skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.fleet-copy-pop {
+  animation: fleet-copy-pop 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fleet-action-reveal {
+  opacity: 0;
+  transform: translate3d(2px, 0, 0);
+  transition:
+    opacity 160ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.group:hover .fleet-action-reveal,
+.group:focus-within .fleet-action-reveal,
+.fleet-action-reveal[data-visible="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
 .fleet-accordion-body {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0.4;
+  margin: 0 -8px;
   transition:
     grid-template-rows 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 180ms ease;
+    opacity 180ms ease,
+    margin 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .fleet-accordion-body[data-open="true"] {
   grid-template-rows: 1fr;
   opacity: 1;
+  margin: -6px -8px -14px;
 }
 
 .fleet-accordion-body > div {
   overflow: hidden;
+  padding: 0 8px;
+  transition: padding 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fleet-accordion-body[data-open="true"] > div {
+  padding: 6px 8px 14px;
 }
 
 .fleet-beacon-wrap {
@@ -1157,9 +1506,80 @@ input[type="checkbox"][switch]:focus-visible {
     opacity 200ms ease;
 }
 
+@keyframes fleet-select-bloom {
+  0% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent),
+      0 6px 18px -12px color-mix(in srgb, var(--primary) 40%, transparent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--primary) 42%, transparent),
+      0 10px 26px -14px color-mix(in srgb, var(--primary) 42%, transparent);
+  }
+}
+
+@keyframes fleet-rail-grow {
+  from {
+    transform: scaleY(0.2);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes fleet-row-flash {
+  0% {
+    background-color: color-mix(in srgb, var(--primary) 22%, var(--card));
+  }
+  100% {
+    background-color: color-mix(in srgb, var(--primary) 13%, var(--card));
+  }
+}
+
+.fleet-selected-card {
+  position: relative;
+  border-color: color-mix(in srgb, var(--primary) 82%, transparent);
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary) 11%, transparent) 0%,
+    transparent 65%
+  );
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--primary) 42%, transparent),
+    0 10px 26px -14px color-mix(in srgb, var(--primary) 42%, transparent);
+  animation: fleet-select-bloom 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fleet-selected-card::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 999px 999px 0;
+  background: var(--primary);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--primary) 65%, transparent);
+  transform-origin: center;
+  animation: fleet-rail-grow 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 2;
+}
+
+:root[data-theme-mode="light"] .fleet-selected-card {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary) 8%, transparent) 0%,
+    transparent 65%
+  );
+}
+
 .fleet-row-active {
-  box-shadow: inset 3px 0 0 var(--primary);
-  background-color: color-mix(in srgb, var(--primary) 9%, var(--card));
+  box-shadow: inset 4px 0 0 var(--primary);
+  background-color: color-mix(in srgb, var(--primary) 13%, var(--card));
+  animation: fleet-row-flash 360ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .fleet-flip-moving {
@@ -1169,7 +1589,7 @@ input[type="checkbox"][switch]:focus-visible {
 }
 
 :root[data-theme-mode="light"] .fleet-row-active {
-  background-color: color-mix(in srgb, var(--primary) 7%, var(--card));
+  background-color: color-mix(in srgb, var(--primary) 9%, var(--card));
 }
 
 .fleet-keycap {

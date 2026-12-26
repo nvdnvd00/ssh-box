@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -12,8 +13,8 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Ban,
   Check,
-  ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -24,21 +25,24 @@ import {
   FolderOpen,
   Grip,
   HardDrive,
-  Laptop,
+  KeyRound,
   Layers,
   LayoutGrid,
   List,
   Maximize2,
   PanelLeft,
+  Pause,
+  Play,
   Plus,
+  RefreshCw,
   Search,
   Server,
   Shield,
   Star,
-  StickyNote,
   Tag,
   Terminal as TerminalIcon,
   Waypoints,
+  WifiOff,
   X,
 } from "lucide-react";
 import {
@@ -46,6 +50,7 @@ import {
   HostEntry,
   ResourcesStoreData,
   ServerMetrics,
+  TelemetryStatusEvent,
 } from "../types";
 import { AppSettingsConfig } from "../themes";
 import { buildFolderTree, FolderTreeNode } from "../utils/hostFolders";
@@ -168,16 +173,165 @@ export const CircularRingGauge: React.FC<{
   );
 };
 
+const ARC_UNITS = (220 / 360) * 100;
+
+function telemetryHexColor(pct: number, hotThreshold: number): string {
+  if (pct >= hotThreshold) return "#f43f5e";
+  if (pct >= 65) return "#f59e0b";
+  return "#22c55e";
+}
+
+const PrecisionArcGauge: React.FC<{
+  percent: number;
+  label: string;
+  hotThreshold?: number;
+  size?: number;
+  strokeWidth?: number;
+}> = ({ percent, label, hotThreshold = 85, size = 56, strokeWidth = 4.5 }) => {
+  const clamped = Math.min(
+    100,
+    Math.max(0, Number.isFinite(percent) ? percent : 0),
+  );
+  const cx = size / 2;
+  const cy = size / 2;
+  const radius = (size - strokeWidth) / 2;
+  const filledUnits = (clamped / 100) * ARC_UNITS;
+  const strokeColor = telemetryHexColor(clamped, hotThreshold);
+  const isHot = clamped >= hotThreshold;
+
+  return (
+    <div
+      className="relative flex items-center justify-center shrink-0"
+      style={{ width: size, height: size - 4 }}
+    >
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        className="overflow-visible -mt-1"
+      >
+        <g transform={`rotate(160 ${cx} ${cy})`}>
+          <circle
+            cx={cx}
+            cy={cy}
+            r={radius}
+            pathLength={100}
+            fill="transparent"
+            strokeWidth={strokeWidth}
+            strokeDasharray={`${ARC_UNITS} 100`}
+            strokeLinecap="round"
+            className="fleet-arc-track"
+          />
+          <circle
+            cx={cx}
+            cy={cy}
+            r={radius}
+            pathLength={100}
+            fill="transparent"
+            stroke={strokeColor}
+            strokeWidth={strokeWidth}
+            strokeDasharray={`${filledUnits} 100`}
+            strokeLinecap="round"
+            className="fleet-arc-fill"
+            style={{
+              filter: `drop-shadow(0 0 ${isHot ? 5 : 3}px ${strokeColor}66)`,
+            }}
+          />
+        </g>
+      </svg>
+      <span
+        className={`absolute top-[15px] text-[12px] font-bold font-mono tabular-nums leading-none ${
+          isHot ? "text-rose-400" : "text-foreground"
+        }`}
+      >
+        {Math.round(clamped)}%
+      </span>
+      <span className="absolute bottom-0 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground leading-none">
+        {label}
+      </span>
+    </div>
+  );
+};
+
+const MiniSparkline: React.FC<{
+  points: number[];
+  current: number;
+  hotThreshold?: number;
+}> = ({ points, current, hotThreshold = 85 }) => {
+  const gradId = useId();
+  const safeCurrent = Math.min(
+    100,
+    Math.max(0, Number.isFinite(current) ? current : 0),
+  );
+  const series =
+    points.length >= 2
+      ? points.slice(-24).map((v) => Math.min(100, Math.max(0, v)))
+      : [safeCurrent, safeCurrent];
+
+  const strokeColor = telemetryHexColor(safeCurrent, hotThreshold);
+  const width = 100;
+  const height = 22;
+  const padTop = 3;
+  const padBottom = 2;
+  const usableH = height - padTop - padBottom;
+
+  const coords = series.map((val, i) => {
+    const x = series.length > 1 ? (i / (series.length - 1)) * width : width;
+    const y = padTop + usableH - (val / 100) * usableH;
+    return { x, y };
+  });
+
+  const linePath = coords
+    .map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+    .join(" ");
+  const areaPath = `${linePath} L${width},${height} L0,${height} Z`;
+  const last = coords[coords.length - 1];
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      className="w-full h-[18px] overflow-visible"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#${gradId})`} />
+      <path
+        d={linePath}
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+      <circle
+        cx={last.x}
+        cy={last.y}
+        r="2.2"
+        fill={strokeColor}
+        style={{ filter: `drop-shadow(0 0 3px ${strokeColor})` }}
+      />
+    </svg>
+  );
+};
+
 export interface DashboardFleetOverviewProps {
   hosts: HostEntry[];
   resources: ResourcesStoreData;
   metricsMap: Record<string, ServerMetrics>;
+  cpuHistoryMap?: Record<string, number[]>;
+  memHistoryMap?: Record<string, number[]>;
+  telemetryStatusMap?: Record<string, TelemetryStatusEvent>;
   appSettings: AppSettingsConfig;
-  localMonitorEnabled: boolean;
   onToggleHostMonitor?: (hostId: string, enabled: boolean) => void;
+  onRetryHostMonitor?: (hostId: string) => void;
   onSelectHost: (hostId: string | null) => void;
   onConnectHostTerminal: (host: HostEntry) => void;
-  onOpenLocalTerminal?: () => void;
   onOpenAddMachine: () => void;
   onOpenDockerManager: (hostId: string) => void;
   onOpenSftpManager?: (hostId: string) => void;
@@ -262,13 +416,26 @@ function getCopy(lang: "vi" | "en") {
       pinnedStrip: "Ghim truy cập nhanh",
       standbyLabel: "Tạm dừng",
       connectingLabel: "Đang kết nối...",
+      missingAuth: "Chưa cấu hình auth",
+      authError: "Lỗi xác thực",
+      offline: "Offline",
+      unsupported: "Không hỗ trợ monitor",
+      retryNow: "Thử lại",
+      retryIn: (s: number) => `Thử lại ${s}s`,
+      pauseMonitor: "Tạm dừng monitor",
+      resumeMonitor: "Bật lại monitor",
+      monitorSection: "Giám sát tự động",
+      monitorActiveHint: "Tự động cập nhật CPU, RAM, Disk trực tiếp.",
       enableMonitor: "Bật giám sát",
       telemetryPaused: "Tạm dừng giám sát",
-      telemetryPausedHint: "Bật theo dõi trực tiếp để xem CPU, RAM, Disk & IO.",
+      telemetryPausedHint: "Tắt tự động kiểm tra (phù hợp máy 2FA/YubiKey/Router).",
+      diskIo: "Disk I/O",
       openTerminal: "Mở Terminal",
       openSsh: "Mở SSH Terminal",
       fullMonitor: "Giám sát chi tiết",
       copySsh: "Sao chép lệnh SSH",
+      copyIp: "Sao chép IP",
+      copiedIp: "Đã sao chép IP!",
       copied: "Đã chép!",
       pin: "Ghim máy",
       unpin: "Bỏ ghim",
@@ -280,9 +447,10 @@ function getCopy(lang: "vi" | "en") {
       noProcesses: "Chưa có dữ liệu tiến trình.",
       emptyTitle: "Không tìm thấy máy phù hợp",
       emptyDesc: "Thử xóa bộ lọc hoặc đổi từ khóa tìm kiếm.",
+      emptyWorkspaceTitle: "Chưa có máy chủ nào trong workspace này",
+      emptyWorkspaceDesc: "Thêm máy chủ mới hoặc đồng bộ từ nguồn của workspace.",
       showing: (shown: number, total: number) =>
         `Hiển thị ${shown} / ${total} máy`,
-      localHost: "Localhost",
       noGroup: "Chưa phân nhóm",
       hintSearch: "Tìm",
       hintNav: "Di chuyển",
@@ -296,11 +464,14 @@ function getCopy(lang: "vi" | "en") {
         hot: "Cần chú ý",
         live: "Live Telemetry",
         connecting: "Đang kết nối",
-        standby: "Tạm dừng / Tắt monitor",
+        offline: "Offline",
+        auth_error: "Lỗi xác thực",
+        missing_auth: "Chưa cấu hình auth",
+        unsupported: "Không hỗ trợ monitor",
+        standby: "Tạm dừng monitor",
       },
       monitorOnTip: "Đang bật tự cập nhật (Bấm để tắt)",
       monitorOffTip: "Đang tắt tự cập nhật (Bấm để bật)",
-      noteBadge: "Có ghi chú",
       specs: "Cấu hình",
       uptime: "Uptime",
       load: "Load",
@@ -353,13 +524,26 @@ function getCopy(lang: "vi" | "en") {
     pinnedStrip: "Pinned Quick-Launch",
     standbyLabel: "Standby",
     connectingLabel: "Connecting...",
+    missingAuth: "Auth required",
+    authError: "Auth failed",
+    offline: "Offline",
+    unsupported: "Monitor unsupported",
+    retryNow: "Retry",
+    retryIn: (s: number) => `Retry ${s}s`,
+    pauseMonitor: "Pause monitor",
+    resumeMonitor: "Resume monitor",
+    monitorSection: "Auto-Monitoring",
+    monitorActiveHint: "Live CPU, RAM, and Disk polling is active.",
     enableMonitor: "Enable monitor",
-    telemetryPaused: "Telemetry Paused",
-    telemetryPausedHint: "Enable live polling to stream CPU, RAM, Disk & IO.",
+    telemetryPaused: "Monitoring Paused",
+    telemetryPausedHint: "Paused locally (ideal for 2FA/YubiKey/router hosts).",
+    diskIo: "Disk I/O",
     openTerminal: "Terminal",
     openSsh: "Open SSH Terminal",
     fullMonitor: "Full Monitor",
     copySsh: "Copy SSH command",
+    copyIp: "Copy IP",
+    copiedIp: "IP copied!",
     copied: "Copied!",
     pin: "Pin host",
     unpin: "Unpin host",
@@ -371,9 +555,10 @@ function getCopy(lang: "vi" | "en") {
     noProcesses: "No process telemetry yet.",
     emptyTitle: "No machines match filters",
     emptyDesc: "Clear active filters or try a different search term.",
+    emptyWorkspaceTitle: "No machines in this workspace yet",
+    emptyWorkspaceDesc: "Add a machine or sync from this workspace's source.",
     showing: (shown: number, total: number) =>
       `Showing ${shown} of ${total} machines`,
-    localHost: "Localhost",
     noGroup: "Ungrouped",
     hintSearch: "Search",
     hintNav: "Move",
@@ -387,11 +572,14 @@ function getCopy(lang: "vi" | "en") {
       hot: "Needs Attention",
       live: "Live Telemetry",
       connecting: "Connecting",
-      standby: "Standby / Monitor Off",
+      offline: "Offline",
+      auth_error: "Auth Failed",
+      missing_auth: "Auth Required",
+      unsupported: "Monitor Unsupported",
+      standby: "Monitoring Paused",
     },
     monitorOnTip: "Auto-update monitor: On (Click to turn off)",
     monitorOffTip: "Auto-update monitor: Off (Click to turn on)",
-    noteBadge: "Has note",
     specs: "Specs",
     uptime: "Uptime",
     load: "Load",
@@ -405,11 +593,10 @@ function getCopy(lang: "vi" | "en") {
 }
 
 const MachineStatusIcon: React.FC<{
-  isLocal: boolean;
   status: FleetMachineRow["status"];
   size?: "sm" | "md" | "lg";
   title?: string;
-}> = ({ isLocal, status, size = "md", title }) => {
+}> = ({ status, size = "md", title }) => {
   const boxClass =
     size === "sm"
       ? "w-7 h-7 rounded-lg"
@@ -431,18 +618,18 @@ const MachineStatusIcon: React.FC<{
         ? "bg-emerald-500/14 border-emerald-500/35 text-emerald-400"
         : status === "connecting"
           ? "bg-amber-500/14 border-amber-500/35 text-amber-400"
-          : "bg-secondary/85 border-border/80 text-muted-foreground/70";
+          : status === "auth_error" || status === "offline"
+            ? "bg-rose-500/10 border-rose-500/30 text-rose-400/85"
+            : status === "missing_auth"
+              ? "bg-amber-500/10 border-amber-500/30 text-amber-400/85"
+              : "bg-secondary/85 border-border/80 text-muted-foreground/70";
 
   return (
     <div
       title={title}
       className={`relative shrink-0 inline-flex items-center justify-center border transition-colors ${boxClass} ${surfaceClass}`}
     >
-      {isLocal ? (
-        <Laptop className={iconClass} />
-      ) : (
-        <Server className={iconClass} />
-      )}
+      <Server className={iconClass} />
       {status === "live" && (
         <span
           className={`absolute -bottom-0.5 -right-0.5 rounded-full bg-emerald-400 ring-2 ring-card fleet-beacon-live ${dotSizeClass}`}
@@ -456,6 +643,16 @@ const MachineStatusIcon: React.FC<{
       {status === "connecting" && (
         <span
           className={`absolute -bottom-0.5 -right-0.5 rounded-full bg-amber-400 ring-2 ring-card animate-pulse ${dotSizeClass}`}
+        />
+      )}
+      {(status === "offline" || status === "auth_error") && (
+        <span
+          className={`absolute -bottom-0.5 -right-0.5 rounded-full bg-rose-400/90 ring-2 ring-card ${dotSizeClass}`}
+        />
+      )}
+      {status === "missing_auth" && (
+        <span
+          className={`absolute -bottom-0.5 -right-0.5 rounded-full bg-amber-400/85 ring-2 ring-card ${dotSizeClass}`}
         />
       )}
     </div>
@@ -486,6 +683,20 @@ const StatusBeacon: React.FC<{ status: FleetMachineRow["status"] }> = ({
       </span>
     );
   }
+  if (status === "offline" || status === "auth_error") {
+    return (
+      <span className="fleet-beacon-wrap">
+        <span className="w-2 h-2 rounded-full bg-rose-400/85" />
+      </span>
+    );
+  }
+  if (status === "missing_auth") {
+    return (
+      <span className="fleet-beacon-wrap">
+        <span className="w-2 h-2 rounded-full bg-amber-400/85" />
+      </span>
+    );
+  }
   return (
     <span className="fleet-beacon-wrap">
       <span className="w-2 h-2 rounded-full bg-muted-foreground/45" />
@@ -497,12 +708,14 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
   hosts,
   resources,
   metricsMap,
+  cpuHistoryMap,
+  memHistoryMap,
+  telemetryStatusMap,
   appSettings,
-  localMonitorEnabled,
   onToggleHostMonitor,
+  onRetryHostMonitor,
   onSelectHost,
   onConnectHostTerminal,
-  onOpenLocalTerminal,
   onOpenAddMachine,
   onOpenDockerManager,
   onOpenSftpManager,
@@ -572,6 +785,18 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
     }
     return typeof window !== "undefined" ? window.innerWidth >= 1100 : true;
   });
+  const [railDockReserved, setRailDockReserved] = useState(railOpen);
+
+  useEffect(() => {
+    if (railOpen) {
+      setRailDockReserved(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setRailDockReserved(false);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [railOpen]);
 
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     () => new Set(readJsonArray(STORAGE_KEYS.collapsedGroups)),
@@ -587,6 +812,7 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
   const [peekHostId, setPeekHostId] = useState<string | null>(null);
   const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedIpId, setCopiedIpId] = useState<string | null>(null);
 
   const handleSetDisplayStyle = useCallback((next: DashboardDisplayStyle) => {
     setDisplayStyle(next);
@@ -636,10 +862,10 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
       buildFleetRows({
         hosts,
         metricsMap,
-        localMonitorEnabled,
+        telemetryStatusMap,
         pinnedIds,
       }),
-    [hosts, metricsMap, localMonitorEnabled, pinnedIds],
+    [hosts, metricsMap, telemetryStatusMap, pinnedIds],
   );
 
   const summary = useMemo(() => computeFleetSummary(allRows), [allRows]);
@@ -680,6 +906,24 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
     () => (peekHostId ? allRows.find((r) => r.id === peekHostId) ?? null : null),
     [allRows, peekHostId],
   );
+  const lastPeekRowRef = useRef<FleetMachineRow | null>(null);
+  if (peekRow) {
+    lastPeekRowRef.current = peekRow;
+  }
+  const activePeekRow = peekRow ?? lastPeekRowRef.current;
+  const isPeekOpen = Boolean(peekRow);
+  const [peekDockReserved, setPeekDockReserved] = useState(false);
+
+  useEffect(() => {
+    if (isPeekOpen) {
+      setPeekDockReserved(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPeekDockReserved(false);
+    }, 210);
+    return () => window.clearTimeout(timer);
+  }, [isPeekOpen]);
 
   const folderTree = useMemo(
     () => buildFolderTree(resources.groups, hosts),
@@ -792,7 +1036,7 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
     }
 
     prevFlipBoxesRef.current = nextBoxes;
-  }, [layoutOrderKey, displayStyle, groupBy, sortBy]);
+  }, [layoutOrderKey, displayStyle, groupBy, sortBy, peekDockReserved, railDockReserved]);
 
   // Auto-expand root folders containing children once
   const autoExpandedRef = useRef(false);
@@ -811,7 +1055,6 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
   const folderLiveMap = useMemo(() => {
     const map = new Map<string, { live: number; total: number }>();
     for (const row of allRows) {
-      if (row.isLocal) continue;
       const isLive = row.status === "live" || row.status === "hot";
       const segs = row.group.split("/");
       let acc = "";
@@ -830,7 +1073,6 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
     const counts = new Map<string, number>();
     let untagged = 0;
     for (const row of allRows) {
-      if (row.isLocal) continue;
       if (row.tags.length === 0) {
         untagged += 1;
         continue;
@@ -882,13 +1124,11 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
 
   const handleConnectRow = useCallback(
     (row: FleetMachineRow) => {
-      if (row.isLocal) {
-        onOpenLocalTerminal?.();
-      } else if (row.hostObj) {
+      if (row.hostObj) {
         onConnectHostTerminal(row.hostObj);
       }
     },
-    [onOpenLocalTerminal, onConnectHostTerminal],
+    [onConnectHostTerminal],
   );
 
   const handleCopySsh = useCallback((row: FleetMachineRow) => {
@@ -900,6 +1140,457 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
       setCopiedId((prev) => (prev === row.id ? null : prev));
     }, 1500);
   }, []);
+
+  const handleCopyIp = useCallback((row: FleetMachineRow) => {
+    const host = row.hostObj?.hostname.trim();
+    if (!host) return;
+    navigator.clipboard?.writeText(host).catch(() => undefined);
+    setCopiedIpId(row.id);
+    window.setTimeout(() => {
+      setCopiedIpId((prev) => (prev === row.id ? null : prev));
+    }, 1500);
+  }, []);
+
+  const renderCopyIpAction = (row: FleetMachineRow) => {
+    const host = row.hostObj?.hostname.trim();
+    if (!host) return null;
+    const copied = copiedIpId === row.id;
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleCopyIp(row);
+        }}
+        title={copied ? c.copiedIp : `${c.copyIp}: ${host}`}
+        aria-label={`${c.copyIp}: ${host}`}
+        className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+          copied
+            ? "bg-emerald-500/15 text-emerald-400 fleet-copy-pop"
+            : "bg-secondary/90 hover:bg-accent text-muted-foreground hover:text-foreground"
+        }`}
+      >
+        {copied ? (
+          <Check className="w-3.5 h-3.5" />
+        ) : (
+          <Copy className="w-3.5 h-3.5" />
+        )}
+      </button>
+    );
+  };
+
+  const renderAddressStrip = (row: FleetMachineRow) => {
+    if (!row.hostObj) {
+      return (
+        <div className="surface-recessed rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 min-h-[30px]">
+          <span className="text-[11px] font-mono text-muted-foreground truncate">
+            {row.subtitle}
+          </span>
+          <span className="text-[9.5px] font-mono uppercase tracking-wider text-muted-foreground/70 shrink-0">
+            local
+          </span>
+        </div>
+      );
+    }
+
+    const ip = row.hostObj.hostname.trim();
+    const port = row.hostObj.port;
+    const user = row.hostObj.user.trim();
+    const copied = copiedIpId === row.id;
+
+    return (
+      <div className="surface-recessed rounded-xl pl-2.5 pr-1 py-1 flex items-center justify-between gap-2 min-h-[30px]">
+        <div className="flex items-center gap-1 min-w-0 font-mono text-[11px]">
+          <span className="font-semibold text-foreground truncate">
+            {ip || "—"}
+          </span>
+          {port !== 22 && (
+            <span className="text-muted-foreground/75 shrink-0">:{port}</span>
+          )}
+          {user && (
+            <span className="text-muted-foreground/65 truncate shrink-1">
+              · {user}
+            </span>
+          )}
+        </div>
+        {ip && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleCopyIp(row);
+            }}
+            title={copied ? c.copiedIp : `${c.copyIp}: ${ip}`}
+            aria-label={`${c.copyIp}: ${ip}`}
+            className={`shrink-0 h-5.5 px-2 rounded-lg text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer active:scale-95 ${
+              copied
+                ? "bg-emerald-500/18 text-emerald-400 fleet-copy-pop"
+                : "bg-secondary/90 hover:bg-accent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {copied ? (
+              <>
+                <Check className="w-2.5 h-2.5" />
+                <span>IP</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-2.5 h-2.5" />
+                <span>IP</span>
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderStatusPill = (
+    row: FleetMachineRow,
+    opts?: { showRetry?: boolean; compact?: boolean },
+  ) => {
+    const showRetry = opts?.showRetry !== false;
+    const errMsg = row.telemetryStatus?.message;
+    const retryIn = row.telemetryStatus?.retryInSecs;
+
+    let tone = "bg-secondary/80 text-muted-foreground border-border/70";
+    let label: string = c.standbyLabel;
+    let icon: React.ReactNode = <Pause className="w-3 h-3 shrink-0" />;
+    let canRetry = false;
+
+    if (row.status === "connecting") {
+      tone = "bg-amber-500/10 text-amber-400 border-amber-500/25";
+      label = c.connectingLabel;
+      icon = (
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+      );
+    } else if (row.status === "offline") {
+      tone = "bg-rose-500/10 text-rose-400 border-rose-500/25";
+      label = retryIn ? `${c.offline} · ${c.retryIn(retryIn)}` : c.offline;
+      icon = <WifiOff className="w-3 h-3 shrink-0" />;
+      canRetry = true;
+    } else if (row.status === "auth_error") {
+      tone = "bg-rose-500/12 text-rose-400 border-rose-500/30";
+      label = c.authError;
+      icon = <KeyRound className="w-3 h-3 shrink-0" />;
+      canRetry = true;
+    } else if (row.status === "missing_auth") {
+      tone = "bg-amber-500/10 text-amber-400 border-amber-500/25";
+      label = c.missingAuth;
+      icon = <KeyRound className="w-3 h-3 shrink-0" />;
+      canRetry = true;
+    } else if (row.status === "unsupported") {
+      tone = "bg-secondary/85 text-muted-foreground border-border/70";
+      label = c.unsupported;
+      icon = <Ban className="w-3 h-3 shrink-0" />;
+    }
+
+    return (
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <span
+          title={errMsg || label}
+          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-medium border truncate ${tone}`}
+        >
+          {icon}
+          <span className="truncate">{label}</span>
+        </span>
+        {showRetry && canRetry && onRetryHostMonitor && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRetryHostMonitor(row.id);
+            }}
+            title={c.retryNow}
+            className="shrink-0 h-5.5 px-2 rounded-lg bg-secondary hover:bg-accent border border-border/70 text-[10px] font-semibold text-foreground inline-flex items-center gap-1 transition-colors cursor-pointer active:scale-95"
+          >
+            <RefreshCw className="w-2.5 h-2.5" />
+            <span>{c.retryNow}</span>
+          </button>
+        )}
+        {showRetry && row.status === "standby" && onToggleHostMonitor && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleHostMonitor(row.id, true);
+            }}
+            className="shrink-0 h-5.5 px-2 rounded-lg bg-primary/14 hover:bg-primary/24 text-primary text-[10px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer active:scale-95"
+          >
+            <Play className="w-2.5 h-2.5" />
+            <span>{c.enableShort}</span>
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderCompactMetricTiles = (row: FleetMachineRow) => {
+    const m = row.metrics;
+    if (m) {
+      const items = [
+        {
+          key: "CPU",
+          pct: row.cpuPct,
+          hot: row.cpuPct >= 80,
+          tip: `CPU ${row.cpuPct.toFixed(1)}% • ${m.cpuCores}c${
+            !m.osName.startsWith("Windows")
+              ? ` • load ${m.loadOne.toFixed(2)}`
+              : ""
+          }`,
+        },
+        {
+          key: "RAM",
+          pct: row.ramPct,
+          hot: row.ramPct >= 85,
+          tip: `RAM ${row.ramPct.toFixed(1)}% • ${(m.memUsedMb / 1024).toFixed(
+            1,
+          )} / ${(m.memTotalMb / 1024).toFixed(1)} GB`,
+        },
+        {
+          key: "Disk",
+          pct: row.diskPct,
+          hot: row.diskPct >= 90,
+          tip: `Disk ${row.diskPct.toFixed(1)}% • ${m.diskUsedGb.toFixed(
+            1,
+          )} / ${m.diskTotalGb.toFixed(1)} GB`,
+        },
+      ];
+
+      return (
+        <div className="grid grid-cols-3 gap-1.5">
+          {items.map((item) => (
+            <div
+              key={item.key}
+              title={item.tip}
+              className="surface-recessed rounded-xl px-2 py-1.5 space-y-1.5 min-w-0 transition-colors hover:border-primary/35"
+            >
+              <div className="flex items-baseline justify-between gap-1 leading-none">
+                <span className="text-[9.5px] font-medium uppercase tracking-wider text-muted-foreground">
+                  {item.key}
+                </span>
+                <span
+                  className={`text-[10.5px] font-mono tabular-nums font-bold ${
+                    item.hot ? "text-rose-400" : "text-foreground"
+                  }`}
+                >
+                  {Math.round(item.pct)}%
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full fleet-bar-track overflow-hidden">
+                <div
+                  className={`h-full rounded-full fleet-bar-fill ${
+                    item.hot ? "fleet-bar-hot" : ""
+                  } ${metricBarColor(item.pct)}`}
+                  style={{ width: `${item.pct}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (row.status === "connecting") {
+      return (
+        <div className="grid grid-cols-3 gap-1.5" title={c.connectingLabel}>
+          {["CPU", "RAM", "Disk"].map((lbl) => (
+            <div
+              key={lbl}
+              className="surface-recessed rounded-xl px-2 py-1.5 space-y-1.5 min-w-0"
+            >
+              <div className="flex items-baseline justify-between gap-1 leading-none">
+                <span className="text-[9.5px] font-medium uppercase tracking-wider text-muted-foreground/65">
+                  {lbl}
+                </span>
+                <span className="text-[10px] font-mono text-muted-foreground/50">
+                  ···
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full fleet-skeleton-bar" />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    return (
+      <div className="min-h-[38px] flex items-center">
+        <div className="surface-recessed rounded-xl px-2.5 py-1.5 w-full">
+          {renderStatusPill(row)}
+        </div>
+      </div>
+    );
+  };
+
+  const renderGridTelemetryDeck = (row: FleetMachineRow) => {
+    const m = row.metrics;
+    if (m) {
+      const freeDiskGb = Math.max(0, m.diskTotalGb - m.diskUsedGb);
+      const cpuSub = `${m.cpuCores}c${
+        !m.osName.startsWith("Windows") ? ` · ${m.loadOne.toFixed(2)}` : ""
+      }`;
+      const ramSub = `${(m.memUsedMb / 1024).toFixed(1)}/${(
+        m.memTotalMb / 1024
+      ).toFixed(0)}G`;
+      const diskSub = `${Math.round(m.diskUsedGb)}/${Math.round(
+        m.diskTotalGb,
+      )}G`;
+      const diskSegments = 10;
+      const activeSegments = Math.round((row.diskPct / 100) * diskSegments);
+      const diskFillClass =
+        row.diskPct >= 90
+          ? "bg-rose-500"
+          : row.diskPct >= 65
+            ? "bg-amber-400"
+            : "bg-emerald-500";
+
+      return (
+        <div className="grid grid-cols-3 gap-2">
+          {/* Pod 1: CPU Arc + Live Sparkline */}
+          <div
+            title={`CPU ${row.cpuPct.toFixed(1)}% • ${m.cpuCores}c${
+              !m.osName.startsWith("Windows")
+                ? ` • load ${m.loadOne.toFixed(2)}`
+                : ""
+            }`}
+            className="surface-recessed rounded-xl px-2 py-2.5 flex flex-col items-center gap-1.5 min-w-0 transition-colors hover:border-primary/35"
+          >
+            <PrecisionArcGauge
+              percent={row.cpuPct}
+              label="CPU"
+              hotThreshold={80}
+            />
+            <div className="w-full px-0.5">
+              <MiniSparkline
+                points={cpuHistoryMap?.[row.id] ?? []}
+                current={row.cpuPct}
+                hotThreshold={80}
+              />
+            </div>
+            <div className="text-[9.5px] font-mono tabular-nums text-muted-foreground/90 truncate max-w-full leading-none">
+              {cpuSub}
+            </div>
+          </div>
+
+          {/* Pod 2: RAM Arc + Live Sparkline */}
+          <div
+            title={`RAM ${row.ramPct.toFixed(1)}% • ${(
+              m.memUsedMb / 1024
+            ).toFixed(1)} / ${(m.memTotalMb / 1024).toFixed(1)} GB`}
+            className="surface-recessed rounded-xl px-2 py-2.5 flex flex-col items-center gap-1.5 min-w-0 transition-colors hover:border-primary/35"
+          >
+            <PrecisionArcGauge
+              percent={row.ramPct}
+              label="RAM"
+              hotThreshold={85}
+            />
+            <div className="w-full px-0.5">
+              <MiniSparkline
+                points={memHistoryMap?.[row.id] ?? []}
+                current={row.ramPct}
+                hotThreshold={85}
+              />
+            </div>
+            <div className="text-[9.5px] font-mono tabular-nums text-muted-foreground/90 truncate max-w-full leading-none">
+              {ramSub}
+            </div>
+          </div>
+
+          {/* Pod 3: Disk Arc + 10-Segment Capacity Meter */}
+          <div
+            title={`Disk ${row.diskPct.toFixed(1)}% • ${m.diskUsedGb.toFixed(
+              1,
+            )} / ${m.diskTotalGb.toFixed(1)} GB (${freeDiskGb.toFixed(
+              1,
+            )} GB free)`}
+            className="surface-recessed rounded-xl px-2 py-2.5 flex flex-col items-center gap-1.5 min-w-0 transition-colors hover:border-primary/35"
+          >
+            <PrecisionArcGauge
+              percent={row.diskPct}
+              label="Disk"
+              hotThreshold={90}
+            />
+            <div className="w-full h-[18px] px-1 flex items-center gap-[2.5px]">
+              {Array.from({ length: diskSegments }).map((_, i) => (
+                <span
+                  key={i}
+                  className={`flex-1 h-2.5 rounded-[2px] transition-colors duration-300 ${
+                    i < activeSegments ? diskFillClass : "fleet-bar-track"
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="text-[9.5px] font-mono tabular-nums text-muted-foreground/90 truncate max-w-full leading-none">
+              {diskSub}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (row.status === "connecting") {
+      return (
+        <div className="grid grid-cols-3 gap-2" title={c.connectingLabel}>
+          {["CPU", "RAM", "Disk"].map((lbl) => (
+            <div
+              key={lbl}
+              className="surface-recessed rounded-xl px-2 py-2.5 flex flex-col items-center gap-1.5 min-w-0"
+            >
+              <div className="relative flex items-center justify-center w-[56px] h-[52px]">
+                <svg
+                  width={56}
+                  height={56}
+                  viewBox="0 0 56 56"
+                  className="overflow-visible -mt-1"
+                >
+                  <g transform="rotate(160 28 28)">
+                    <circle
+                      cx={28}
+                      cy={28}
+                      r={25.75}
+                      pathLength={100}
+                      fill="transparent"
+                      strokeWidth={4.5}
+                      strokeDasharray={`${ARC_UNITS} 100`}
+                      strokeLinecap="round"
+                      className="fleet-arc-track"
+                    />
+                  </g>
+                </svg>
+                <span className="absolute top-[15px] text-[10.5px] font-mono text-muted-foreground/50 leading-none">
+                  ···
+                </span>
+                <span className="absolute bottom-0 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/65 leading-none">
+                  {lbl}
+                </span>
+              </div>
+              <div className="w-full h-[18px] flex items-center px-1">
+                <div className="w-full h-1.5 rounded-full fleet-skeleton-bar" />
+              </div>
+              <div className="text-[9.5px] font-mono text-muted-foreground/45 leading-none">
+                ···
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    const hint =
+      row.telemetryStatus?.message ||
+      (row.status === "standby" ? c.telemetryPausedHint : "");
+    return (
+      <div className="surface-recessed rounded-xl px-3 py-2.5 space-y-1">
+        {renderStatusPill(row)}
+        {hint && (
+          <div className="text-[10.5px] text-muted-foreground truncate">
+            {hint}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const allExpanded = useMemo(
     () =>
@@ -1036,41 +1727,19 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
     handleConnectRow,
   ]);
 
-  const renderMonitorBtn = (row: FleetMachineRow, compact = true) => (
+  const renderPinBtn = (row: FleetMachineRow, compact = true, revealOnHover = false) => (
     <button
       type="button"
-      role="switch"
-      aria-checked={row.autoUpdate}
-      aria-label={row.autoUpdate ? c.monitorOnTip : c.monitorOffTip}
-      title={row.autoUpdate ? c.monitorOnTip : c.monitorOffTip}
-      onClick={(e) => {
-        e.stopPropagation();
-        onToggleHostMonitor?.(row.id, !row.autoUpdate);
-      }}
-      className={`shrink-0 transition-colors cursor-pointer ${
-        compact ? "p-1.5 rounded-lg" : "p-2 rounded-xl"
-      } ${
-        row.autoUpdate
-          ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/35 hover:bg-primary/25"
-          : "bg-secondary/90 text-muted-foreground/65 hover:bg-accent hover:text-foreground"
-      }`}
-    >
-      <Activity className={compact ? "w-3.5 h-3.5" : "w-4 h-4"} />
-    </button>
-  );
-
-  const renderPinBtn = (row: FleetMachineRow, compact = true) => (
-    <button
-      type="button"
+      data-visible={row.pinned ? "true" : "false"}
       onClick={(e) => {
         e.stopPropagation();
         handleTogglePin(row.id);
       }}
       title={row.pinned ? c.unpin : c.pin}
       aria-label={row.pinned ? c.unpin : c.pin}
-      className={`shrink-0 transition-colors cursor-pointer ${
-        compact ? "p-1.5 rounded-lg" : "p-2 rounded-xl"
-      } ${
+      className={`shrink-0 transition-colors cursor-pointer active:scale-95 ${
+        revealOnHover ? "fleet-action-reveal" : ""
+      } ${compact ? "p-1.5 rounded-lg" : "p-2 rounded-xl"} ${
         row.pinned
           ? "bg-amber-500/15 text-amber-400 hover:bg-amber-500/25"
           : "bg-secondary/80 text-muted-foreground/60 hover:bg-accent hover:text-amber-400"
@@ -1096,13 +1765,14 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
         <div key={node.fullPath}>
           <button
             type="button"
+            data-active={isActive ? "true" : "false"}
             style={{ paddingLeft: `${8 + node.depth * 12}px` }}
             onClick={() =>
               setFolderFilter((prev) =>
                 prev === node.fullPath ? "ALL" : node.fullPath,
               )
             }
-            className={`w-full flex items-center justify-between gap-1.5 pr-2 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+            className={`fleet-rail-item w-full flex items-center justify-between gap-1.5 pr-2 py-1.5 rounded-xl text-xs cursor-pointer ${
               isActive
                 ? "bg-primary/15 text-foreground font-semibold border border-primary/30"
                 : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
@@ -1123,11 +1793,11 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                   }}
                   className="p-0.5 rounded hover:bg-secondary shrink-0"
                 >
-                  {isExpanded ? (
-                    <ChevronDown className="w-3 h-3" />
-                  ) : (
-                    <ChevronRight className="w-3 h-3" />
-                  )}
+                  <ChevronRight
+                    className={`w-3 h-3 transition-transform duration-200 ${
+                      isExpanded ? "rotate-90 text-primary" : ""
+                    }`}
+                  />
                 </span>
               ) : (
                 <span className="w-4 shrink-0" />
@@ -1148,9 +1818,16 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
               </span>
             </span>
           </button>
-          {hasChildren && isExpanded && (
-            <div className="mt-0.5 space-y-0.5">
-              {renderFolderTree(node.children)}
+          {hasChildren && (
+            <div
+              className="fleet-tree-children"
+              data-open={isExpanded ? "true" : "false"}
+            >
+              <div>
+                <div className="mt-0.5 space-y-0.5">
+                  {renderFolderTree(node.children)}
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -1163,6 +1840,8 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
     summary.total > 0 ? (summary.hotCount / summary.total) * 100 : 0;
   const connectingPct =
     summary.total > 0 ? (summary.connectingCount / summary.total) * 100 : 0;
+  const issuePct =
+    summary.total > 0 ? (summary.issueCount / summary.total) * 100 : 0;
 
   return (
     <div className="flex flex-col h-full w-full bg-background text-foreground overflow-hidden select-none ui-fade-slide">
@@ -1408,6 +2087,10 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
               className="fleet-spectrum-segment h-full bg-amber-400/70"
               style={{ width: `${connectingPct}%` }}
             />
+            <div
+              className="fleet-spectrum-segment h-full bg-rose-400/45"
+              style={{ width: `${issuePct}%` }}
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[11.5px]">
@@ -1517,8 +2200,13 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
       {/* 3. MAIN WORKSPACE SPLIT */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
         {/* LEFT FLEET NAVIGATOR RAIL */}
-        {railOpen && (
-          <aside className="w-[224px] shrink-0 border-r border-border/80 bg-card/45 flex flex-col overflow-y-auto p-3 space-y-4">
+        <div
+          data-open={railOpen ? "true" : "false"}
+          data-reserved={railDockReserved ? "true" : "false"}
+          aria-hidden={!railOpen}
+          className="fleet-rail-dock"
+        >
+          <aside className="fleet-rail-panel border-r border-border/80 bg-card/45 flex flex-col overflow-y-auto p-3 space-y-4">
             {/* Quick Views */}
             <div className="space-y-1">
               <div className="px-2 text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
@@ -1526,12 +2214,19 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
               </div>
               <button
                 type="button"
+                data-active={
+                  statusFilter === "all" &&
+                  folderFilter === "ALL" &&
+                  tagFilter === "ALL"
+                    ? "true"
+                    : "false"
+                }
                 onClick={() => {
                   setStatusFilter("all");
                   setFolderFilter("ALL");
                   setTagFilter("ALL");
                 }}
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                className={`fleet-rail-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
                   statusFilter === "all" &&
                   folderFilter === "ALL" &&
                   tagFilter === "ALL"
@@ -1550,10 +2245,11 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
 
               <button
                 type="button"
+                data-active={statusFilter === "pinned" ? "true" : "false"}
                 onClick={() =>
                   setStatusFilter((p) => (p === "pinned" ? "all" : "pinned"))
                 }
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                className={`fleet-rail-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
                   statusFilter === "pinned"
                     ? "bg-amber-500/15 text-amber-400 font-semibold border border-amber-500/35"
                     : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
@@ -1570,10 +2266,11 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
 
               <button
                 type="button"
+                data-active={statusFilter === "live" ? "true" : "false"}
                 onClick={() =>
                   setStatusFilter((p) => (p === "live" ? "all" : "live"))
                 }
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                className={`fleet-rail-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
                   statusFilter === "live"
                     ? "bg-emerald-500/15 text-emerald-400 font-semibold border border-emerald-500/35"
                     : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
@@ -1591,10 +2288,11 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
               {summary.hotCount > 0 && (
                 <button
                   type="button"
+                  data-active={statusFilter === "hot" ? "true" : "false"}
                   onClick={() =>
                     setStatusFilter((p) => (p === "hot" ? "all" : "hot"))
                   }
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
+                  className={`fleet-rail-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer ${
                     statusFilter === "hot"
                       ? "bg-rose-500/15 text-rose-400 font-semibold border border-rose-500/35"
                       : "text-rose-400 hover:bg-rose-500/10 border border-transparent"
@@ -1616,28 +2314,6 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
               <div className="px-2 text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
                 {c.folders}
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setFolderFilter((p) => (p === "Local" ? "ALL" : "Local"))
-                }
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer ${
-                  folderFilter === "Local"
-                    ? "bg-primary/15 text-foreground font-semibold border border-primary/30"
-                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground border border-transparent"
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <Laptop className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{c.localHost}</span>
-                </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-muted-foreground">
-                  {localMonitorEnabled && metricsMap["local"] && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  )}
-                  1
-                </span>
-              </button>
               <div className="space-y-0.5">{renderFolderTree(folderTree)}</div>
             </div>
 
@@ -1657,7 +2333,7 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                       onClick={() =>
                         setTagFilter((p) => (p === tag.name ? "ALL" : tag.name))
                       }
-                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                      className={`fleet-tag-chip inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] border cursor-pointer ${
                         active
                           ? "bg-primary/15 text-foreground border-primary/40 font-semibold"
                           : "bg-secondary/70 text-muted-foreground hover:text-foreground border-border/70"
@@ -1680,7 +2356,7 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                     onClick={() =>
                       setTagFilter((p) => (p === "NO_TAGS" ? "ALL" : "NO_TAGS"))
                     }
-                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                    className={`fleet-tag-chip inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] border cursor-pointer ${
                       tagFilter === "NO_TAGS"
                         ? "bg-primary/15 text-foreground border-primary/40 font-semibold"
                         : "bg-secondary/70 text-muted-foreground hover:text-foreground border-border/70"
@@ -1696,7 +2372,7 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
               </div>
             </div>
           </aside>
-        )}
+        </div>
 
         {/* CENTER SCROLLABLE FLEET CANVAS */}
         <div
@@ -1711,7 +2387,7 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                 <span>{c.pinnedStrip}</span>
                 <span className="text-muted-foreground">({pinnedRows.length})</span>
               </div>
-              <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+              <div className="flex items-stretch gap-2.5 overflow-x-auto pt-1 pb-2.5 px-1 -mt-1 -mx-1 no-scrollbar">
                 {pinnedRows.map((row) => (
                   <div
                     key={`pin-${row.id}`}
@@ -1720,12 +2396,15 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                       setPeekHostId(row.id);
                     }}
                     onDoubleClick={() => onSelectHost(row.id)}
-                    className="fleet-spotlight-card surface-card rounded-xl px-3 py-2.5 min-w-[248px] max-w-[290px] shrink-0 flex items-center justify-between gap-2.5 cursor-pointer hover:border-amber-400/50"
+                    className={`fleet-spotlight-card surface-card rounded-xl px-3 py-2.5 min-w-[248px] max-w-[290px] shrink-0 flex items-center justify-between gap-2.5 cursor-pointer ${
+                      peekHostId === row.id
+                        ? "fleet-selected-card"
+                        : "hover:border-amber-400/50"
+                    }`}
                     onMouseMove={handleSpotlightMove}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <MachineStatusIcon
-                        isLocal={row.isLocal}
                         status={row.status}
                         size="sm"
                         title={c.statusLabels[row.status]}
@@ -1740,9 +2419,7 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                         <div className="text-[10px] font-mono tabular-nums text-muted-foreground">
                           {row.metrics
                             ? `CPU ${Math.round(row.cpuPct)}% • RAM ${Math.round(row.ramPct)}%`
-                            : row.autoUpdate
-                              ? c.connectingLabel
-                              : c.standbyLabel}
+                            : c.statusLabels[row.status]}
                         </div>
                       </div>
                     </div>
@@ -1758,19 +2435,17 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                       >
                         <Star className="w-3.5 h-3.5" fill="currentColor" />
                       </button>
-                      {(!row.isLocal || onOpenLocalTerminal) && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleConnectRow(row);
-                          }}
-                          title={c.openTerminal}
-                          className="p-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary hover:text-primary-foreground cursor-pointer transition-colors"
-                        >
-                          <TerminalIcon className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleConnectRow(row);
+                        }}
+                        title={c.openTerminal}
+                        className="p-1.5 rounded-lg bg-primary/15 text-primary hover:bg-primary hover:text-primary-foreground cursor-pointer transition-colors"
+                      >
+                        <TerminalIcon className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -1782,22 +2457,39 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
           {filteredRows.length === 0 ? (
             <div className="surface-card rounded-2xl border-dashed p-12 flex flex-col items-center justify-center text-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-secondary flex items-center justify-center text-muted-foreground">
-                <Search className="w-5 h-5" />
+                {summary.total === 0 ? (
+                  <Server className="w-5 h-5" />
+                ) : (
+                  <Search className="w-5 h-5" />
+                )}
               </div>
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-foreground">
-                  {c.emptyTitle}
+                  {summary.total === 0 ? c.emptyWorkspaceTitle : c.emptyTitle}
                 </div>
-                <p className="text-xs text-muted-foreground">{c.emptyDesc}</p>
+                <p className="text-xs text-muted-foreground">
+                  {summary.total === 0 ? c.emptyWorkspaceDesc : c.emptyDesc}
+                </p>
               </div>
-              {hasActiveFilters && (
+              {summary.total === 0 ? (
                 <button
                   type="button"
-                  onClick={handleResetFilters}
-                  className="h-8 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-95 cursor-pointer"
+                  onClick={onOpenAddMachine}
+                  className="h-8 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-95 cursor-pointer inline-flex items-center gap-1.5 active:scale-95 transition-transform"
                 >
-                  {c.resetFilters}
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{c.addMachine}</span>
                 </button>
+              ) : (
+                hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="h-8 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-95 cursor-pointer"
+                  >
+                    {c.resetFilters}
+                  </button>
+                )
               )}
             </div>
           ) : (
@@ -1852,8 +2544,6 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                                 ) as FleetMachineRow["status"]
                               }
                             />
-                          ) : section.label === "Local" ? (
-                            <Laptop className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           ) : (
                             <Folder className="w-3.5 h-3.5 text-primary shrink-0" />
                           )}
@@ -1923,9 +2613,9 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                               <tbody>
                                 {section.rows.map((row) => {
                                   const m = row.metrics;
-                                  const isActive =
-                                    focusedRowId === row.id ||
-                                    peekHostId === row.id;
+                                  const isPeeked = peekHostId === row.id;
+                                  const isFocused =
+                                    focusedRowId === row.id && !isPeeked;
                                   const route = routeMap.get(row.id);
 
                                   return (
@@ -1938,15 +2628,16 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                                       }}
                                       onDoubleClick={() => onSelectHost(row.id)}
                                       className={`group h-[48px] transition-colors cursor-pointer ${
-                                        isActive
+                                        isPeeked
                                           ? "fleet-row-active"
-                                          : "hover:bg-accent/45"
+                                          : isFocused
+                                            ? "bg-accent/55"
+                                            : "hover:bg-accent/45"
                                       }`}
                                     >
                                       <td className="py-1.5 px-3 min-w-[240px] border-b border-border/45 group-last:border-b-0">
                                         <div className="flex items-center gap-2.5 min-w-0">
                                           <MachineStatusIcon
-                                            isLocal={row.isLocal}
                                             status={row.status}
                                             size="sm"
                                             title={c.statusLabels[row.status]}
@@ -1961,14 +2652,6 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                                                   className="w-3 h-3 text-amber-400 shrink-0"
                                                   fill="currentColor"
                                                 />
-                                              )}
-                                              {row.hasNote && (
-                                                <span
-                                                  title={c.noteBadge}
-                                                  className="inline-flex items-center text-amber-400/80 shrink-0"
-                                                >
-                                                  <StickyNote className="w-3 h-3" />
-                                                </span>
                                               )}
                                             </div>
                                             <div className="text-[10.5px] font-mono text-muted-foreground truncate max-w-[300px]">
@@ -2026,9 +2709,9 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                                         <>
                                           <td className="py-1.5 px-2.5 min-w-[96px] border-b border-border/45 group-last:border-b-0">
                                             <div className="flex items-center gap-1.5">
-                                              <div className="w-12 h-1.5 rounded-full bg-secondary overflow-hidden">
+                                              <div className="w-12 h-1.5 rounded-full fleet-bar-track overflow-hidden">
                                                 <div
-                                                  className={`h-full rounded-full transition-all duration-300 ${metricBarColor(
+                                                  className={`h-full rounded-full fleet-bar-fill ${metricBarColor(
                                                     row.cpuPct,
                                                   )}`}
                                                   style={{
@@ -2043,9 +2726,9 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                                           </td>
                                           <td className="py-1.5 px-2.5 min-w-[104px] border-b border-border/45 group-last:border-b-0">
                                             <div className="flex items-center gap-1.5">
-                                              <div className="w-12 h-1.5 rounded-full bg-secondary overflow-hidden">
+                                              <div className="w-12 h-1.5 rounded-full fleet-bar-track overflow-hidden">
                                                 <div
-                                                  className={`h-full rounded-full transition-all duration-300 ${metricBarColor(
+                                                  className={`h-full rounded-full fleet-bar-fill ${metricBarColor(
                                                     row.ramPct,
                                                   )}`}
                                                   style={{
@@ -2060,9 +2743,9 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                                           </td>
                                           <td className="py-1.5 px-2.5 hidden xl:table-cell min-w-[92px] border-b border-border/45 group-last:border-b-0">
                                             <div className="flex items-center gap-1.5">
-                                              <div className="w-11 h-1.5 rounded-full bg-secondary overflow-hidden">
+                                              <div className="w-11 h-1.5 rounded-full fleet-bar-track overflow-hidden">
                                                 <div
-                                                  className={`h-full rounded-full transition-all duration-300 ${metricBarColor(
+                                                  className={`h-full rounded-full fleet-bar-fill ${metricBarColor(
                                                     row.diskPct,
                                                   )}`}
                                                   style={{
@@ -2092,35 +2775,7 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                                           colSpan={4}
                                           className="py-1.5 px-2.5 border-b border-border/45 group-last:border-b-0"
                                         >
-                                          <div className="flex items-center gap-2">
-                                            <span
-                                              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-medium border ${
-                                                row.autoUpdate
-                                                  ? "bg-amber-500/10 text-amber-400 border-amber-500/25"
-                                                  : "bg-secondary/80 text-muted-foreground border-border/70"
-                                              }`}
-                                            >
-                                              {row.autoUpdate
-                                                ? c.connectingLabel
-                                                : c.standbyLabel}
-                                            </span>
-                                            {!row.autoUpdate &&
-                                              onToggleHostMonitor && (
-                                                <button
-                                                  type="button"
-                                                  onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    onToggleHostMonitor(
-                                                      row.id,
-                                                      true,
-                                                    );
-                                                  }}
-                                                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 px-2 py-0.5 rounded-md bg-primary/15 text-primary hover:bg-primary/25 text-[10.5px] font-semibold transition-all cursor-pointer"
-                                                >
-                                                  {c.enableShort}
-                                                </button>
-                                              )}
-                                          </div>
+                                          {renderStatusPill(row)}
                                         </td>
                                       )}
 
@@ -2129,58 +2784,18 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                                         onClick={(e) => e.stopPropagation()}
                                       >
                                         <div className="inline-flex items-center justify-end gap-1">
-                                          <span className="hidden sm:inline-flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-                                            {renderPinBtn(row, true)}
-                                            {!row.isLocal &&
-                                              onOpenSftpManager && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() =>
-                                                    onOpenSftpManager(row.id)
-                                                  }
-                                                  title="SFTP"
-                                                  className="p-1.5 rounded-lg bg-secondary/90 hover:bg-accent text-muted-foreground hover:text-amber-400 transition-colors cursor-pointer"
-                                                >
-                                                  <HardDrive className="w-3.5 h-3.5" />
-                                                </button>
-                                              )}
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                onOpenDockerManager(row.id)
-                                              }
-                                              title="Docker"
-                                              className="p-1.5 rounded-lg bg-secondary/90 hover:bg-accent text-muted-foreground hover:text-sky-400 transition-colors cursor-pointer"
-                                            >
-                                              <Container className="w-3.5 h-3.5" />
-                                            </button>
-                                            {!row.isLocal && onOpenVpsConfig && (
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  onOpenVpsConfig(row.id)
-                                                }
-                                                title={vpsConfigLabel}
-                                                className="p-1.5 rounded-lg bg-secondary/90 hover:bg-accent text-muted-foreground hover:text-emerald-400 transition-colors cursor-pointer"
-                                              >
-                                                <Shield className="w-3.5 h-3.5" />
-                                              </button>
-                                            )}
-                                          </span>
-                                          {renderMonitorBtn(row, true)}
-                                          {(!row.isLocal ||
-                                            onOpenLocalTerminal) && (
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                handleConnectRow(row)
-                                              }
-                                              title={c.openTerminal}
-                                              className="p-1.5 rounded-lg bg-secondary/90 hover:bg-primary hover:text-primary-foreground text-muted-foreground transition-colors cursor-pointer"
-                                            >
-                                              <TerminalIcon className="w-3.5 h-3.5" />
-                                            </button>
-                                          )}
+                                          {renderCopyIpAction(row)}
+                                          {renderPinBtn(row, true, true)}
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleConnectRow(row)
+                                            }
+                                            title={c.openTerminal}
+                                            className="p-1.5 rounded-lg bg-secondary/90 hover:bg-primary hover:text-primary-foreground text-muted-foreground transition-colors cursor-pointer active:scale-95"
+                                          >
+                                            <TerminalIcon className="w-3.5 h-3.5" />
+                                          </button>
                                         </div>
                                       </td>
                                     </tr>
@@ -2191,358 +2806,262 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
                           </div>
                         )}
 
-                        {/* VIEW 2: SMART COMPACT MATRIX */}
+                        {/* VIEW 2: SMART COMPACT MATRIX (Clean recessed bar tiles, raw values in tooltip) */}
                         {displayStyle === "compact" && (
-                          <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
-                            {section.rows.map((row) => {
-                              const m = row.metrics;
-                              const isActive =
-                                focusedRowId === row.id || peekHostId === row.id;
-                              const route = routeMap.get(row.id);
+                          <div className="grid grid-cols-[repeat(auto-fill,minmax(252px,1fr))] gap-2.5">
+                            {section.rows.map((row, idx) => {
+                              const isPeeked = peekHostId === row.id;
+                              const isFocused =
+                                focusedRowId === row.id && !isPeeked;
+                              const ip = row.hostObj?.hostname.trim() ?? "";
+                              const port = row.hostObj?.port ?? 22;
+                              const copied = copiedIpId === row.id;
 
                               return (
                                 <div
                                   key={row.id}
                                   data-fleet-row-id={row.id}
+                                  style={
+                                    {
+                                      "--stagger-i": Math.min(idx, 11),
+                                    } as React.CSSProperties
+                                  }
                                   onMouseMove={handleSpotlightMove}
                                   onClick={() => {
                                     setFocusedRowId(row.id);
                                     setPeekHostId(row.id);
                                   }}
                                   onDoubleClick={() => onSelectHost(row.id)}
-                                  className={`fleet-spotlight-card surface-card rounded-2xl p-3.5 flex flex-col justify-between gap-2.5 cursor-pointer ${
-                                    isActive
-                                      ? "border-primary/70 ring-1 ring-primary/35"
-                                      : "hover:border-primary/45"
+                                  className={`group fleet-stagger-item fleet-spotlight-card surface-card rounded-2xl p-2.5 flex flex-col gap-2 cursor-pointer ${
+                                    isPeeked
+                                      ? "fleet-selected-card"
+                                      : isFocused
+                                        ? "border-primary/45 ring-1 ring-primary/25"
+                                        : "hover:border-primary/45"
                                   }`}
                                 >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="flex items-start gap-2.5 min-w-0">
+                                  <div className="flex items-start justify-between gap-1.5">
+                                    <div className="flex items-center gap-2 min-w-0">
                                       <MachineStatusIcon
-                                        isLocal={row.isLocal}
                                         status={row.status}
                                         size="sm"
                                         title={c.statusLabels[row.status]}
                                       />
                                       <div className="min-w-0">
-                                        <div className="text-[12.5px] font-bold text-foreground leading-snug line-clamp-2 break-words">
-                                          {row.name}
-                                        </div>
-                                        <div className="text-[10.5px] font-mono text-muted-foreground break-all mt-0.5">
-                                          {row.subtitle}
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      {renderPinBtn(row, true)}
-                                      {renderMonitorBtn(row, true)}
-                                    </div>
-                                  </div>
-
-                                  {m ? (
-                                    <>
-                                      <div className="space-y-1.5 pt-2 border-t border-border/50 text-[10.5px]">
-                                        <div className="flex items-center gap-2">
-                                          <span className="w-8 text-muted-foreground">
-                                            CPU
-                                          </span>
-                                          <div className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
-                                            <div
-                                              className={`h-full rounded-full transition-all duration-300 ${metricBarColor(
-                                                row.cpuPct,
-                                              )}`}
-                                              style={{ width: `${row.cpuPct}%` }}
-                                            />
-                                          </div>
-                                          <span className="w-8 text-right font-mono tabular-nums font-semibold text-foreground">
-                                            {Math.round(row.cpuPct)}%
+                                        <div className="flex items-center gap-1 min-w-0">
+                                          <span className="text-[12px] font-bold text-foreground leading-tight truncate">
+                                            {row.name}
                                           </span>
                                         </div>
-                                        <div className="flex items-center gap-2">
-                                          <span className="w-8 text-muted-foreground">
-                                            RAM
-                                          </span>
-                                          <div className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
-                                            <div
-                                              className={`h-full rounded-full transition-all duration-300 ${metricBarColor(
-                                                row.ramPct,
-                                              )}`}
-                                              style={{ width: `${row.ramPct}%` }}
-                                            />
-                                          </div>
-                                          <span className="w-8 text-right font-mono tabular-nums font-semibold text-foreground">
-                                            {Math.round(row.ramPct)}%
-                                          </span>
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                          <span className="w-8 text-muted-foreground">
-                                            Disk
-                                          </span>
-                                          <div className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
-                                            <div
-                                              className={`h-full rounded-full transition-all duration-300 ${metricBarColor(
-                                                row.diskPct,
-                                              )}`}
-                                              style={{
-                                                width: `${row.diskPct}%`,
-                                              }}
-                                            />
-                                          </div>
-                                          <span className="w-8 text-right font-mono tabular-nums font-semibold text-foreground">
-                                            {Math.round(row.diskPct)}%
-                                          </span>
-                                        </div>
-                                      </div>
-
-                                      <div className="flex items-center justify-between pt-2 border-t border-border/50 text-[10.5px] font-mono tabular-nums text-muted-foreground">
-                                        <span>
-                                          {formatUptime(m.uptimeSeconds)}
-                                        </span>
-                                        <span className="inline-flex items-center gap-2">
-                                          <span className="text-emerald-400">
-                                            ↑ {formatBytesPerSec(m.netTxKbps)}
-                                          </span>
-                                          <span className="text-sky-400">
-                                            ↓ {formatBytesPerSec(m.netRxKbps)}
-                                          </span>
-                                        </span>
-                                      </div>
-                                    </>
-                                  ) : (
-                                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
-                                      <div className="flex flex-wrap items-center gap-1 min-w-0">
-                                        <span className="px-2 py-0.5 rounded-full bg-secondary/90 text-[10px] text-muted-foreground">
-                                          {row.autoUpdate
-                                            ? c.connectingLabel
-                                            : c.standbyLabel}
-                                        </span>
-                                        {route && (
-                                          <span
-                                            title={route.tooltip}
-                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-primary/10 text-primary text-[10px]"
-                                          >
-                                            <Waypoints className="w-2.5 h-2.5" />
-                                            {route.badge}
-                                          </span>
-                                        )}
-                                        {row.tags.slice(0, 2).map((tName) => (
-                                          <span
-                                            key={tName}
-                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-secondary text-[10px] text-muted-foreground"
-                                          >
-                                            <span
-                                              className="w-1.5 h-1.5 rounded-full"
-                                              style={{
-                                                backgroundColor:
-                                                  tagColorMap.get(tName) ??
-                                                  "#38bdf8",
-                                              }}
-                                            />
-                                            {tName}
-                                          </span>
-                                        ))}
-                                      </div>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        {!row.autoUpdate &&
-                                          onToggleHostMonitor && (
-                                            <button
-                                              type="button"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                onToggleHostMonitor(
-                                                  row.id,
-                                                  true,
-                                                );
-                                              }}
-                                              className="h-6 px-2 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-[10.5px] font-semibold cursor-pointer transition-colors"
-                                            >
-                                              {c.enableShort}
-                                            </button>
-                                          )}
-                                        {(!row.isLocal ||
-                                          onOpenLocalTerminal) && (
+                                        {row.hostObj && ip ? (
                                           <button
                                             type="button"
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              handleConnectRow(row);
+                                              handleCopyIp(row);
                                             }}
-                                            title={c.openTerminal}
-                                            className="p-1.5 rounded-lg bg-secondary/90 hover:bg-primary hover:text-primary-foreground text-muted-foreground transition-colors cursor-pointer"
+                                            title={
+                                              copied
+                                                ? c.copiedIp
+                                                : `${c.copyIp}: ${ip}`
+                                            }
+                                            className={`mt-0.5 inline-flex items-center gap-1 max-w-full text-[10px] font-mono leading-tight transition-colors cursor-pointer ${
+                                              copied
+                                                ? "text-emerald-400"
+                                                : "text-muted-foreground hover:text-foreground"
+                                            }`}
                                           >
-                                            <TerminalIcon className="w-3.5 h-3.5" />
+                                            <span className="truncate">
+                                              {ip}
+                                              {port !== 22 ? `:${port}` : ""}
+                                            </span>
+                                            {copied ? (
+                                              <Check className="w-2.5 h-2.5 shrink-0 fleet-copy-pop" />
+                                            ) : (
+                                              <Copy className="w-2.5 h-2.5 shrink-0 opacity-0 group-hover:opacity-75 transition-opacity" />
+                                            )}
                                           </button>
+                                        ) : (
+                                          <div className="mt-0.5 text-[10px] font-mono text-muted-foreground truncate leading-tight">
+                                            {row.subtitle}
+                                          </div>
                                         )}
                                       </div>
                                     </div>
-                                  )}
+                                    <div className="flex items-center gap-0.5 shrink-0">
+                                      {renderPinBtn(row, true, true)}
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleConnectRow(row);
+                                        }}
+                                        title={c.openTerminal}
+                                        className="p-1.5 rounded-lg bg-secondary/90 hover:bg-primary hover:text-primary-foreground text-muted-foreground transition-colors cursor-pointer active:scale-95"
+                                      >
+                                        <TerminalIcon className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {renderCompactMetricTiles(row)}
                                 </div>
                               );
                             })}
                           </div>
                         )}
 
-                        {/* VIEW 3: ELEVATED TELEMETRY GRID */}
+                        {/* VIEW 3: ELEVATED TELEMETRY GRID (Arc Gauge + Live Sparkline Deck) */}
                         {displayStyle === "grid" && (
-                          <div className="grid grid-cols-[repeat(auto-fill,minmax(310px,1fr))] gap-3.5">
-                            {section.rows.map((row) => {
+                          <div className="grid grid-cols-[repeat(auto-fill,minmax(350px,1fr))] gap-3.5">
+                            {section.rows.map((row, idx) => {
                               const m = row.metrics;
-                              const isActive =
-                                focusedRowId === row.id || peekHostId === row.id;
+                              const isPeeked = peekHostId === row.id;
+                              const isFocused =
+                                focusedRowId === row.id && !isPeeked;
+                              const route = routeMap.get(row.id);
+                              const showFolderChip = groupBy !== "folder";
+                              const hasMetaChips = Boolean(
+                                route || showFolderChip || row.tags.length > 0,
+                              );
+                              const showFooter = Boolean(
+                                m || row.remark || hasMetaChips,
+                              );
 
                               return (
                                 <div
                                   key={row.id}
                                   data-fleet-row-id={row.id}
+                                  style={
+                                    {
+                                      "--stagger-i": Math.min(idx, 11),
+                                    } as React.CSSProperties
+                                  }
                                   onMouseMove={handleSpotlightMove}
                                   onClick={() => {
                                     setFocusedRowId(row.id);
                                     setPeekHostId(row.id);
                                   }}
                                   onDoubleClick={() => onSelectHost(row.id)}
-                                  className={`fleet-spotlight-card surface-card rounded-2xl p-4 flex flex-col justify-between gap-3.5 cursor-pointer ${
-                                    isActive
-                                      ? "border-primary/70 ring-1 ring-primary/35"
-                                      : "hover:border-primary/45"
+                                  className={`group fleet-stagger-item fleet-spotlight-card surface-card rounded-2xl p-4 flex flex-col gap-3 cursor-pointer ${
+                                    isPeeked
+                                      ? "fleet-selected-card"
+                                      : isFocused
+                                        ? "border-primary/45 ring-1 ring-primary/25"
+                                        : row.isHot
+                                          ? "border-rose-500/30 hover:border-rose-500/55"
+                                          : "hover:border-primary/45"
                                   }`}
                                 >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="flex items-start gap-2.5 min-w-0">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2.5 min-w-0">
                                       <MachineStatusIcon
-                                        isLocal={row.isLocal}
                                         status={row.status}
                                         size="md"
                                         title={c.statusLabels[row.status]}
                                       />
-                                      <div className="min-w-0">
-                                        <div className="text-[13.5px] font-bold text-foreground leading-snug line-clamp-2 break-words">
+                                      <div className="min-w-0 flex items-center gap-1.5">
+                                        <span className="text-[13.5px] font-bold text-foreground leading-snug truncate">
                                           {row.name}
-                                        </div>
-                                        <div className="text-[11px] font-mono text-muted-foreground break-all mt-0.5">
-                                          {row.subtitle}
-                                        </div>
+                                        </span>
+                                        {row.isHot && row.hotReasons[0] && (
+                                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-400 text-[9.5px] font-mono font-bold uppercase shrink-0">
+                                            <Flame className="w-2.5 h-2.5" />
+                                            {row.hotReasons[0]}
+                                          </span>
+                                        )}
                                       </div>
                                     </div>
                                     <div className="flex items-center gap-1 shrink-0">
-                                      {renderPinBtn(row, true)}
-                                      {renderMonitorBtn(row, true)}
-                                      {(!row.isLocal ||
-                                        onOpenLocalTerminal) && (
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleConnectRow(row);
-                                          }}
-                                          title={c.openTerminal}
-                                          className="p-1.5 rounded-lg bg-secondary/90 hover:bg-primary hover:text-primary-foreground text-muted-foreground transition-colors cursor-pointer"
-                                        >
-                                          <TerminalIcon className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
+                                      {renderPinBtn(row, true, true)}
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleConnectRow(row);
+                                        }}
+                                        title={c.openTerminal}
+                                        className="h-7 px-2.5 rounded-lg bg-secondary/90 hover:bg-primary hover:text-primary-foreground text-foreground/85 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95"
+                                      >
+                                        <TerminalIcon className="w-3.5 h-3.5" />
+                                        <span>SSH</span>
+                                      </button>
                                     </div>
                                   </div>
 
-                                  {m ? (
-                                    <>
-                                      <div className="flex items-center justify-around py-2 border-t border-border/55">
-                                        <CircularRingGauge
-                                          percent={row.cpuPct}
-                                          label="CPU"
-                                          size={62}
-                                        />
-                                        <CircularRingGauge
-                                          percent={row.ramPct}
-                                          label="RAM"
-                                          size={62}
-                                        />
-                                      </div>
-                                      <div className="space-y-1.5 text-xs border-t border-border/55 pt-2.5">
-                                        <div className="flex items-center gap-2 text-[11px]">
-                                          <span className="text-muted-foreground w-8">
-                                            Disk
+                                  {renderAddressStrip(row)}
+                                  {renderGridTelemetryDeck(row)}
+
+                                  {showFooter && (
+                                    <div className="pt-2.5 border-t border-border/50 space-y-2">
+                                      {m ? (
+                                        <div className="flex items-center justify-between gap-3 text-[10.5px] font-mono tabular-nums text-muted-foreground">
+                                          <span className="whitespace-nowrap">
+                                            {formatUptime(m.uptimeSeconds)}
                                           </span>
-                                          <div className="flex-1 h-1.5 rounded-full bg-secondary overflow-hidden">
-                                            <div
-                                              className={`h-full rounded-full ${metricBarColor(
-                                                row.diskPct,
-                                              )}`}
-                                              style={{
-                                                width: `${row.diskPct}%`,
-                                              }}
-                                            />
-                                          </div>
-                                          <span className="font-mono tabular-nums font-semibold text-foreground w-9 text-right">
-                                            {Math.round(row.diskPct)}%
+                                          <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0">
+                                            <span className="text-emerald-400">
+                                              ↑ {formatBytesPerSec(m.netTxKbps)}
+                                            </span>
+                                            <span className="text-sky-400">
+                                              ↓ {formatBytesPerSec(m.netRxKbps)}
+                                            </span>
                                           </span>
                                         </div>
-                                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-muted-foreground pt-1">
-                                          <span>
-                                            {m.cpuCores}c •{" "}
-                                            {(m.memTotalMb / 1024).toFixed(1)}G
-                                            • {formatUptime(m.uptimeSeconds)}
-                                          </span>
+                                      ) : row.remark ? (
+                                        <div className="text-[10.5px] text-muted-foreground truncate">
+                                          {row.remark}
                                         </div>
-                                        <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums">
-                                          <span className="text-emerald-400">
-                                            ↑ {formatBytesPerSec(m.netTxKbps)}
-                                          </span>
-                                          <span className="text-sky-400">
-                                            ↓ {formatBytesPerSec(m.netRxKbps)}
-                                          </span>
-                                          <span className="text-muted-foreground">
-                                            R{" "}
-                                            {formatRawBytesPerSec(
-                                              m.volumes?.[0]?.readBytesPerSec ??
-                                                0,
-                                            )}
-                                          </span>
-                                        </div>
-                                      </div>
-                                    </>
-                                  ) : (
-                                    <div className="dot-grid-bg rounded-xl border border-dashed border-border/80 bg-secondary/25 p-3.5 flex flex-col gap-2.5">
-                                      <div className="space-y-0.5">
-                                        <div className="text-xs font-semibold text-foreground">
-                                          {row.autoUpdate
-                                            ? c.connectingLabel
-                                            : c.telemetryPaused}
-                                        </div>
-                                        <div className="text-[11px] text-muted-foreground leading-snug">
-                                          {row.remark || c.telemetryPausedHint}
-                                        </div>
-                                      </div>
-                                      <div className="flex items-center gap-2 pt-0.5">
-                                        {!row.autoUpdate &&
-                                          onToggleHostMonitor && (
-                                            <button
-                                              type="button"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                onToggleHostMonitor(
-                                                  row.id,
-                                                  true,
-                                                );
-                                              }}
-                                              className="h-7 px-2.5 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-[11px] font-semibold cursor-pointer transition-colors"
+                                      ) : null}
+
+                                      {hasMetaChips && (
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          {route && (
+                                            <span
+                                              title={route.tooltip}
+                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 text-primary text-[10px]"
                                             >
-                                              {c.enableMonitor}
-                                            </button>
+                                              <Waypoints className="w-2.5 h-2.5 shrink-0" />
+                                              <span>{route.badge}</span>
+                                            </span>
                                           )}
-                                        {(!row.isLocal ||
-                                          onOpenLocalTerminal) && (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleConnectRow(row);
-                                            }}
-                                            className="h-7 px-2.5 rounded-lg bg-secondary hover:bg-accent border border-border text-[11px] font-medium text-foreground cursor-pointer transition-colors"
-                                          >
-                                            {c.openTerminal}
-                                          </button>
-                                        )}
-                                      </div>
+                                          {showFolderChip && (
+                                            <span
+                                              title={
+                                                row.group === "Ungrouped"
+                                                  ? c.noGroup
+                                                  : row.group
+                                              }
+                                              className="px-2 py-0.5 rounded-md bg-secondary/90 text-[10px] text-muted-foreground truncate max-w-[180px]"
+                                            >
+                                              {row.group === "Ungrouped"
+                                                ? c.noGroup
+                                                : row.group}
+                                            </span>
+                                          )}
+                                          {row.tags.slice(0, 3).map((tName) => (
+                                            <span
+                                              key={tName}
+                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-[10px] text-muted-foreground"
+                                            >
+                                              <span
+                                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                                style={{
+                                                  backgroundColor:
+                                                    tagColorMap.get(tName) ??
+                                                    "#38bdf8",
+                                                }}
+                                              />
+                                              <span>{tName}</span>
+                                            </span>
+                                          ))}
+                                          {row.tags.length > 3 && (
+                                            <span className="px-1.5 py-0.5 rounded-full bg-secondary/75 text-[10px] font-mono text-muted-foreground">
+                                              +{row.tags.length - 3}
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
                                     </div>
                                   )}
                                 </div>
@@ -2559,295 +3078,427 @@ export const DashboardFleetOverview: React.FC<DashboardFleetOverviewProps> = ({
           )}
         </div>
 
-        {/* RIGHT QUICK-PEEK TELEMETRY SLIDE-OVER DRAWER */}
-        {peekRow && (
-          <aside className="fleet-peek-enter w-[340px] lg:w-[360px] shrink-0 border-l border-border/80 bg-card/95 backdrop-blur-md flex flex-col overflow-y-auto p-4 space-y-4">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <MachineStatusIcon
-                  isLocal={peekRow.isLocal}
-                  status={peekRow.status}
-                  size="lg"
-                  title={c.statusLabels[peekRow.status]}
-                />
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-foreground break-words leading-snug">
-                    {peekRow.name}
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-muted-foreground">
-                    {c.statusLabels[peekRow.status]}
+        {/* RIGHT QUICK-PEEK TELEMETRY RESPONSIVE DOCK */}
+        <div
+          data-open={isPeekOpen ? "true" : "false"}
+          aria-hidden="true"
+          onClick={() => setPeekHostId(null)}
+          className="fleet-peek-scrim lg:hidden"
+        />
+        <div
+          data-open={isPeekOpen ? "true" : "false"}
+          data-reserved={peekDockReserved ? "true" : "false"}
+          aria-hidden={!isPeekOpen}
+          className="fleet-peek-dock"
+        >
+          <aside className="fleet-peek-panel bg-card/95 backdrop-blur-xl flex flex-col overflow-y-auto">
+          {activePeekRow && (
+            <div
+              key={activePeekRow.id}
+              className="fleet-peek-swap p-4 space-y-4 flex flex-col flex-1"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <MachineStatusIcon
+                    status={activePeekRow.status}
+                    size="lg"
+                    title={c.statusLabels[activePeekRow.status]}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-foreground break-words leading-snug">
+                      {activePeekRow.name}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                      {c.statusLabels[activePeekRow.status]}
+                    </div>
                   </div>
                 </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {renderPinBtn(activePeekRow, true)}
+                  <button
+                    type="button"
+                    onClick={() => setPeekHostId(null)}
+                    className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                    aria-label="Close quick peek"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {renderPinBtn(peekRow, true)}
-                <button
-                  type="button"
-                  onClick={() => setPeekHostId(null)}
-                  className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
-                  aria-label="Close quick peek"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
 
-            {/* Full Address + Copy SSH Command */}
-            <div className="surface-recessed rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono text-foreground break-all">
-                {peekRow.subtitle}
-              </span>
-              {peekRow.hostObj && (
-                <button
-                  type="button"
-                  onClick={() => handleCopySsh(peekRow)}
-                  title={c.copySsh}
-                  className="shrink-0 p-1.5 rounded-lg bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                >
-                  {copiedId === peekRow.id ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
+              {/* Address + Copy IP / Copy SSH Command (WYSIWYG rows) */}
+              {activePeekRow.hostObj ? (
+                <div className="surface-recessed rounded-xl divide-y divide-border/50 overflow-hidden">
+                  {activePeekRow.hostObj.hostname.trim() && (
+                    <div className="px-3 py-2 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground/75 w-7 shrink-0">
+                          IP
+                        </span>
+                        <span className="text-[11px] font-mono text-foreground truncate">
+                          {activePeekRow.hostObj.hostname}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyIp(activePeekRow)}
+                        title={
+                          copiedIpId === activePeekRow.id
+                            ? c.copiedIp
+                            : `${c.copyIp}: ${activePeekRow.hostObj.hostname}`
+                        }
+                        className={`shrink-0 p-1.5 rounded-lg transition-colors cursor-pointer ${
+                          copiedIpId === activePeekRow.id
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : "bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {copiedIpId === activePeekRow.id ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
                   )}
-                </button>
+                  <div className="px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-muted-foreground/75 w-7 shrink-0">
+                        SSH
+                      </span>
+                      <span className="text-[11px] font-mono text-muted-foreground truncate">
+                        {formatSshCommand(activePeekRow.hostObj)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopySsh(activePeekRow)}
+                      title={copiedId === activePeekRow.id ? c.copied : c.copySsh}
+                      className={`shrink-0 p-1.5 rounded-lg transition-colors cursor-pointer ${
+                        copiedId === activePeekRow.id
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "bg-secondary hover:bg-accent text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {copiedId === activePeekRow.id ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="surface-recessed rounded-xl px-3 py-2">
+                  <span className="text-[11px] font-mono text-foreground break-all">
+                    {activePeekRow.subtitle}
+                  </span>
+                </div>
               )}
-            </div>
 
-            {/* Action Grid */}
-            <div className="space-y-2">
-              {(!peekRow.isLocal || onOpenLocalTerminal) && (
+              {/* Action Grid */}
+              <div className="space-y-2">
                 <button
                   type="button"
-                  onClick={() => handleConnectRow(peekRow)}
+                  onClick={() => handleConnectRow(activePeekRow)}
                   className="w-full h-9 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-2 hover:opacity-95 transition-all cursor-pointer active:scale-98"
                 >
                   <TerminalIcon className="w-3.5 h-3.5" />
                   <span>{c.openSsh}</span>
                 </button>
-              )}
 
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onSelectHost(peekRow.id)}
-                  className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Maximize2 className="w-3.5 h-3.5 text-primary" />
-                  <span>{c.fullMonitor}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenDockerManager(peekRow.id)}
-                  className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Container className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Docker</span>
-                </button>
-                {!peekRow.isLocal && onOpenSftpManager && (
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => onOpenSftpManager(peekRow.id)}
+                    onClick={() => onSelectHost(activePeekRow.id)}
                     className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <HardDrive className="w-3.5 h-3.5 text-amber-400" />
-                    <span>SFTP</span>
+                    <Maximize2 className="w-3.5 h-3.5 text-primary" />
+                    <span>{c.fullMonitor}</span>
                   </button>
-                )}
-                {!peekRow.isLocal && onOpenVpsConfig && (
                   <button
                     type="button"
-                    onClick={() => onOpenVpsConfig(peekRow.id)}
+                    onClick={() => onOpenDockerManager(activePeekRow.id)}
                     className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <Shield className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="truncate">{vpsConfigLabel}</span>
+                    <Container className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Docker</span>
                   </button>
-                )}
-              </div>
-            </div>
-
-            {/* Live Telemetry OR Standby CTA */}
-            {peekRow.metrics ? (
-              <div className="space-y-3.5 pt-2 border-t border-border/60">
-                <div className="flex items-center justify-around py-1">
-                  <CircularRingGauge
-                    percent={peekRow.cpuPct}
-                    label="CPU"
-                    size={60}
-                  />
-                  <CircularRingGauge
-                    percent={peekRow.ramPct}
-                    label="RAM"
-                    size={60}
-                  />
-                  <CircularRingGauge
-                    percent={peekRow.diskPct}
-                    label="Disk"
-                    size={60}
-                  />
-                </div>
-
-                <div className="surface-recessed rounded-xl p-3 space-y-2 text-[11px]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{c.specs}</span>
-                    <span className="font-mono font-semibold text-foreground">
-                      {peekRow.metrics.cpuCores}c •{" "}
-                      {(peekRow.metrics.memTotalMb / 1024).toFixed(1)}G RAM
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{c.uptime}</span>
-                    <span className="font-mono text-foreground">
-                      {formatUptime(peekRow.metrics.uptimeSeconds)}
-                    </span>
-                  </div>
-                  {!peekRow.metrics.osName.startsWith("Windows") && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">{c.load}</span>
-                      <span className="font-mono text-foreground">
-                        {peekRow.metrics.loadOne.toFixed(2)} /{" "}
-                        {peekRow.metrics.loadFive.toFixed(2)} /{" "}
-                        {peekRow.metrics.loadFifteen.toFixed(2)}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">{c.network}</span>
-                    <span className="inline-flex items-center gap-2 font-mono">
-                      <span className="text-emerald-400 inline-flex items-center gap-0.5">
-                        <ArrowUp className="w-3 h-3" />
-                        {formatBytesPerSec(peekRow.metrics.netTxKbps)}
-                      </span>
-                      <span className="text-sky-400 inline-flex items-center gap-0.5">
-                        <ArrowDown className="w-3 h-3" />
-                        {formatBytesPerSec(peekRow.metrics.netRxKbps)}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Top 4 Processes Mini Table */}
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
-                    {c.topProcesses}
-                  </div>
-                  {peekRow.metrics.topProcesses.length === 0 ? (
-                    <div className="text-[11px] text-muted-foreground">
-                      {c.noProcesses}
-                    </div>
-                  ) : (
-                    <div className="surface-recessed rounded-xl overflow-hidden">
-                      <table className="w-full text-[11px] font-mono tabular-nums">
-                        <tbody className="divide-y divide-border/45">
-                          {peekRow.metrics.topProcesses
-                            .slice(0, 4)
-                            .map((proc) => (
-                              <tr key={proc.pid}>
-                                <td className="py-1.5 px-2.5 text-foreground font-semibold truncate max-w-[140px]">
-                                  {proc.command}
-                                </td>
-                                <td className="py-1.5 px-2 text-right text-emerald-400">
-                                  {proc.cpuPct.toFixed(1)}%
-                                </td>
-                                <td className="py-1.5 px-2.5 text-right text-muted-foreground">
-                                  {formatRssKb(proc.rssKb)}
-                                </td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="dot-grid-bg rounded-xl border border-dashed border-border/80 bg-secondary/25 p-4 space-y-3">
-                <div className="space-y-1">
-                  <div className="text-xs font-semibold text-foreground">
-                    {peekRow.autoUpdate ? c.connectingLabel : c.telemetryPaused}
-                  </div>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    {c.telemetryPausedHint}
-                  </p>
-                </div>
-                {onToggleHostMonitor && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onToggleHostMonitor(peekRow.id, !peekRow.autoUpdate)
-                    }
-                    className={`w-full h-8 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                      peekRow.autoUpdate
-                        ? "bg-secondary hover:bg-accent text-foreground border border-border"
-                        : "bg-primary/15 text-primary hover:bg-primary/25 border border-primary/35"
-                    }`}
-                  >
-                    <Activity className="w-3.5 h-3.5" />
-                    <span>
-                      {peekRow.autoUpdate ? c.monitorOnTip : c.enableMonitor}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Metadata Block */}
-            <div className="pt-2 border-t border-border/60 space-y-2 text-[11px]">
-              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
-                {c.metadata}
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">{c.group}</span>
-                <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground font-medium truncate max-w-[200px]">
-                  {peekRow.group}
-                </span>
-              </div>
-              {routeMap.get(peekRow.id) && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">{c.route}</span>
-                  <span
-                    title={routeMap.get(peekRow.id)!.tooltip}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/12 text-primary text-[10.5px]"
-                  >
-                    <Waypoints className="w-3 h-3" />
-                    {routeMap.get(peekRow.id)!.badge}
-                  </span>
-                </div>
-              )}
-              {peekRow.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {peekRow.tags.map((tName) => (
-                    <span
-                      key={tName}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-[10.5px] text-foreground"
+                  {onOpenSftpManager && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSftpManager(activePeekRow.id)}
+                      className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{
-                          backgroundColor: tagColorMap.get(tName) ?? "#38bdf8",
-                        }}
-                      />
-                      {tName}
-                    </span>
-                  ))}
+                      <HardDrive className="w-3.5 h-3.5 text-amber-400" />
+                      <span>SFTP</span>
+                    </button>
+                  )}
+                  {onOpenVpsConfig && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenVpsConfig(activePeekRow.id)}
+                      className="h-8 rounded-xl bg-secondary/90 hover:bg-accent border border-border text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="truncate">{vpsConfigLabel}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Telemetry OR Standby CTA */}
+              {activePeekRow.metrics ? (
+                <div className="space-y-3.5 pt-2 border-t border-border/60">
+                  <div className="flex items-center justify-around py-1">
+                    <CircularRingGauge
+                      percent={activePeekRow.cpuPct}
+                      label="CPU"
+                      size={60}
+                    />
+                    <CircularRingGauge
+                      percent={activePeekRow.ramPct}
+                      label="RAM"
+                      size={60}
+                    />
+                    <CircularRingGauge
+                      percent={activePeekRow.diskPct}
+                      label="Disk"
+                      size={60}
+                    />
+                  </div>
+
+                  <div className="surface-recessed rounded-xl p-3 space-y-2 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">{c.specs}</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        {activePeekRow.metrics.cpuCores}c •{" "}
+                        {(activePeekRow.metrics.memTotalMb / 1024).toFixed(1)}G RAM
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">{c.uptime}</span>
+                      <span className="font-mono text-foreground">
+                        {formatUptime(activePeekRow.metrics.uptimeSeconds)}
+                      </span>
+                    </div>
+                    {!activePeekRow.metrics.osName.startsWith("Windows") && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">{c.load}</span>
+                        <span className="font-mono text-foreground">
+                          {activePeekRow.metrics.loadOne.toFixed(2)} /{" "}
+                          {activePeekRow.metrics.loadFive.toFixed(2)} /{" "}
+                          {activePeekRow.metrics.loadFifteen.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">{c.network}</span>
+                      <span className="inline-flex items-center gap-2 font-mono">
+                        <span className="text-emerald-400 inline-flex items-center gap-0.5">
+                          <ArrowUp className="w-3 h-3" />
+                          {formatBytesPerSec(activePeekRow.metrics.netTxKbps)}
+                        </span>
+                        <span className="text-sky-400 inline-flex items-center gap-0.5">
+                          <ArrowDown className="w-3 h-3" />
+                          {formatBytesPerSec(activePeekRow.metrics.netRxKbps)}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">{c.diskIo}</span>
+                      <span className="inline-flex items-center gap-2 font-mono text-muted-foreground">
+                        <span>
+                          R{" "}
+                          {formatRawBytesPerSec(
+                            activePeekRow.metrics.volumes?.[0]?.readBytesPerSec ?? 0,
+                          )}
+                        </span>
+                        <span>
+                          W{" "}
+                          {formatRawBytesPerSec(
+                            activePeekRow.metrics.volumes?.[0]?.writeBytesPerSec ?? 0,
+                          )}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Top 4 Processes Mini Table */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                      {c.topProcesses}
+                    </div>
+                    {activePeekRow.metrics.topProcesses.length === 0 ? (
+                      <div className="text-[11px] text-muted-foreground">
+                        {c.noProcesses}
+                      </div>
+                    ) : (
+                      <div className="surface-recessed rounded-xl overflow-hidden">
+                        <table className="w-full text-[11px] font-mono tabular-nums">
+                          <tbody className="divide-y divide-border/45">
+                            {activePeekRow.metrics.topProcesses
+                              .slice(0, 4)
+                              .map((proc) => (
+                                <tr key={proc.pid}>
+                                  <td className="py-1.5 px-2.5 text-foreground font-semibold truncate max-w-[140px]">
+                                    {proc.command}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-right text-emerald-400">
+                                    {proc.cpuPct.toFixed(1)}%
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-right text-muted-foreground">
+                                    {formatRssKb(proc.rssKb)}
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="dot-grid-bg rounded-xl border border-dashed border-border/80 bg-secondary/25 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-foreground inline-flex items-center gap-1.5 min-w-0">
+                      <StatusBeacon status={activePeekRow.status} />
+                      <span className="truncate">
+                        {c.statusLabels[activePeekRow.status]}
+                      </span>
+                    </div>
+                    {activePeekRow.telemetryStatus?.retryInSecs && (
+                      <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                        {c.retryIn(activePeekRow.telemetryStatus.retryInSecs)}
+                      </span>
+                    )}
+                  </div>
+                  {(activePeekRow.telemetryStatus?.message ||
+                    activePeekRow.status === "standby") && (
+                    <p className="text-[11px] text-muted-foreground leading-relaxed break-words">
+                      {activePeekRow.telemetryStatus?.message || c.telemetryPausedHint}
+                    </p>
+                  )}
                 </div>
               )}
-              {peekRow.remark && (
-                <div className="text-muted-foreground pt-1 leading-relaxed">
-                  <span className="font-semibold text-foreground/80">
-                    {c.remark}:{" "}
+
+              {/* Auto-Monitoring Opt-Out & Retry Control (moved cleanly into Details) */}
+              {(onToggleHostMonitor || onRetryHostMonitor) && (
+                <div className="surface-recessed rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                      <Activity className="w-3 h-3 text-primary" />
+                      <span>{c.monitorSection}</span>
+                    </div>
+                    <StatusBeacon status={activePeekRow.status} />
+                  </div>
+                  <p className="text-[10.5px] text-muted-foreground leading-snug">
+                    {activePeekRow.autoUpdate
+                      ? c.monitorActiveHint
+                      : c.telemetryPausedHint}
+                  </p>
+                  <div className="flex items-center gap-1.5 pt-0.5">
+                    {onRetryHostMonitor &&
+                      (activePeekRow.status === "offline" ||
+                        activePeekRow.status === "auth_error" ||
+                        activePeekRow.status === "missing_auth") && (
+                        <button
+                          type="button"
+                          onClick={() => onRetryHostMonitor(activePeekRow.id)}
+                          className="flex-1 h-7 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 border border-primary/30 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-95"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>{c.retryNow}</span>
+                        </button>
+                      )}
+                    {onToggleHostMonitor && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onToggleHostMonitor(activePeekRow.id, !activePeekRow.autoUpdate)
+                        }
+                        className={`flex-1 h-7 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors active:scale-95 ${
+                          activePeekRow.autoUpdate
+                            ? "bg-secondary hover:bg-accent text-foreground border border-border"
+                            : "bg-primary/15 text-primary hover:bg-primary/25 border border-primary/35"
+                        }`}
+                      >
+                        {activePeekRow.autoUpdate ? (
+                          <>
+                            <Pause className="w-3 h-3" />
+                            <span>{c.pauseMonitor}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3 h-3" />
+                            <span>{c.resumeMonitor}</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Metadata Block */}
+              <div className="pt-2 border-t border-border/60 space-y-2 text-[11px]">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
+                  {c.metadata}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">{c.group}</span>
+                  <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground font-medium truncate max-w-[200px]">
+                    {activePeekRow.group}
                   </span>
-                  {peekRow.remark}
                 </div>
-              )}
-              {peekRow.hasNote && peekRow.hostObj?.note && (
-                <div className="surface-recessed rounded-lg p-2 text-[10.5px] font-mono text-muted-foreground line-clamp-4 whitespace-pre-wrap">
-                  {peekRow.hostObj.note}
-                </div>
-              )}
+                {routeMap.get(activePeekRow.id) && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">{c.route}</span>
+                    <span
+                      title={routeMap.get(activePeekRow.id)!.tooltip}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/12 text-primary text-[10.5px]"
+                    >
+                      <Waypoints className="w-3 h-3" />
+                      {routeMap.get(activePeekRow.id)!.badge}
+                    </span>
+                  </div>
+                )}
+                {activePeekRow.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {activePeekRow.tags.map((tName) => (
+                      <span
+                        key={tName}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-[10.5px] text-foreground"
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{
+                            backgroundColor: tagColorMap.get(tName) ?? "#38bdf8",
+                          }}
+                        />
+                        {tName}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {activePeekRow.remark && (
+                  <div className="text-muted-foreground pt-1 leading-relaxed">
+                    <span className="font-semibold text-foreground/80">
+                      {c.remark}:{" "}
+                    </span>
+                    {activePeekRow.remark}
+                  </div>
+                )}
+                {activePeekRow.hasNote && activePeekRow.hostObj?.note && (
+                  <div className="surface-recessed rounded-lg p-2 text-[10.5px] font-mono text-muted-foreground line-clamp-4 whitespace-pre-wrap">
+                    {activePeekRow.hostObj.note}
+                  </div>
+                )}
+              </div>
             </div>
+          )}
           </aside>
-        )}
+        </div>
       </div>
 
       {/* 4. BOTTOM KEYBOARD SHORTCUT & STATUS BAR */}

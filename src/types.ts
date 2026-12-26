@@ -32,6 +32,8 @@ export interface HostEntry {
   note?: string;
   noteUpdatedAt?: number;
   createdDate?: number;
+  workspaceId?: string;
+  suggestedIdentityName?: string | null;
 }
 
 export interface MachineGroup {
@@ -39,6 +41,7 @@ export interface MachineGroup {
   name: string;
   remark: string;
   createdDate: number;
+  workspaceId?: string;
 }
 
 export interface MachineTag {
@@ -46,6 +49,7 @@ export interface MachineTag {
   name: string;
   color: string;
   createdDate: number;
+  workspaceId?: string;
 }
 
 export interface IdentityItem {
@@ -106,6 +110,7 @@ export interface PortForwardingRule {
   reconnectAttempts?: number;
   lastCheckedAt?: number | null;
   errorMessage?: string | null;
+  workspaceId?: string;
 }
 
 export interface SavedQuickHost {
@@ -144,6 +149,7 @@ export interface SavedWorkspace {
   tabs: SavedWorkspaceTab[];
   activeTabIndex: number;
   createdDate: number;
+  workspaceId?: string;
 }
 
 export interface DockerLogEvent {
@@ -171,6 +177,7 @@ export interface SnippetPackage {
   name: string;
   remark: string;
   createdDate: number;
+  workspaceId?: string;
 }
 
 export interface SnippetItem {
@@ -180,6 +187,7 @@ export interface SnippetItem {
   code: string;
   packageId?: string | null;
   createdDate: number;
+  workspaceId?: string;
 }
 
 export interface SnippetExecutionRecord {
@@ -281,6 +289,7 @@ export interface TopologyDiagram {
   showAutoRoutes: boolean;
   createdDate: number;
   updatedDate: number;
+  workspaceId?: string;
 }
 
 export interface TopologyExportHostRef {
@@ -691,6 +700,21 @@ export interface ServerMetrics {
   topProcesses: ProcessItem[];
   gpus: GpuMetric[];
   docker?: DockerSummaryMetric | null;
+}
+
+export type TelemetryStatusState =
+  | "connecting"
+  | "live"
+  | "offline"
+  | "auth_error"
+  | "missing_auth"
+  | "unsupported";
+
+export interface TelemetryStatusEvent {
+  hostId: string;
+  state: TelemetryStatusState;
+  message?: string;
+  retryInSecs?: number;
 }
 
 export interface DockerContainerItem {
@@ -1245,4 +1269,170 @@ export function updateSplitRatioInTree(
     first: updateSplitRatioInTree(node.first, splitId, clamped),
     second: updateSplitRatioInTree(node.second, splitId, clamped),
   };
+}
+
+// ============================================================================
+// Unified Workspace & Team Sync (Milestone 1 — Desktop)
+// ============================================================================
+
+export type GitAuthMode =
+  | { type: "system" }
+  | { type: "sshKey"; sshKeyId: string }
+  | { type: "httpsPat"; username?: string | null };
+
+export interface GitSyncConfig {
+  repoUrl: string;
+  branch: string;
+  subdir: string;
+  authMode: GitAuthMode;
+  readOnly: boolean;
+  autoPullOnLaunch: boolean;
+  autoSyncIntervalMins: number;
+  autoSyncOnChange?: boolean;
+}
+
+export interface FolderSyncConfig {
+  folderPath: string;
+  readOnly: boolean;
+  autoSyncOnLaunch: boolean;
+  autoSyncOnChange?: boolean;
+}
+
+export type WorkspaceSyncConfig =
+  | { kind: "localOnly" }
+  | ({ kind: "git" } & GitSyncConfig)
+  | ({ kind: "sharedFolder" } & FolderSyncConfig);
+
+export interface WorkspaceMeta {
+  id: string;
+  name: string;
+  remark: string;
+  icon?: string | null;
+  color?: string | null;
+  sync: WorkspaceSyncConfig;
+  createdDate: number;
+  updatedDate: number;
+}
+
+export interface WorkspacesStoreData {
+  activeWorkspaceId: string;
+  workspaces: WorkspaceMeta[];
+}
+
+export interface LocalAuthBinding {
+  user?: string | null;
+  authMethod?: string | null;
+  identityId?: string | null;
+  sshKeyId?: string | null;
+  identityFile?: string | null;
+  identityAgent?: string | null;
+  proxyProfileId?: string | null;
+}
+
+export interface LocalHostPrefs {
+  startupCommand: string;
+  envVars: string;
+  showStatus: boolean;
+  selectedNetworkInterface?: string | null;
+  selectedVolumeDevice?: string | null;
+  pinned: boolean;
+  orphanedAt?: number | null;
+}
+
+export interface LocalPortForwardPrefs {
+  autoStart: boolean;
+  connectionProxyProfileId?: string | null;
+}
+
+export interface WorkspaceLocalBinding {
+  defaultAuth: LocalAuthBinding;
+  folders: Record<string, LocalAuthBinding>;
+  hosts: Record<string, LocalAuthBinding>;
+  hostPrefs: Record<string, LocalHostPrefs>;
+  portForwardPrefs: Record<string, LocalPortForwardPrefs>;
+}
+
+export interface ActiveWorkspacePayload {
+  workspace: WorkspaceMeta;
+  hosts: HostEntry[];
+  resources: ResourcesStoreData;
+  bindings: WorkspaceLocalBinding;
+}
+
+export interface WorkspaceInviteConfig {
+  type: "ssh-box/workspace-invite";
+  version: 1;
+  name: string;
+  transport: "git";
+  repoUrl: string;
+  branch: string;
+  subdir: string;
+}
+
+export type SyncConflictKind =
+  | "machineField"
+  | "machineDelete"
+  | "machineNote"
+  | "topology"
+  | "snippet"
+  | "portForward"
+  | "layout"
+  | "manifestItem";
+
+export interface SyncConflict {
+  id: string;
+  kind: SyncConflictKind;
+  entityId: string;
+  entityName: string;
+  field?: string | null;
+  localPreview: string;
+  remotePreview: string;
+  allowKeepBothCopy: boolean;
+}
+
+export type SyncConflictResolutionChoice =
+  | "keepLocal"
+  | "takeRemote"
+  | "keepBothCopy";
+
+export interface SyncConflictResolution {
+  conflictId: string;
+  choice: SyncConflictResolutionChoice;
+}
+
+export interface SecretGuardFinding {
+  id: string;
+  file: string;
+  line: number;
+  ruleId: string;
+  maskedPreview: string;
+}
+
+export interface SyncSummary {
+  pulled: number;
+  pushed: number;
+  autoMerged: number;
+  deleted: number;
+}
+
+export interface SyncWorkspaceResult {
+  status: "synced" | "conflict" | "secretBlocked";
+  summary: SyncSummary;
+  warnings: string[];
+  conflicts: SyncConflict[];
+  secretFindings: SecretGuardFinding[];
+}
+
+export interface TransportTestResult {
+  ok: boolean;
+  message: string;
+  latencyMs: number;
+  writable: boolean;
+  emptyRemote: boolean;
+}
+
+export interface WorkspaceSyncStatus {
+  pendingChanges: number;
+  localHash: string;
+  readOnly: boolean;
 }

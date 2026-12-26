@@ -1,6 +1,19 @@
-import type { HostEntry, MachineTag, ServerMetrics } from "../types.ts";
+import type {
+  HostEntry,
+  MachineTag,
+  ServerMetrics,
+  TelemetryStatusEvent,
+} from "../types.ts";
 
-export type FleetMachineStatus = "hot" | "live" | "connecting" | "standby";
+export type FleetMachineStatus =
+  | "hot"
+  | "live"
+  | "connecting"
+  | "offline"
+  | "auth_error"
+  | "missing_auth"
+  | "unsupported"
+  | "standby";
 export type FleetStatusFilter = "all" | "live" | "hot" | "standby" | "pinned";
 export type FleetSortBy = "smart" | "cpu" | "ram" | "disk" | "net" | "name";
 export type FleetGroupBy = "folder" | "status" | "none";
@@ -14,7 +27,6 @@ export const HOT_THRESHOLDS = {
 
 export interface FleetMachineRow {
   id: string;
-  isLocal: boolean;
   name: string;
   subtitle: string;
   hostObj: HostEntry | null;
@@ -24,6 +36,7 @@ export interface FleetMachineRow {
   hasNote: boolean;
   autoUpdate: boolean;
   metrics?: ServerMetrics;
+  telemetryStatus?: TelemetryStatusEvent;
   cpuPct: number;
   ramPct: number;
   diskPct: number;
@@ -40,6 +53,7 @@ export interface FleetSummary {
   healthyLiveCount: number;
   hotCount: number;
   connectingCount: number;
+  issueCount: number;
   standbyCount: number;
   pinnedCount: number;
   avgCpuPct: number;
@@ -94,6 +108,7 @@ function computeRamPercent(metrics: ServerMetrics | undefined): number {
 export function classifyMachineStatus(
   autoUpdate: boolean,
   metrics: ServerMetrics | undefined,
+  telemetryStatus?: TelemetryStatusEvent,
 ): {
   status: FleetMachineStatus;
   isHot: boolean;
@@ -113,8 +128,16 @@ export function classifyMachineStatus(
     };
   }
   if (!metrics) {
+    const state = telemetryStatus?.state;
+    const mappedStatus: FleetMachineStatus =
+      state === "offline" ||
+      state === "auth_error" ||
+      state === "missing_auth" ||
+      state === "unsupported"
+        ? state
+        : "connecting";
     return {
-      status: "connecting",
+      status: mappedStatus,
       isHot: false,
       hotReasons: [],
       cpuPct: 0,
@@ -145,46 +168,20 @@ export function classifyMachineStatus(
 export function buildFleetRows(params: {
   hosts: HostEntry[];
   metricsMap: Record<string, ServerMetrics>;
-  localMonitorEnabled: boolean;
+  telemetryStatusMap?: Record<string, TelemetryStatusEvent>;
   pinnedIds: Set<string>;
 }): FleetMachineRow[] {
-  const { hosts, metricsMap, localMonitorEnabled, pinnedIds } = params;
+  const { hosts, metricsMap, telemetryStatusMap = {}, pinnedIds } = params;
 
-  const localMetrics = localMonitorEnabled ? metricsMap["local"] : undefined;
-  const localState = classifyMachineStatus(localMonitorEnabled, localMetrics);
-  const localRow: FleetMachineRow = {
-    id: "local",
-    isLocal: true,
-    name: "Localhost",
-    subtitle: localMetrics?.osName || "macOS",
-    hostObj: null,
-    group: "Local",
-    tags: [],
-    remark: "",
-    hasNote: false,
-    autoUpdate: localMonitorEnabled,
-    metrics: localMetrics,
-    cpuPct: localState.cpuPct,
-    ramPct: localState.ramPct,
-    diskPct: localState.diskPct,
-    netTotalKbps: localMetrics
-      ? Math.max(0, localMetrics.netTxKbps) + Math.max(0, localMetrics.netRxKbps)
-      : 0,
-    status: localState.status,
-    isHot: localState.isHot,
-    hotReasons: localState.hotReasons,
-    pinned: pinnedIds.has("local"),
-  };
-
-  const remoteRows: FleetMachineRow[] = hosts.map((host) => {
+  return hosts.map((host) => {
     const autoUpdate = host.showStatus !== false;
     const m = autoUpdate ? metricsMap[host.id] : undefined;
-    const state = classifyMachineStatus(autoUpdate, m);
+    const telemetryStatus = autoUpdate ? telemetryStatusMap[host.id] : undefined;
+    const state = classifyMachineStatus(autoUpdate, m, telemetryStatus);
     const noteText = (host.note ?? "").trim();
 
     return {
       id: host.id,
-      isLocal: false,
       name: host.alias || host.hostname,
       subtitle: `${host.user}@${host.hostname}:${host.port}`,
       hostObj: host,
@@ -194,6 +191,7 @@ export function buildFleetRows(params: {
       hasNote: noteText.length > 0,
       autoUpdate,
       metrics: m,
+      telemetryStatus,
       cpuPct: state.cpuPct,
       ramPct: state.ramPct,
       diskPct: state.diskPct,
@@ -206,14 +204,13 @@ export function buildFleetRows(params: {
       pinned: pinnedIds.has(host.id),
     };
   });
-
-  return [localRow, ...remoteRows];
 }
 
 export function computeFleetSummary(rows: FleetMachineRow[]): FleetSummary {
   let healthyLiveCount = 0;
   let hotCount = 0;
   let connectingCount = 0;
+  let issueCount = 0;
   let standbyCount = 0;
   let pinnedCount = 0;
   let reportingCount = 0;
@@ -227,7 +224,14 @@ export function computeFleetSummary(rows: FleetMachineRow[]): FleetSummary {
     if (row.status === "hot") hotCount += 1;
     else if (row.status === "live") healthyLiveCount += 1;
     else if (row.status === "connecting") connectingCount += 1;
-    else standbyCount += 1;
+    else if (
+      row.status === "offline" ||
+      row.status === "auth_error" ||
+      row.status === "missing_auth" ||
+      row.status === "unsupported"
+    ) {
+      issueCount += 1;
+    } else standbyCount += 1;
 
     if (row.metrics) {
       reportingCount += 1;
@@ -245,6 +249,7 @@ export function computeFleetSummary(rows: FleetMachineRow[]): FleetSummary {
     healthyLiveCount,
     hotCount,
     connectingCount,
+    issueCount,
     standbyCount,
     pinnedCount,
     avgCpuPct: reportingCount > 0 ? cpuSum / reportingCount : 0,
@@ -288,15 +293,22 @@ export function filterAndSortFleetRows(
     } else if (statusFilter === "hot") {
       if (row.status !== "hot") return false;
     } else if (statusFilter === "standby") {
-      if (row.status !== "standby" && row.status !== "connecting") return false;
+      if (
+        row.status !== "standby" &&
+        row.status !== "connecting" &&
+        row.status !== "offline" &&
+        row.status !== "auth_error" &&
+        row.status !== "missing_auth" &&
+        row.status !== "unsupported"
+      ) {
+        return false;
+      }
     } else if (statusFilter === "pinned") {
       if (!row.pinned) return false;
     }
 
     if (folderFilter && folderFilter !== "ALL") {
-      if (folderFilter === "Local") {
-        if (!row.isLocal) return false;
-      } else if (row.isLocal || !matchesFolderPrefix(row.group, folderFilter)) {
+      if (!matchesFolderPrefix(row.group, folderFilter)) {
         return false;
       }
     }
@@ -331,7 +343,6 @@ export function filterAndSortFleetRows(
     if (sortBy === "smart") {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       if (a.autoUpdate !== b.autoUpdate) return a.autoUpdate ? -1 : 1;
-      if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
       const nameDiff = compareNaturalName(a.name, b.name);
       if (nameDiff !== 0) return nameDiff;
       return a.id.localeCompare(b.id);
@@ -412,6 +423,10 @@ export function groupFleetRows(
       { key: "hot", label: "Needs Attention" },
       { key: "live", label: "Live Telemetry" },
       { key: "connecting", label: "Connecting" },
+      { key: "offline", label: "Offline" },
+      { key: "auth_error", label: "Auth Failed" },
+      { key: "missing_auth", label: "Auth Required" },
+      { key: "unsupported", label: "Monitor Unsupported" },
       { key: "standby", label: "Standby / Monitor Off" },
     ];
     const buckets = new Map<FleetMachineStatus, FleetMachineRow[]>();
@@ -454,8 +469,6 @@ export function groupFleetRows(
   );
 
   sections.sort((a, b) => {
-    if (a.label === "Local" && b.label !== "Local") return -1;
-    if (b.label === "Local" && a.label !== "Local") return 1;
     const aHasMonitored = a.rows.some((r) => r.autoUpdate);
     const bHasMonitored = b.rows.some((r) => r.autoUpdate);
     if (aHasMonitored !== bHasMonitored) return aHasMonitored ? -1 : 1;

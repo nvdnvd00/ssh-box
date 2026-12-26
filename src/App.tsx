@@ -12,7 +12,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Code2,
-  Container,
   Download,
   HardDrive,
   Home,
@@ -2556,10 +2555,15 @@ export default function App() {
   const isTopologyView =
     workspaceView === "resources" && resourceSubTab === "topology";
 
+  const isHubDockerView =
+    workspaceView === "dashboard" &&
+    inspectedHostId !== null &&
+    machineDetailTab === "docker";
+
   const aiDrawerAllowed =
     (workspaceView === "terminal" && Boolean(activeLeaf)) ||
-    (workspaceView === "resources" &&
-      (resourceSubTab === "docker" || resourceSubTab === "topology"));
+    isHubDockerView ||
+    isTopologyView;
 
   const isAiTuiMode = appSettings.aiPreferredMode === "tui";
 
@@ -2629,12 +2633,16 @@ export default function App() {
       : "Local";
 
   const currentAiContext = useMemo<AgentActiveContext>(() => {
+    const hubDockerHost =
+      isHubDockerView && inspectedHostId
+        ? hosts.find((h) => h.id === inspectedHostId) ?? null
+        : null;
     const containerHost =
       aiActiveContainer?.hostId &&
       aiActiveContainer.hostId !== "local" &&
       (workspaceView !== "terminal" || effectiveAiLeaf?.kind !== "ssh")
         ? hosts.find((h) => h.id === aiActiveContainer.hostId) ?? null
-        : null;
+        : hubDockerHost;
     const activeTags = containerHost
       ? containerHost.tags ?? []
       : effectiveAiLeaf?.kind === "ssh" && effectiveAiLeaf.host?.tags
@@ -2676,6 +2684,8 @@ export default function App() {
     hosts,
     workspaceView,
     isTopologyView,
+    isHubDockerView,
+    inspectedHostId,
     effectiveAiLeaf,
     effectiveAiHostId,
     effectiveAiMetrics,
@@ -2721,10 +2731,10 @@ export default function App() {
 
   const aiScopeKey = isTopologyView
     ? `topology:${topologyContext?.activeDiagram?.id || "empty"}`
-    : workspaceView === "resources" && resourceSubTab === "docker"
+    : isHubDockerView
       ? aiActiveContainer
         ? `docker:${aiActiveContainer.id}`
-        : "docker"
+        : `docker:${inspectedHostId}`
       : (effectiveAiLeaf?.paneId ?? "default");
 
   useEffect(() => {
@@ -2819,11 +2829,6 @@ export default function App() {
       icon: <HardDrive className="w-4 h-4 text-amber-400" />,
     },
     {
-      id: "docker",
-      label: t.navDocker,
-      icon: <Container className="w-4 h-4 text-cyan-400" />,
-    },
-    {
       id: "sessionLogs",
       label: t.navSessionLogs,
       icon: <ScrollText className="w-4 h-4 text-sky-400" />,
@@ -2882,7 +2887,6 @@ export default function App() {
         connectionProxyProfiles: t.navProxyProfiles,
         portForwarding: t.navPortForwarding,
         snippets: t.navSnippets,
-        docker: t.navDocker,
         sftp: t.navSftp,
         sessionLogs: t.navSessionLogs,
       };
@@ -3847,10 +3851,27 @@ export default function App() {
               }}
               onOpenDockerManager={(hostId) =>
                 navigateTo(
-                  { view: "resources", subTab: "docker", hostId },
+                  { view: "dashboard", hostId, tab: "docker" },
                   "jump",
                 )
               }
+              onOpenCommandTab={handleOpenCommandTab}
+              onActiveDockerContainerChange={setAiActiveContainer}
+              onDiagnoseDockerWithAi={(payload) => {
+                setAiActiveContainer({
+                  id: payload.containerId,
+                  name: payload.containerName,
+                  hostId: payload.hostId,
+                });
+                setTelemetryDrawerOpen(false);
+                setNoteDrawerOpen(false);
+                setAiDrawerOpen(true);
+                aiPromptSeqRef.current += 1;
+                setAiPendingPrompt({
+                  id: aiPromptSeqRef.current,
+                  text: `Diagnose Docker container "${payload.containerName}" (${payload.containerId}) on host "${payload.hostId}". Please call read_docker_logs to inspect recent logs and explain any errors.`,
+                });
+              }}
               onOpenSftpManager={(hostId) =>
                 navigateTo(
                   { view: "resources", subTab: "sftp", hostId },
@@ -3929,12 +3950,10 @@ export default function App() {
                       hideSidebar={true}
                       openCreateMachineSignal={openCreateMachineSignal}
                       returnLabel={
-                        resourceSubTab === "sftp" || resourceSubTab === "docker"
-                          ? contextualReturnLabel
-                          : null
+                        resourceSubTab === "sftp" ? contextualReturnLabel : null
                       }
                       returnTooltip={
-                        resourceSubTab === "sftp" || resourceSubTab === "docker"
+                        resourceSubTab === "sftp"
                           ? contextualReturnTooltip
                           : undefined
                       }
@@ -3947,7 +3966,7 @@ export default function App() {
                       }
                       onOpenDocker={(hostId) =>
                         navigateTo(
-                          { view: "resources", subTab: "docker", hostId },
+                          { view: "dashboard", hostId, tab: "docker" },
                           "jump",
                         )
                       }
@@ -3994,7 +4013,6 @@ export default function App() {
                         )
                       }
                       onOpenLocalTerminal={openLocalTab}
-                      onOpenCommandTab={handleOpenCommandTab}
                       onRunSnippetInActivePane={handleRunSnippetInActivePane}
                       onToggleHighlights={() =>
                         handleUpdateAppSettings((prev) => ({
@@ -4002,21 +4020,6 @@ export default function App() {
                           highlightRulesEnabled: !prev.highlightRulesEnabled,
                         }))
                       }
-                      onDiagnoseDockerWithAi={(payload) => {
-                        setAiActiveContainer({
-                          id: payload.containerId,
-                          name: payload.containerName,
-                          hostId: payload.hostId,
-                        });
-                        setTelemetryDrawerOpen(false);
-                        setNoteDrawerOpen(false);
-                        setAiDrawerOpen(true);
-                        aiPromptSeqRef.current += 1;
-                        setAiPendingPrompt({
-                          id: aiPromptSeqRef.current,
-                          text: `Diagnose Docker container "${payload.containerName}" (${payload.containerId}) on host "${payload.hostId}". Please call read_docker_logs to inspect recent logs and explain any errors.`,
-                        });
-                      }}
                     />
                   </div>
                 </>
@@ -4158,15 +4161,18 @@ export default function App() {
               rxHistory={rxHistoryMap[activeTerminalHostId] ?? []}
               txHistory={txHistoryMap[activeTerminalHostId] ?? []}
               onClose={() => setTelemetryDrawerOpen(false)}
-              onOpenDockerPanel={() =>
-                navigateTo(
-                  {
-                    view: "resources",
-                    subTab: "docker",
-                    hostId: activeTerminalHostId || undefined,
-                  },
-                  "jump",
-                )
+              onOpenDockerPanel={
+                activeTerminalHostId && activeTerminalHostId !== "local"
+                  ? () =>
+                      navigateTo(
+                        {
+                          view: "dashboard",
+                          hostId: activeTerminalHostId,
+                          tab: "docker",
+                        },
+                        "jump",
+                      )
+                  : undefined
               }
             />
             <MachineNoteDrawer

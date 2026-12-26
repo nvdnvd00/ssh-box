@@ -357,7 +357,6 @@ export type TabResources =
   | "connectionProxyProfiles"
   | "portForwarding"
   | "snippets"
-  | "docker"
   | "sftp"
   | "sessionLogs";
 
@@ -384,7 +383,7 @@ export interface PaneDisconnectedEvent {
   exitStatus?: number | null;
 }
 
-export type MachineDetailTab = "monitor" | "security" | "packages";
+export type MachineDetailTab = "monitor" | "docker" | "security" | "packages";
 export type SecuritySectionTab = "ssh" | "firewall" | "access";
 
 export type HostOs = "linux" | "macos" | "windows";
@@ -594,7 +593,6 @@ export type ResourceDisplayStyle = "grid" | "list";
 export type DashboardDisplayStyle = "grid" | "compact" | "list";
 export type ResourceSortStyle = "name" | "date";
 export type DockerPanelTab =
-  | "overview"
   | "containers"
   | "compose"
   | "images"
@@ -765,12 +763,59 @@ export interface DockerContainerItem {
   ports: string;
   createdAt: string;
   command: string;
+  composeProject?: string;
+  composeService?: string;
   cpuPerc: string;
   memUsage: string;
   memPerc: string;
   netIo: string;
   blockIo: string;
   pids: string;
+}
+
+export interface DockerPortBinding {
+  containerPort: string;
+  hostIp: string;
+  hostPort: string;
+}
+
+export interface DockerEnvVar {
+  key: string;
+  value: string;
+}
+
+export interface DockerMountItem {
+  mountType: string;
+  source: string;
+  destination: string;
+  mode: string;
+  rw: boolean;
+  name: string;
+}
+
+export interface DockerNetworkAttachment {
+  name: string;
+  ipAddress: string;
+  gateway: string;
+  macAddress: string;
+  aliases: string[];
+}
+
+export interface DockerContainerDetail {
+  id: string;
+  name: string;
+  image: string;
+  created: string;
+  stateStatus: string;
+  healthStatus?: string | null;
+  restartPolicy: string;
+  entrypoint: string[];
+  cmd: string[];
+  workingDir: string;
+  ports: DockerPortBinding[];
+  env: DockerEnvVar[];
+  mounts: DockerMountItem[];
+  networks: DockerNetworkAttachment[];
 }
 
 export interface DockerComposeItem {
@@ -803,6 +848,8 @@ export interface DockerNetworkItem {
 
 export interface DockerFullSnapshot {
   installed: boolean;
+  daemonRunning?: boolean;
+  daemonError?: string | null;
   serverVersion: string;
   os: string;
   arch: string;

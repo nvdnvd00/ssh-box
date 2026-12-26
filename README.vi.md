@@ -175,7 +175,7 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
   <tr>
     <td width="50%" valign="top">
       <h4>📊 Giám sát Live &amp; Quản lý Docker</h4>
-      <p>Theo dõi tải CPU từng nhân, RAM &amp; Swap, ổ đĩa, tốc độ mạng RX/TX, nhiệt độ CPU và top tiến trình. Quản lý container/image và xem stream log Docker trực tiếp (<code>-f</code>, timestamps, lọc, tìm kiếm, tải <code>.log</code>).</p>
+      <p>Theo dõi tải CPU từng nhân, RAM &amp; Swap, ổ đĩa, tốc độ mạng RX/TX, nhiệt độ CPU và top tiến trình. Quản lý Docker ngay trong <strong>Machine Detail Hub</strong> của từng máy SSH với bảng gọn / thẻ, tìm kiếm, nhóm <strong>Compose stack</strong>, ngăn <strong>Container Inspect</strong> (đầy đủ ports, mounts, networks và biến môi trường tự che bí mật), stream log trực tiếp (<code>-f</code>, timestamps, lọc, tìm kiếm, tải <code>.log</code>), shell container và hộp thoại xác nhận khi xoá/dọn dẹp.</p>
       <h4>🛡️ Cấu hình máy chủ an toàn (Machine Detail Hub)</h4>
       <p>Tích hợp trực tiếp trong <strong>Machine Detail Hub</strong> của từng máy bên cạnh tab <strong>Giám sát</strong>: tab <strong>Bảo mật</strong> gom <strong>Đăng nhập SSH</strong>, <strong>Tường lửa</strong> và <strong>Tài khoản &amp; Khoá</strong> với thẻ trạng thái trực tiếp và mở khoá <code>sudo</code> thống nhất; tab <strong>Gói phần mềm</strong> nhúng sẵn <strong>Tool Installer</strong> theo máy. Mọi thay đổi đều xem trước diff <code>cũ → mới</code> kèm kiểm tra kết nối và tự hoàn tác chống khoá.</p>
     </td>

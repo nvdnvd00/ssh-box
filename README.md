@@ -175,7 +175,7 @@ Instead of juggling a terminal emulator, an SFTP client, a monitoring tool, a di
   <tr>
     <td width="50%" valign="top">
       <h4>📊 Live Monitoring &amp; Docker Control</h4>
-      <p>Track per-core CPU load, RAM &amp; Swap, Disk usage, live RX/TX speeds, CPU temperature, and top processes. Manage containers and images, and stream live Docker logs (<code>-f</code>, timestamps, search, filter, download <code>.log</code>).</p>
+      <p>Track per-core CPU load, RAM &amp; Swap, Disk usage, live RX/TX speeds, CPU temperature, and top processes. Manage Docker directly inside each SSH host's <strong>Machine Detail Hub</strong> with compact table/card views, search, <strong>Compose stack</strong> grouping, a <strong>Container Inspect</strong> drawer (full ports, mounts, networks, and secret-masked env vars), live logs (<code>-f</code>, timestamps, search, download <code>.log</code>), container shell, and safe remove/prune confirmations.</p>
       <h4>🛡️ Safe Server Config (Machine Detail Hub)</h4>
       <p>Integrated directly into each host's <strong>Machine Detail Hub</strong> alongside <strong>Monitor</strong>: the <strong>Security</strong> tab combines <strong>SSH Login</strong>, <strong>Firewall</strong>, and <strong>Users &amp; SSH Keys</strong> with live status cards and a unified <code>sudo</code> unlock, while the <strong>Packages</strong> tab embeds the host-scoped <strong>Tool Installer</strong>. Every change previews an <code>old → new</code> diff with connectivity checks and automatic anti-lockout rollback.</p>
     </td>

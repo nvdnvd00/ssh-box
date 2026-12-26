@@ -4,23 +4,18 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpDown,
-  Box,
   Check,
   Code2,
-  Container,
   Copy,
   Edit3,
   FileKey,
   Globe,
-  HardDrive,
   HeartPulse,
   History,
   KeyRound,
   Laptop,
   LayoutGrid,
-  Layers,
   List,
-  Network,
   Package,
   Play,
   Plus,
@@ -41,8 +36,6 @@ import {
 import {
   BulkHostPatch,
   ConnectionProxyProfile,
-  DockerFullSnapshot,
-  DockerPanelTab,
   HostEntry,
   IdentityItem,
   KnownHostEntry,
@@ -65,7 +58,6 @@ import {
   folderMatchesFilter,
   normalizeFolderPath,
 } from "../utils/hostFolders";
-import { DockerLogsModal } from "./DockerLogsModal";
 import { BulkEditHostsModal } from "./BulkEditHostsModal";
 import { AppSettingsConfig } from "../themes";
 import {
@@ -74,7 +66,6 @@ import {
   interpolateSnippetVariables,
 } from "../i18n";
 import { SelectField } from "./SelectField";
-import { NavReturnPill } from "./NavReturnPill";
 import { SftpWorkspace } from "./SftpWorkspace";
 import { SessionLogsWorkspace } from "./SessionLogsWorkspace";
 import { MachineNotePanel } from "./MachineNotePanel";
@@ -117,19 +108,8 @@ interface ResourcesWorkspaceProps {
   onOpenSecurity?: (hostId: string) => void;
   onOpenPackages?: (hostId: string) => void;
   onOpenLocalTerminal?: () => void;
-  onOpenCommandTab?: (
-    hostId: string,
-    title: string,
-    startupCommand: string,
-  ) => void;
   onRunSnippetInActivePane?: (code: string, snippetName?: string) => void;
   onToggleHighlights?: () => void;
-  onDiagnoseDockerWithAi?: (payload: {
-    hostId: string;
-    containerId: string;
-    containerName: string;
-    recentLines: string;
-  }) => void;
 }
 
 const TAG_PALETTE = [
@@ -183,10 +163,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   onOpenSecurity,
   onOpenPackages,
   onOpenLocalTerminal,
-  onOpenCommandTab,
   onRunSnippetInActivePane,
   onToggleHighlights,
-  onDiagnoseDockerWithAi,
 }) => {
   const t = getI18n(appSettings?.language);
   const [activeSubTab, setActiveSubTab] = useState<TabResources>(initialTab);
@@ -244,9 +222,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     },
     [onSaveHostNote, onRefreshHosts],
   );
-  const [dockerStateFilter, setDockerStateFilter] = useState<
-    "all" | "running" | "stopped" | "paused"
-  >("all");
 
   useEffect(() => {
     if (initialTab) {
@@ -374,45 +349,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   const [batchMachineIds, setBatchMachineIds] = useState<string[]>([]);
   const [batchGroupNames, setBatchGroupNames] = useState<string[]>([]);
   const [runningBatch, setRunningBatch] = useState(false);
-
-  // Docker state
-  const [dockerHostId, setDockerHostId] = useState<string>(
-    activeHostId || "local",
-  );
-  useEffect(() => {
-    if (activeHostId) {
-      setDockerHostId(activeHostId);
-    }
-  }, [activeHostId]);
-  const [dockerTab, setDockerTab] = useState<DockerPanelTab>("overview");
-  const [dockerSnap, setDockerSnap] = useState<DockerFullSnapshot | null>(null);
-  const [dockerLoading, setDockerLoading] = useState(false);
-  const [dockerLogsTarget, setDockerLogsTarget] = useState<{
-    containerId: string;
-    containerName: string;
-    running: boolean;
-  } | null>(null);
-
-  const loadDockerSnapshot = useCallback(async (targetHostId: string) => {
-    setDockerLoading(true);
-    setErrorBanner(null);
-    try {
-      const snap = await invoke<DockerFullSnapshot>("fetch_docker_snapshot", {
-        hostId: targetHostId,
-      });
-      setDockerSnap(snap);
-    } catch (err) {
-      setErrorBanner(String(err));
-    } finally {
-      setDockerLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (activeSubTab === "docker") {
-      loadDockerSnapshot(dockerHostId);
-    }
-  }, [activeSubTab, dockerHostId, loadDockerSnapshot]);
 
   // Keep tunnel health, RTT latency, and auto-reconnect attempts live while viewing Port Forwarding
   const hasActivePfRules = useMemo(
@@ -1184,36 +1120,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     }
   };
 
-  const handleDockerAction = async (
-    scope: string,
-    action: string,
-    target: string,
-  ) => {
-    setDockerLoading(true);
-    setErrorBanner(null);
-    try {
-      const snap = await invoke<DockerFullSnapshot>("docker_action", {
-        hostId: dockerHostId,
-        scope,
-        action,
-        target,
-      });
-      setDockerSnap(snap);
-    } catch (err) {
-      setErrorBanner(String(err));
-    } finally {
-      setDockerLoading(false);
-    }
-  };
-
-  const handleOpenDockerLogs = (
-    containerId: string,
-    containerName: string,
-    running: boolean,
-  ) => {
-    setDockerLogsTarget({ containerId, containerName, running });
-  };
-
   const navItems: {
     id: TabResources;
     label: string;
@@ -1255,11 +1161,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
       label: "Snippets",
       count: resources.snippets.length,
       icon: <Code2 className="w-4 h-4" />,
-    },
-    {
-      id: "docker",
-      label: "Docker",
-      icon: <Container className="w-4 h-4" />,
     },
     {
       id: "sessionLogs",
@@ -1362,8 +1263,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {activeSubTab !== "docker" && (
-              <>
                 <button
                   type="button"
                   onClick={onRefreshHosts}
@@ -1411,8 +1310,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                     <List className="w-3.5 h-3.5" />
                   </button>
                 </div>
-              </>
-            )}
 
             {/* Context-specific primary buttons */}
             {activeSubTab === "identities" && (
@@ -1684,12 +1581,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                 setActiveSubTab("sftp");
               }}
               onOpenDocker={(hostId) => {
-                if (onOpenDocker) {
-                  onOpenDocker(hostId);
-                  return;
-                }
-                setDockerHostId(hostId);
-                setActiveSubTab("docker");
+                onOpenDocker?.(hostId);
               }}
               onOpenSecurity={onOpenSecurity}
               onOpenPackages={onOpenPackages}
@@ -2531,715 +2423,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                     );
                   })}
                 </div>
-              )}
-            </div>
-          )}
-
-          {/* 7. DOCKER PANEL TAB */}
-          {activeSubTab === "docker" && (
-            <div className="space-y-4">
-              {/* Target Host Selector + Docker Sub-Tabs */}
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-card border border-border">
-                <div className="flex items-center gap-2.5">
-                  {returnLabel && onBack && (
-                    <>
-                      <NavReturnPill
-                        label={returnLabel}
-                        tooltip={returnTooltip}
-                        onBack={onBack}
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="hidden sm:block w-px h-5 bg-border/70 shrink-0"
-                      />
-                    </>
-                  )}
-                  <Container className="w-4 h-4 text-sky-400" />
-                  <span className="text-xs font-medium text-muted-foreground">
-                    Target Host:
-                  </span>
-                  <div className="w-64">
-                    <SelectField
-                      value={dockerHostId}
-                      onChange={(val) => {
-                        setDockerHostId(val);
-                        onSelectToolHost?.(val);
-                      }}
-                      options={[
-                        {
-                          value: "local",
-                          label: "Local Machine (localhost)",
-                        },
-                        ...hosts.map((h) => ({
-                          value: h.id,
-                          label: `${h.alias} (${h.user}@${h.hostname})`,
-                        })),
-                      ]}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => loadDockerSnapshot(dockerHostId)}
-                    className="h-[38px] w-[38px] inline-flex items-center justify-center rounded-[10px] bg-secondary hover:bg-accent border border-border text-muted-foreground hover:text-foreground cursor-pointer"
-                    title="Refresh Docker Status"
-                  >
-                    <RefreshCw
-                      className={`w-4 h-4 ${
-                        dockerLoading ? "animate-spin text-primary" : ""
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  {(
-                    [
-                      ["overview", "Overview", Layers],
-                      ["containers", "Containers", Box],
-                      ["compose", "Compose", Package],
-                      ["images", "Images", HardDrive],
-                      ["volumes", "Volumes", HardDrive],
-                      ["networks", "Networks", Network],
-                    ] as const
-                  ).map(([id, label, Icon]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setDockerTab(id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
-                        dockerTab === id
-                          ? "bg-primary/15 text-primary border border-primary/35"
-                          : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {!dockerSnap || !dockerSnap.installed ? (
-                <div className="p-12 rounded-2xl bg-card border border-border text-center text-xs text-muted-foreground">
-                  {dockerLoading
-                    ? "Querying Docker engine..."
-                    : "Docker is not installed or daemon is not running on this machine."}
-                </div>
-              ) : (
-                <>
-                  {dockerTab === "overview" && (
-                    <div className="space-y-4">
-                      {/* Engine Connected Banner */}
-                      <div className="p-4 rounded-2xl bg-card border border-border flex flex-wrap items-center justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                            <Container className="w-5 h-5" />
-                          </div>
-                          <div>
-                            <div className="text-sm font-bold text-foreground flex items-center gap-2">
-                              <span>Docker Engine Connected</span>
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-mono">
-                                v{dockerSnap.serverVersion}
-                              </span>
-                            </div>
-                            <div className="text-xs text-muted-foreground mt-0.5">
-                              {dockerSnap.os} • {dockerSnap.arch}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* 4 Summary Metric Cards */}
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
-                        <div className="p-4 rounded-2xl bg-card border border-border flex items-center justify-between">
-                          <div>
-                            <div className="text-2xl font-bold font-mono text-foreground">
-                              {dockerSnap.totalContainers}
-                            </div>
-                            <div className="text-xs text-muted-foreground mt-0.5">
-                              Containers
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-sky-500/15 text-sky-400">
-                            <Box className="w-5 h-5" />
-                          </div>
-                        </div>
-
-                        <div className="p-4 rounded-2xl bg-card border border-border flex items-center justify-between">
-                          <div>
-                            <div className="text-2xl font-bold font-mono text-emerald-400">
-                              {dockerSnap.runningContainers}
-                            </div>
-                            <div className="text-xs text-muted-foreground mt-0.5">
-                              Running
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-emerald-500/15 text-emerald-400">
-                            <Play className="w-5 h-5" />
-                          </div>
-                        </div>
-
-                        <div className="p-4 rounded-2xl bg-card border border-border flex items-center justify-between">
-                          <div>
-                            <div className="text-2xl font-bold font-mono text-violet-400">
-                              {dockerSnap.images.length}
-                            </div>
-                            <div className="text-xs text-muted-foreground mt-0.5">
-                              Images
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-violet-500/15 text-violet-400">
-                            <Layers className="w-5 h-5" />
-                          </div>
-                        </div>
-
-                        <div className="p-4 rounded-2xl bg-card border border-border flex items-center justify-between">
-                          <div>
-                            <div className="text-2xl font-bold font-mono text-amber-400">
-                              {dockerSnap.volumes.length}
-                            </div>
-                            <div className="text-xs text-muted-foreground mt-0.5">
-                              Volumes
-                            </div>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-amber-500/15 text-amber-400">
-                            <HardDrive className="w-5 h-5" />
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Container State Bar */}
-                      <div className="p-5 rounded-2xl bg-card border border-border space-y-3">
-                        <div className="text-xs font-semibold text-foreground">
-                          Container State
-                        </div>
-                        <div className="w-full h-3 rounded-full bg-secondary overflow-hidden flex">
-                          {dockerSnap.totalContainers > 0 && (
-                            <>
-                              <div
-                                className="h-full bg-emerald-500 transition-all"
-                                style={{
-                                  width: `${(dockerSnap.runningContainers / dockerSnap.totalContainers) * 100}%`,
-                                }}
-                              />
-                              <div
-                                className="h-full bg-amber-400 transition-all"
-                                style={{
-                                  width: `${(dockerSnap.pausedContainers / dockerSnap.totalContainers) * 100}%`,
-                                }}
-                              />
-                              <div
-                                className="h-full bg-rose-500 transition-all"
-                                style={{
-                                  width: `${(dockerSnap.stoppedContainers / dockerSnap.totalContainers) * 100}%`,
-                                }}
-                              />
-                            </>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-6 text-xs text-muted-foreground">
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                            Running: {dockerSnap.runningContainers}
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-                            Stopped: {dockerSnap.stoppedContainers}
-                          </span>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
-                            Paused: {dockerSnap.pausedContainers}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {dockerTab === "containers" && (
-                    <div className="space-y-4">
-                      {/* State Filter Pills */}
-                      <div className="flex items-center gap-2">
-                        {(
-                          [
-                            ["all", `All (${dockerSnap.containers.length})`],
-                            [
-                              "running",
-                              `Running (${dockerSnap.runningContainers})`,
-                            ],
-                            [
-                              "stopped",
-                              `Stopped (${dockerSnap.stoppedContainers})`,
-                            ],
-                            [
-                              "paused",
-                              `Paused (${dockerSnap.pausedContainers})`,
-                            ],
-                          ] as const
-                        ).map(([st, label]) => (
-                          <button
-                            key={st}
-                            type="button"
-                            onClick={() => setDockerStateFilter(st)}
-                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                              dockerStateFilter === st
-                                ? "bg-primary text-primary-foreground shadow-2xs"
-                                : "bg-secondary/80 text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
-                        {dockerSnap.containers
-                          .filter((c) => {
-                            if (dockerStateFilter === "all") return true;
-                            if (dockerStateFilter === "running")
-                              return c.state === "running";
-                            if (dockerStateFilter === "paused")
-                              return c.state === "paused";
-                            return (
-                              c.state !== "running" && c.state !== "paused"
-                            );
-                          })
-                          .map((c) => {
-                            const running = c.state === "running";
-                            const cpuNum = Math.min(
-                              100,
-                              Math.max(
-                                0,
-                                parseFloat(
-                                  (c.cpuPerc || "0").replace(/[^0-9.]/g, ""),
-                                ) || 0,
-                              ),
-                            );
-                            const memNum = Math.min(
-                              100,
-                              Math.max(
-                                0,
-                                parseFloat(
-                                  (c.memPerc || "0").replace(/[^0-9.]/g, ""),
-                                ) || 0,
-                              ),
-                            );
-                            const netParts = (c.netIo || "0B / 0B").split("/");
-                            const blockParts = (c.blockIo || "0B / 0B").split(
-                              "/",
-                            );
-                            const r = 24;
-                            const circ = 2 * Math.PI * r;
-
-                            return (
-                              <div
-                                key={c.id}
-                                className="p-4 rounded-2xl bg-card border border-border hover:border-primary/40 flex flex-col justify-between gap-4 transition-all shadow-2xs"
-                              >
-                                <div className="space-y-2">
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2">
-                                        <span
-                                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                                            running
-                                              ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]"
-                                              : "bg-zinc-500"
-                                          }`}
-                                        />
-                                        <span className="text-sm font-bold text-foreground truncate">
-                                          {c.name}
-                                        </span>
-                                      </div>
-                                      <div className="text-[11px] text-muted-foreground font-mono truncate mt-0.5 pl-4">
-                                        {c.image}
-                                      </div>
-                                    </div>
-                                    <span className="px-2 py-0.5 rounded-full bg-secondary text-[10px] font-mono text-muted-foreground shrink-0">
-                                      {c.status}
-                                    </span>
-                                  </div>
-
-                                  {c.ports && (
-                                    <div className="flex flex-wrap gap-1 pl-4">
-                                      {c.ports
-                                        .split(",")
-                                        .slice(0, 3)
-                                        .map((p, idx) => (
-                                          <span
-                                            key={idx}
-                                            className="px-2 py-0.5 rounded-md bg-primary/10 border border-primary/25 text-primary font-mono text-[10px]"
-                                          >
-                                            {p.trim()}
-                                          </span>
-                                        ))}
-                                    </div>
-                                  )}
-                                </div>
-
-                                {/* Circular CPU & RAM Gauges */}
-                                <div className="flex items-center justify-around py-2 border-y border-border/60">
-                                  <div className="flex flex-col items-center gap-1">
-                                    <div className="relative w-14 h-14 flex items-center justify-center">
-                                      <svg
-                                        width={56}
-                                        height={56}
-                                        className="-rotate-90"
-                                      >
-                                        <circle
-                                          cx={28}
-                                          cy={28}
-                                          r={r}
-                                          fill="transparent"
-                                          stroke="currentColor"
-                                          strokeWidth={5}
-                                          className="text-secondary"
-                                        />
-                                        <circle
-                                          cx={28}
-                                          cy={28}
-                                          r={r}
-                                          fill="transparent"
-                                          stroke="#22c55e"
-                                          strokeWidth={5}
-                                          strokeDasharray={circ}
-                                          strokeDashoffset={
-                                            circ - (cpuNum / 100) * circ
-                                          }
-                                          strokeLinecap="round"
-                                        />
-                                      </svg>
-                                      <span className="absolute text-[10px] font-bold font-mono">
-                                        {Math.round(cpuNum)}%
-                                      </span>
-                                    </div>
-                                    <span className="text-[10px] text-muted-foreground">
-                                      CPU
-                                    </span>
-                                  </div>
-
-                                  <div className="flex flex-col items-center gap-1">
-                                    <div className="relative w-14 h-14 flex items-center justify-center">
-                                      <svg
-                                        width={56}
-                                        height={56}
-                                        className="-rotate-90"
-                                      >
-                                        <circle
-                                          cx={28}
-                                          cy={28}
-                                          r={r}
-                                          fill="transparent"
-                                          stroke="currentColor"
-                                          strokeWidth={5}
-                                          className="text-secondary"
-                                        />
-                                        <circle
-                                          cx={28}
-                                          cy={28}
-                                          r={r}
-                                          fill="transparent"
-                                          stroke="#38bdf8"
-                                          strokeWidth={5}
-                                          strokeDasharray={circ}
-                                          strokeDashoffset={
-                                            circ - (memNum / 100) * circ
-                                          }
-                                          strokeLinecap="round"
-                                        />
-                                      </svg>
-                                      <span className="absolute text-[10px] font-bold font-mono">
-                                        {Math.round(memNum)}%
-                                      </span>
-                                    </div>
-                                    <span className="text-[10px] text-muted-foreground">
-                                      RAM
-                                    </span>
-                                  </div>
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
-                                  <div>
-                                    <div className="text-muted-foreground font-sans">
-                                      Network
-                                    </div>
-                                    <div className="text-emerald-400">
-                                      ↑ {(netParts[0] || "0B").trim()}
-                                    </div>
-                                    <div className="text-sky-400">
-                                      ↓ {(netParts[1] || "0B").trim()}
-                                    </div>
-                                  </div>
-                                  <div className="text-right">
-                                    <div className="text-muted-foreground font-sans">
-                                      Block IO
-                                    </div>
-                                    <div className="text-foreground">
-                                      R {(blockParts[0] || "0B").trim()}
-                                    </div>
-                                    <div className="text-foreground">
-                                      W {(blockParts[1] || "0B").trim()}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center justify-between pt-2 border-t border-border/60">
-                                  <div className="flex items-center gap-1.5">
-                                    {running ? (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleDockerAction(
-                                            "container",
-                                            "stop",
-                                            c.id,
-                                          )
-                                        }
-                                        className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold cursor-pointer transition-colors"
-                                      >
-                                        Stop
-                                      </button>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleDockerAction(
-                                            "container",
-                                            "start",
-                                            c.id,
-                                          )
-                                        }
-                                        className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold cursor-pointer transition-colors"
-                                      >
-                                        Start
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleDockerAction(
-                                          "container",
-                                          "restart",
-                                          c.id,
-                                        )
-                                      }
-                                      title="Restart Container"
-                                      className="p-1.5 rounded-xl bg-secondary hover:bg-accent text-foreground cursor-pointer"
-                                    >
-                                      <RotateCw className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleOpenDockerLogs(
-                                          c.id,
-                                          c.name,
-                                          running,
-                                        )
-                                      }
-                                      className="px-2.5 py-1.5 rounded-xl bg-secondary hover:bg-accent text-foreground text-xs font-medium cursor-pointer"
-                                    >
-                                      Logs
-                                    </button>
-                                    {/* Local shells are hidden on mobile, so is this */}
-                                    {running &&
-                                      onOpenCommandTab &&
-                                      (dockerHostId !== "local" ||
-                                        onOpenLocalTerminal) && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            onOpenCommandTab(
-                                              dockerHostId,
-                                              c.name,
-                                              // c.id is the hex --no-trunc ID, safe unquoted
-                                              `docker exec -it ${c.id} sh -c "command -v bash >/dev/null && exec bash || exec sh"`,
-                                            )
-                                          }
-                                          title="Open Shell in Container"
-                                          className="px-2.5 py-1.5 rounded-xl bg-secondary hover:bg-accent text-foreground text-xs font-medium cursor-pointer inline-flex items-center gap-1"
-                                        >
-                                          <Terminal className="w-3.5 h-3.5" />
-                                          Shell
-                                        </button>
-                                      )}
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleDockerAction(
-                                        "container",
-                                        "rm",
-                                        c.id,
-                                      )
-                                    }
-                                    title="Remove Container"
-                                    className="p-1.5 rounded-xl hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                      </div>
-                    </div>
-                  )}
-
-                  {dockerTab === "compose" && (
-                    <div className="space-y-2.5">
-                      {dockerSnap.composeProjects.map((proj) => (
-                        <div
-                          key={proj.name}
-                          className="p-3.5 rounded-2xl bg-card border border-border flex items-center justify-between"
-                        >
-                          <div>
-                            <div className="text-[13px] font-semibold text-foreground">
-                              {proj.name}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                              {proj.status} • {proj.configFiles}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleDockerAction("compose", "start", proj.name)
-                              }
-                              className="px-3 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-medium cursor-pointer"
-                            >
-                              Start
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleDockerAction(
-                                  "compose",
-                                  "restart",
-                                  proj.name,
-                                )
-                              }
-                              className="px-3 py-1 rounded-lg bg-secondary text-foreground text-xs font-medium cursor-pointer"
-                            >
-                              Restart
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleDockerAction("compose", "stop", proj.name)
-                              }
-                              className="px-3 py-1 rounded-lg bg-rose-500/15 text-rose-300 text-xs font-medium cursor-pointer"
-                            >
-                              Stop
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {dockerTab === "images" && (
-                    <div className="space-y-2.5">
-                      {dockerSnap.images.map((img) => (
-                        <div
-                          key={`${img.id}-${img.repository}-${img.tag}`}
-                          className="p-3.5 rounded-2xl bg-card border border-border flex items-center justify-between text-xs"
-                        >
-                          <div>
-                            <div className="font-semibold text-foreground">
-                              {img.repository}:{img.tag}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground">
-                              {img.id.slice(0, 12)} • {img.size} •{" "}
-                              {img.createdSince}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleDockerAction("image", "rm", img.id)
-                            }
-                            className="p-1.5 rounded-lg hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {dockerTab === "volumes" && (
-                    <div className="space-y-2.5">
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleDockerAction("volume", "prune", "")
-                          }
-                          className="px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-medium cursor-pointer"
-                        >
-                          Prune Unused Volumes
-                        </button>
-                      </div>
-                      {dockerSnap.volumes.map((v) => (
-                        <div
-                          key={v.name}
-                          className="p-3.5 rounded-2xl bg-card border border-border flex items-center justify-between text-xs"
-                        >
-                          <div>
-                            <div className="font-semibold text-foreground">
-                              {v.name}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground">
-                              {v.driver} • {v.mountpoint}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleDockerAction("volume", "rm", v.name)
-                            }
-                            className="p-1.5 rounded-lg hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {dockerTab === "networks" && (
-                    <div className="space-y-2.5">
-                      {dockerSnap.networks.map((n) => (
-                        <div
-                          key={n.id}
-                          className="p-3.5 rounded-2xl bg-card border border-border flex items-center justify-between text-xs"
-                        >
-                          <div>
-                            <div className="font-semibold text-foreground">
-                              {n.name}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground">
-                              {n.id.slice(0, 12)} • driver: {n.driver} • scope:{" "}
-                              {n.scope}
-                            </div>
-                          </div>
-                          {!["bridge", "host", "none"].includes(n.name) && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleDockerAction("network", "rm", n.id)
-                              }
-                              className="p-1.5 rounded-lg hover:bg-rose-500/20 text-muted-foreground hover:text-rose-400 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
               )}
             </div>
           )}
@@ -5228,26 +4411,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
             </form>
           </div>
         </div>
-      )}
-
-      {/* Docker Container Live Logs Modal */}
-      {dockerLogsTarget && (
-        <DockerLogsModal
-          hostId={dockerHostId}
-          containerId={dockerLogsTarget.containerId}
-          containerName={dockerLogsTarget.containerName}
-          initialFollow={dockerLogsTarget.running}
-          language={appSettings?.language}
-          onClose={() => setDockerLogsTarget(null)}
-          onDiagnoseWithAi={
-            onDiagnoseDockerWithAi
-              ? (payload) => {
-                  setDockerLogsTarget(null);
-                  onDiagnoseDockerWithAi(payload);
-                }
-              : undefined
-          }
-        />
       )}
 
       {/* Bulk Edit Hosts Modal */}

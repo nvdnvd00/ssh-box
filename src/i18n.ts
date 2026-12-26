@@ -20,8 +20,116 @@ export interface AppI18nStrings {
   navSftp: string;
   navTerminal: string;
   machineTabMonitor: string;
+  machineTabDocker: string;
   machineTabSecurity: string;
   machineTabPackages: string;
+  dockerTabContainers: string;
+  dockerTabCompose: string;
+  dockerTabImages: string;
+  dockerTabVolumes: string;
+  dockerTabNetworks: string;
+  dockerEngineLabel: string;
+  dockerStatusRunning: string;
+  dockerStatusStopped: string;
+  dockerStatusPaused: string;
+  dockerRefresh: string;
+  dockerAutoRefreshOff: string;
+  dockerAutoRefreshLabel: string;
+  dockerLoading: string;
+  dockerNotInstalledTitle: string;
+  dockerNotInstalledDesc: string;
+  dockerInstallInPackages: string;
+  dockerDaemonDownTitle: string;
+  dockerDaemonDownDesc: string;
+  dockerRetry: string;
+  dockerManageLink: string;
+  dockerSearchContainers: string;
+  dockerSearchCompose: string;
+  dockerSearchImages: string;
+  dockerSearchVolumes: string;
+  dockerSearchNetworks: string;
+  dockerFilterAll: string;
+  dockerGroupCompose: string;
+  dockerStandaloneGroup: string;
+  dockerViewTable: string;
+  dockerViewCards: string;
+  dockerClearFilter: string;
+  dockerNoContainers: string;
+  dockerNoCompose: string;
+  dockerNoImages: string;
+  dockerNoVolumes: string;
+  dockerNoNetworks: string;
+  dockerColName: string;
+  dockerColImage: string;
+  dockerColPorts: string;
+  dockerColResources: string;
+  dockerColActions: string;
+  dockerColStatus: string;
+  dockerColContainers: string;
+  dockerColConfigFiles: string;
+  dockerColId: string;
+  dockerColSize: string;
+  dockerColCreated: string;
+  dockerColUsage: string;
+  dockerColDriver: string;
+  dockerColMountpoint: string;
+  dockerColScope: string;
+  dockerActionStart: string;
+  dockerActionStop: string;
+  dockerActionRestart: string;
+  dockerActionLogs: string;
+  dockerActionShell: string;
+  dockerActionInspect: string;
+  dockerActionRemove: string;
+  dockerActionViewContainers: string;
+  dockerImageInUse: string;
+  dockerImageUnused: string;
+  dockerPruneImages: string;
+  dockerPruneVolumes: string;
+  dockerNetworkSystem: string;
+  dockerCopySuccess: string;
+  dockerConfirmCancel: string;
+  dockerConfirmAction: string;
+  dockerConfirmRemoveContainerTitle: string;
+  dockerConfirmRemoveContainerBody: string;
+  dockerConfirmRemoveImageTitle: string;
+  dockerConfirmRemoveImageBody: string;
+  dockerConfirmRemoveVolumeTitle: string;
+  dockerConfirmRemoveVolumeBody: string;
+  dockerConfirmRemoveNetworkTitle: string;
+  dockerConfirmRemoveNetworkBody: string;
+  dockerConfirmPruneImagesTitle: string;
+  dockerConfirmPruneImagesBody: string;
+  dockerConfirmPruneVolumesTitle: string;
+  dockerConfirmPruneVolumesBody: string;
+  dockerInspectTabOverview: string;
+  dockerInspectTabEnvMounts: string;
+  dockerInspectTabNetworks: string;
+  dockerInspectLoading: string;
+  dockerInspectError: string;
+  dockerInspectFullId: string;
+  dockerInspectImage: string;
+  dockerInspectCreated: string;
+  dockerInspectRestartPolicy: string;
+  dockerInspectHealth: string;
+  dockerInspectWorkingDir: string;
+  dockerInspectEntrypoint: string;
+  dockerInspectCmd: string;
+  dockerInspectPorts: string;
+  dockerInspectNoPorts: string;
+  dockerInspectEnv: string;
+  dockerInspectEnvFilter: string;
+  dockerInspectNoEnv: string;
+  dockerInspectReveal: string;
+  dockerInspectHide: string;
+  dockerInspectMounts: string;
+  dockerInspectNoMounts: string;
+  dockerInspectNoNetworks: string;
+  dockerInspectIp: string;
+  dockerInspectGateway: string;
+  dockerInspectMac: string;
+  dockerInspectAliases: string;
+  dockerInspectUnpublished: string;
   secSudoCardTitle: string;
   secSudoCardBody: string;
   secCardSshTitle: string;
@@ -955,8 +1063,124 @@ const VI_STRINGS: AppI18nStrings = {
   navSftp: "Truyền tệp SFTP",
   navTerminal: "Terminal",
   machineTabMonitor: "Giám sát",
+  machineTabDocker: "Docker",
   machineTabSecurity: "Bảo mật",
   machineTabPackages: "Gói phần mềm",
+  dockerTabContainers: "Containers",
+  dockerTabCompose: "Compose",
+  dockerTabImages: "Images",
+  dockerTabVolumes: "Volumes",
+  dockerTabNetworks: "Networks",
+  dockerEngineLabel: "Docker Engine",
+  dockerStatusRunning: "Đang chạy",
+  dockerStatusStopped: "Đã dừng",
+  dockerStatusPaused: "Tạm dừng",
+  dockerRefresh: "Làm mới",
+  dockerAutoRefreshOff: "Tắt tự động",
+  dockerAutoRefreshLabel: "Tự làm mới",
+  dockerLoading: "Đang truy vấn Docker trên máy chủ...",
+  dockerNotInstalledTitle: "Máy chủ chưa cài đặt Docker",
+  dockerNotInstalledDesc:
+    "Cài đặt Docker ở tab Gói phần mềm để bắt đầu quản lý container, compose stack, image và volume ngay tại đây.",
+  dockerInstallInPackages: "Cài Docker ở tab Gói phần mềm →",
+  dockerDaemonDownTitle: "Không thể kết nối Docker daemon",
+  dockerDaemonDownDesc:
+    "Docker đã được cài nhưng daemon chưa chạy hoặc tài khoản hiện tại thiếu quyền truy cập docker.sock.",
+  dockerRetry: "Thử lại",
+  dockerManageLink: "Quản lý Docker →",
+  dockerSearchContainers: "Tìm tên, image, port, compose stack...",
+  dockerSearchCompose: "Tìm compose stack hoặc đường dẫn...",
+  dockerSearchImages: "Tìm repository, tag hoặc ID...",
+  dockerSearchVolumes: "Tìm tên volume, driver, mountpoint...",
+  dockerSearchNetworks: "Tìm tên network, driver...",
+  dockerFilterAll: "Tất cả",
+  dockerGroupCompose: "Nhóm Compose",
+  dockerStandaloneGroup: "Container lẻ (Standalone)",
+  dockerViewTable: "Bảng gọn",
+  dockerViewCards: "Thẻ",
+  dockerClearFilter: "Bỏ lọc stack",
+  dockerNoContainers: "Không có container nào phù hợp.",
+  dockerNoCompose: "Chưa phát hiện Compose stack nào.",
+  dockerNoImages: "Không có image nào phù hợp.",
+  dockerNoVolumes: "Không có volume nào phù hợp.",
+  dockerNoNetworks: "Không có network nào phù hợp.",
+  dockerColName: "Container",
+  dockerColImage: "Image",
+  dockerColPorts: "Ports",
+  dockerColResources: "CPU / RAM",
+  dockerColActions: "Thao tác",
+  dockerColStatus: "Trạng thái",
+  dockerColContainers: "Containers",
+  dockerColConfigFiles: "Tệp cấu hình",
+  dockerColId: "ID",
+  dockerColSize: "Dung lượng",
+  dockerColCreated: "Tạo lúc",
+  dockerColUsage: "Sử dụng",
+  dockerColDriver: "Driver",
+  dockerColMountpoint: "Mountpoint",
+  dockerColScope: "Phạm vi",
+  dockerActionStart: "Chạy",
+  dockerActionStop: "Dừng",
+  dockerActionRestart: "Khởi động lại",
+  dockerActionLogs: "Logs",
+  dockerActionShell: "Shell",
+  dockerActionInspect: "Inspect",
+  dockerActionRemove: "Xóa",
+  dockerActionViewContainers: "Xem container",
+  dockerImageInUse: "Đang dùng",
+  dockerImageUnused: "Chưa dùng",
+  dockerPruneImages: "Dọn image thừa",
+  dockerPruneVolumes: "Dọn volume thừa",
+  dockerNetworkSystem: "Hệ thống",
+  dockerCopySuccess: "Đã sao chép",
+  dockerConfirmCancel: "Hủy",
+  dockerConfirmAction: "Xác nhận",
+  dockerConfirmRemoveContainerTitle: "Xóa container?",
+  dockerConfirmRemoveContainerBody:
+    "Container \"{name}\" sẽ bị dừng (nếu đang chạy) và xóa vĩnh viễn (docker rm -f).",
+  dockerConfirmRemoveImageTitle: "Xóa image?",
+  dockerConfirmRemoveImageBody:
+    "Image \"{name}\" sẽ bị xóa bắt buộc (docker image rm -f).",
+  dockerConfirmRemoveVolumeTitle: "Xóa volume?",
+  dockerConfirmRemoveVolumeBody:
+    "Dữ liệu lưu trong volume \"{name}\" có thể bị mất vĩnh viễn.",
+  dockerConfirmRemoveNetworkTitle: "Xóa network?",
+  dockerConfirmRemoveNetworkBody:
+    "Network \"{name}\" sẽ bị xóa khỏi Docker Engine.",
+  dockerConfirmPruneImagesTitle: "Dọn dẹp image thừa?",
+  dockerConfirmPruneImagesBody:
+    "Lệnh docker image prune -f sẽ xóa toàn bộ các dangling image không còn gắn tag hoặc container.",
+  dockerConfirmPruneVolumesTitle: "Dọn dẹp volume thừa?",
+  dockerConfirmPruneVolumesBody:
+    "Lệnh docker volume prune -f sẽ xóa vĩnh viễn mọi volume không được container nào sử dụng.",
+  dockerInspectTabOverview: "Tổng quan & Ports",
+  dockerInspectTabEnvMounts: "Env & Mounts",
+  dockerInspectTabNetworks: "Networks",
+  dockerInspectLoading: "Đang tải thông tin chi tiết container...",
+  dockerInspectError: "Không thể inspect container",
+  dockerInspectFullId: "Container ID",
+  dockerInspectImage: "Image",
+  dockerInspectCreated: "Thời điểm tạo",
+  dockerInspectRestartPolicy: "Restart Policy",
+  dockerInspectHealth: "Health",
+  dockerInspectWorkingDir: "Working Dir",
+  dockerInspectEntrypoint: "Entrypoint",
+  dockerInspectCmd: "Command",
+  dockerInspectPorts: "Ánh xạ cổng (Ports)",
+  dockerInspectNoPorts: "Không có cổng nào được khai báo.",
+  dockerInspectEnv: "Biến môi trường (Env)",
+  dockerInspectEnvFilter: "Lọc biến môi trường...",
+  dockerInspectNoEnv: "Không có biến môi trường nào phù hợp.",
+  dockerInspectReveal: "Hiện giá trị",
+  dockerInspectHide: "Ẩn giá trị",
+  dockerInspectMounts: "Mounts & Volumes",
+  dockerInspectNoMounts: "Container chưa gắn mount hoặc volume nào.",
+  dockerInspectNoNetworks: "Container chưa nối vào network nào.",
+  dockerInspectIp: "IPv4",
+  dockerInspectGateway: "Gateway",
+  dockerInspectMac: "MAC",
+  dockerInspectAliases: "Aliases",
+  dockerInspectUnpublished: "Nội bộ (chưa publish)",
   secSudoCardTitle: "Cần quyền quản trị (sudo)",
   secSudoCardBody:
     "Nhập mật khẩu đăng nhập của {user} trên máy chủ này để xem và cấu hình bảo mật. Mật khẩu chỉ giữ tạm trong phiên này và không lưu lại.",
@@ -1939,8 +2163,124 @@ const EN_STRINGS: AppI18nStrings = {
   navSftp: "SFTP Browser",
   navTerminal: "Terminal",
   machineTabMonitor: "Monitor",
+  machineTabDocker: "Docker",
   machineTabSecurity: "Security",
   machineTabPackages: "Packages",
+  dockerTabContainers: "Containers",
+  dockerTabCompose: "Compose",
+  dockerTabImages: "Images",
+  dockerTabVolumes: "Volumes",
+  dockerTabNetworks: "Networks",
+  dockerEngineLabel: "Docker Engine",
+  dockerStatusRunning: "Running",
+  dockerStatusStopped: "Stopped",
+  dockerStatusPaused: "Paused",
+  dockerRefresh: "Refresh",
+  dockerAutoRefreshOff: "Auto: Off",
+  dockerAutoRefreshLabel: "Auto-refresh",
+  dockerLoading: "Querying Docker engine on host...",
+  dockerNotInstalledTitle: "Docker is not installed on this host",
+  dockerNotInstalledDesc:
+    "Install Docker from the Packages tab to manage containers, compose stacks, images, and volumes here.",
+  dockerInstallInPackages: "Install Docker in Packages →",
+  dockerDaemonDownTitle: "Docker daemon is unavailable",
+  dockerDaemonDownDesc:
+    "Docker CLI was found, but the daemon is not running or this user lacks permission to access docker.sock.",
+  dockerRetry: "Retry",
+  dockerManageLink: "Manage Docker →",
+  dockerSearchContainers: "Search name, image, port, compose stack...",
+  dockerSearchCompose: "Search compose stacks or config path...",
+  dockerSearchImages: "Search repository, tag, or ID...",
+  dockerSearchVolumes: "Search volume name, driver, mountpoint...",
+  dockerSearchNetworks: "Search network name or driver...",
+  dockerFilterAll: "All",
+  dockerGroupCompose: "Group by Compose",
+  dockerStandaloneGroup: "Standalone",
+  dockerViewTable: "Table",
+  dockerViewCards: "Cards",
+  dockerClearFilter: "Clear stack filter",
+  dockerNoContainers: "No matching containers.",
+  dockerNoCompose: "No Compose stacks detected.",
+  dockerNoImages: "No matching images.",
+  dockerNoVolumes: "No matching volumes.",
+  dockerNoNetworks: "No matching networks.",
+  dockerColName: "Container",
+  dockerColImage: "Image",
+  dockerColPorts: "Ports",
+  dockerColResources: "CPU / RAM",
+  dockerColActions: "Actions",
+  dockerColStatus: "Status",
+  dockerColContainers: "Containers",
+  dockerColConfigFiles: "Config Files",
+  dockerColId: "ID",
+  dockerColSize: "Size",
+  dockerColCreated: "Created",
+  dockerColUsage: "Usage",
+  dockerColDriver: "Driver",
+  dockerColMountpoint: "Mountpoint",
+  dockerColScope: "Scope",
+  dockerActionStart: "Start",
+  dockerActionStop: "Stop",
+  dockerActionRestart: "Restart",
+  dockerActionLogs: "Logs",
+  dockerActionShell: "Shell",
+  dockerActionInspect: "Inspect",
+  dockerActionRemove: "Remove",
+  dockerActionViewContainers: "View containers",
+  dockerImageInUse: "In use",
+  dockerImageUnused: "Unused",
+  dockerPruneImages: "Prune unused images",
+  dockerPruneVolumes: "Prune unused volumes",
+  dockerNetworkSystem: "System",
+  dockerCopySuccess: "Copied",
+  dockerConfirmCancel: "Cancel",
+  dockerConfirmAction: "Confirm",
+  dockerConfirmRemoveContainerTitle: "Remove container?",
+  dockerConfirmRemoveContainerBody:
+    "Container \"{name}\" will be force-stopped (if running) and permanently removed (docker rm -f).",
+  dockerConfirmRemoveImageTitle: "Remove image?",
+  dockerConfirmRemoveImageBody:
+    "Image \"{name}\" will be force-removed (docker image rm -f).",
+  dockerConfirmRemoveVolumeTitle: "Remove volume?",
+  dockerConfirmRemoveVolumeBody:
+    "Data stored inside volume \"{name}\" may be permanently lost.",
+  dockerConfirmRemoveNetworkTitle: "Remove network?",
+  dockerConfirmRemoveNetworkBody:
+    "Network \"{name}\" will be removed from the Docker Engine.",
+  dockerConfirmPruneImagesTitle: "Prune unused images?",
+  dockerConfirmPruneImagesBody:
+    "Running docker image prune -f will remove all dangling images not referenced by any tag or container.",
+  dockerConfirmPruneVolumesTitle: "Prune unused volumes?",
+  dockerConfirmPruneVolumesBody:
+    "Running docker volume prune -f will permanently delete all volumes not attached to any container.",
+  dockerInspectTabOverview: "Overview & Ports",
+  dockerInspectTabEnvMounts: "Env & Mounts",
+  dockerInspectTabNetworks: "Networks",
+  dockerInspectLoading: "Loading container inspection details...",
+  dockerInspectError: "Failed to inspect container",
+  dockerInspectFullId: "Container ID",
+  dockerInspectImage: "Image",
+  dockerInspectCreated: "Created",
+  dockerInspectRestartPolicy: "Restart Policy",
+  dockerInspectHealth: "Health",
+  dockerInspectWorkingDir: "Working Dir",
+  dockerInspectEntrypoint: "Entrypoint",
+  dockerInspectCmd: "Command",
+  dockerInspectPorts: "Port Mappings",
+  dockerInspectNoPorts: "No ports exposed or published.",
+  dockerInspectEnv: "Environment Variables",
+  dockerInspectEnvFilter: "Filter environment variables...",
+  dockerInspectNoEnv: "No matching environment variables.",
+  dockerInspectReveal: "Reveal value",
+  dockerInspectHide: "Hide value",
+  dockerInspectMounts: "Mounts & Volumes",
+  dockerInspectNoMounts: "No mounts or volumes attached.",
+  dockerInspectNoNetworks: "No networks attached.",
+  dockerInspectIp: "IPv4",
+  dockerInspectGateway: "Gateway",
+  dockerInspectMac: "MAC",
+  dockerInspectAliases: "Aliases",
+  dockerInspectUnpublished: "Exposed only (unpublished)",
   secSudoCardTitle: "Administrator access (sudo) needed",
   secSudoCardBody:
     "Enter the login password for {user} on this server to view and edit security settings. Kept in memory for this session only and never saved.",

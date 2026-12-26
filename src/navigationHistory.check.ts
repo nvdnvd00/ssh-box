@@ -43,6 +43,17 @@ check(
   ),
   "security and packages dashboard tabs must be distinct locations",
 );
+check(
+  !isSameNavLocation(
+    { view: "dashboard", hostId: "h1", tab: "docker" },
+    { view: "dashboard", hostId: "h1", tab: "monitor" },
+  ) &&
+    !isSameNavLocation(
+      { view: "dashboard", hostId: "h1", tab: "docker" },
+      { view: "dashboard", hostId: "h1", tab: "security" },
+    ),
+  "docker dashboard tab must be distinct from monitor and security tabs",
+);
 
 let capped = createNavHistory({ view: "dashboard", hostId: null });
 for (let i = 1; i <= 10; i++) {
@@ -120,6 +131,7 @@ check(
 // 4. replaceCurrentNav preserves via and past so switching tab/host inside Machine Detail keeps ← Machines
 let vps = createNavHistory({ view: "resources", subTab: "machines" });
 vps = pushNav(vps, { view: "dashboard", hostId: "h1", tab: "security" }, "jump");
+vps = replaceCurrentNav(vps, { view: "dashboard", hostId: "h1", tab: "docker" });
 vps = replaceCurrentNav(vps, { view: "dashboard", hostId: "h1", tab: "packages" });
 vps = replaceCurrentNav(vps, { view: "dashboard", hostId: "h2", tab: "packages" });
 check(vps.current.via === "jump", "replaceCurrentNav must preserve via when omitted");

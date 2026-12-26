@@ -33,6 +33,7 @@ import { Notice } from "./vps/shared/Notice";
 import { useVpsHostSession } from "./vps/shared/useVpsHostSession";
 import { MachineSecurityPanel } from "./vps/MachineSecurityPanel";
 import { InstallerStudio } from "./vps/InstallerStudio";
+import { MachineDockerPanel } from "./docker/MachineDockerPanel";
 import {
   CircularRingGauge,
   DashboardFleetOverview,
@@ -64,6 +65,20 @@ interface DashboardWorkspaceProps {
   onOpenSftpManager?: (hostId: string) => void;
   onOpenSecurity?: (hostId: string) => void;
   onOpenPackages?: (hostId: string) => void;
+  onOpenCommandTab?: (
+    hostId: string,
+    title: string,
+    startupCommand: string,
+  ) => void;
+  onDiagnoseDockerWithAi?: (payload: {
+    hostId: string;
+    containerId: string;
+    containerName: string;
+    recentLines: string;
+  }) => void;
+  onActiveDockerContainerChange?: (
+    container: { id: string; name: string; hostId: string } | null,
+  ) => void;
   returnLabel?: string | null;
   returnTooltip?: string;
   onBack?: () => void;
@@ -309,6 +324,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
   onOpenSftpManager,
   onOpenSecurity,
   onOpenPackages,
+  onOpenCommandTab,
+  onDiagnoseDockerWithAi,
+  onActiveDockerContainerChange,
   returnLabel,
   returnTooltip,
   onBack,
@@ -352,6 +370,9 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
   >({});
   const [detailDockerSnap, setDetailDockerSnap] =
     useState<DockerFullSnapshot | null>(null);
+  const [pendingInspectContainerId, setPendingInspectContainerId] = useState<
+    string | null
+  >(null);
   const [killingPid, setKillingPid] = useState<number | null>(null);
 
   const selectedHostObj = selectedHostId
@@ -387,7 +408,11 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
     selectedMetrics?.loadFifteen,
   ]);
 
-  // Fetch Docker containers for detail view
+  useEffect(() => {
+    setPendingInspectContainerId(null);
+  }, [selectedHostId]);
+
+  // Fetch Docker containers for detail view (only poll while on Monitor tab)
   const refreshDetailDocker = useCallback((hostId: string) => {
     invoke<DockerFullSnapshot>("fetch_docker_snapshot", { hostId })
       .then((snap) => setDetailDockerSnap(snap))
@@ -399,12 +424,35 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
       setDetailDockerSnap(null);
       return;
     }
+    if (activeTab !== "monitor") {
+      return;
+    }
     refreshDetailDocker(selectedHostId);
     const timer = setInterval(() => {
       refreshDetailDocker(selectedHostId);
     }, 6000);
     return () => clearInterval(timer);
-  }, [selectedHostId, isSelectedAutoUpdate, refreshDetailDocker]);
+  }, [selectedHostId, isSelectedAutoUpdate, activeTab, refreshDetailDocker]);
+
+  const handleActiveDockerContainer = useCallback(
+    (container: { id: string; name: string } | null) => {
+      if (!onActiveDockerContainerChange) return;
+      if (!container || !selectedHostId) {
+        onActiveDockerContainerChange(null);
+        return;
+      }
+      onActiveDockerContainerChange({
+        id: container.id,
+        name: container.name,
+        hostId: selectedHostId,
+      });
+    },
+    [onActiveDockerContainerChange, selectedHostId],
+  );
+
+  const handleConsumeInitialInspect = useCallback(() => {
+    setPendingInspectContainerId(null);
+  }, []);
 
   const handleKillProcess = async (pid: number) => {
     if (!selectedHostId) return;
@@ -531,19 +579,10 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                 <span className="hidden sm:inline">SFTP</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={() => onOpenDockerManager(selectedHostId)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-secondary/80 hover:bg-accent text-foreground text-xs font-medium border border-border/70 transition-all cursor-pointer"
-            >
-              <Container className="w-3.5 h-3.5 text-sky-400" />
-              <span className="hidden sm:inline">Docker</span>
-            </button>
           </div>
         </div>
 
-        {/* 3-Tab Machine Detail Bar */}
+        {/* 4-Tab Machine Detail Bar */}
         <div className="shrink-0 px-4 sm:px-6 border-b border-border/70 bg-header/35 overflow-x-auto">
           <div className="flex items-center gap-1">
             {(
@@ -552,6 +591,15 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                   id: "monitor" as const,
                   label: t.machineTabMonitor,
                   icon: <Activity className="w-3.5 h-3.5 text-cyan-400" />,
+                },
+                {
+                  id: "docker" as const,
+                  label: t.machineTabDocker,
+                  icon: <Container className="w-3.5 h-3.5 text-sky-400" />,
+                  badge:
+                    detailDockerSnap?.runningContainers ??
+                    metricsMap[selectedHostId]?.docker?.runningContainers ??
+                    0,
                 },
                 {
                   id: "security" as const,
@@ -579,13 +627,39 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                 >
                   {tab.icon}
                   <span>{tab.label}</span>
+                  {"badge" in tab &&
+                    typeof tab.badge === "number" &&
+                    tab.badge > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/25 text-[10px] font-mono tabular-nums leading-none">
+                        {tab.badge}
+                      </span>
+                    )}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {activeTab === "security" || activeTab === "packages" ? (
+        {activeTab === "docker" ? (
+          <div className="flex-1 overflow-y-auto select-text">
+            <div className="max-w-[1600px] mx-auto w-full p-4 sm:p-6">
+              <MachineDockerPanel
+                key={hostObj.id}
+                host={hostObj}
+                language={appSettings.language}
+                initialInspectContainerId={pendingInspectContainerId}
+                onConsumeInitialInspect={handleConsumeInitialInspect}
+                onOpenPackagesTab={() => onChangeTab("packages")}
+                onOpenCommandTab={onOpenCommandTab}
+                onDiagnoseDockerWithAi={onDiagnoseDockerWithAi}
+                onActiveContainerChange={handleActiveDockerContainer}
+                onSnapshotChange={(nextSnap) => {
+                  setDetailDockerSnap(nextSnap);
+                }}
+              />
+            </div>
+          </div>
+        ) : activeTab === "security" || activeTab === "packages" ? (
           <div className="flex-1 overflow-y-auto select-text">
             <div className="max-w-5xl mx-auto w-full p-4 sm:p-6 space-y-4">
               {vpsSession.probeError && (
@@ -1122,17 +1196,26 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
           {/* BOTTOM FULL-WIDTH SECTION: Running Docker Containers (Matches Screenshot 2) */}
           {detailDockerSnap?.installed && (
             <div className="surface-card card-accent-top card-accent-cyan rounded-2xl p-5 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-border/60">
+              <div className="flex items-center justify-between pb-3 border-b border-border/60 gap-3">
                 <div className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
                   <Container className="w-4 h-4 text-cyan-400" />
                   <span>Docker</span>
                 </div>
-                <span className="text-xs font-mono tabular-nums text-muted-foreground">
-                  Running:{" "}
-                  <strong className="text-foreground">
-                    {runningContainers.length}
-                  </strong>
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-mono tabular-nums text-muted-foreground">
+                    Running:{" "}
+                    <strong className="text-foreground">
+                      {runningContainers.length}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChangeTab("docker")}
+                    className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    {t.dockerManageLink}
+                  </button>
+                </div>
               </div>
 
               {runningContainers.length === 0 ? (
@@ -1148,9 +1231,14 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                     const blockParts = (c.blockIo || "0B / 0B").split("/");
 
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={c.id}
-                        className="surface-recessed rounded-xl p-4 flex flex-col justify-between gap-3.5 hover:border-primary/40 transition-all"
+                        onClick={() => {
+                          setPendingInspectContainerId(c.id);
+                          onChangeTab("docker");
+                        }}
+                        className="surface-recessed rounded-xl p-4 flex flex-col justify-between gap-3.5 hover:border-primary/40 transition-all text-left cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[13px] font-bold text-foreground truncate">
@@ -1199,7 +1287,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                             </div>
                           </div>
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>

@@ -939,10 +939,18 @@ if ! command -v docker >/dev/null 2>&1; then
   echo "DOCKER_NOT_INSTALLED"
   exit 0
 fi
+info_out=$(docker info --format "{{.ServerVersion}}|{{.OperatingSystem}}|{{.Architecture}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersPaused}}|{{.ContainersStopped}}|{{.Images}}" 2>&1)
+info_rc=$?
+if [ "$info_rc" -ne 0 ] || [ -z "$info_out" ]; then
+  echo "DOCKER_DAEMON_UNAVAILABLE"
+  echo "---DAEMON_ERROR---"
+  printf "%s\n" "$info_out"
+  exit 0
+fi
 echo "---INFO---"
-docker info --format "{{.ServerVersion}}|{{.OperatingSystem}}|{{.Architecture}}|{{.Containers}}|{{.ContainersRunning}}|{{.ContainersPaused}}|{{.ContainersStopped}}|{{.Images}}" 2>/dev/null
+printf "%s\n" "$info_out"
 echo "---CONTAINERS---"
-docker container ls -a --no-trunc --format "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.CreatedAt}}|{{.Command}}" 2>/dev/null
+docker container ls -a --no-trunc --format "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.CreatedAt}}|{{.Command}}|{{.Label \"com.docker.compose.project\"}}|{{.Label \"com.docker.compose.service\"}}" 2>/dev/null
 echo "---STATS---"
 docker stats --no-stream --format "{{.ID}}|{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}|{{.NetIO}}|{{.BlockIO}}|{{.PIDs}}" 2>/dev/null
 echo "---COMPOSE---"
@@ -966,6 +974,10 @@ pub struct DockerContainerItem {
     pub ports: String,
     pub created_at: String,
     pub command: String,
+    #[serde(default)]
+    pub compose_project: String,
+    #[serde(default)]
+    pub compose_service: String,
     pub cpu_perc: String,
     pub mem_usage: String,
     pub mem_perc: String,
@@ -1014,6 +1026,10 @@ pub struct DockerNetworkItem {
 #[serde(rename_all = "camelCase")]
 pub struct DockerFullSnapshot {
     pub installed: bool,
+    #[serde(default)]
+    pub daemon_running: bool,
+    #[serde(default)]
+    pub daemon_error: Option<String>,
     pub server_version: String,
     pub os: String,
     pub arch: String,
@@ -1029,12 +1045,251 @@ pub struct DockerFullSnapshot {
     pub networks: Vec<DockerNetworkItem>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerPortBinding {
+    pub container_port: String,
+    pub host_ip: String,
+    pub host_port: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerEnvVar {
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerMountItem {
+    pub mount_type: String,
+    pub source: String,
+    pub destination: String,
+    pub mode: String,
+    pub rw: bool,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerNetworkAttachment {
+    pub name: String,
+    pub ip_address: String,
+    pub gateway: String,
+    pub mac_address: String,
+    pub aliases: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainerDetail {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub created: String,
+    pub state_status: String,
+    pub health_status: Option<String>,
+    pub restart_policy: String,
+    pub entrypoint: Vec<String>,
+    pub cmd: Vec<String>,
+    pub working_dir: String,
+    pub ports: Vec<DockerPortBinding>,
+    pub env: Vec<DockerEnvVar>,
+    pub mounts: Vec<DockerMountItem>,
+    pub networks: Vec<DockerNetworkAttachment>,
+}
+
+pub fn unwrap_docker_cmd_result(raw: &str) -> Result<String, String> {
+    const MARKER_PREFIX: &str = "__SSHBOX_DOCKER_RC__";
+    const MARKER_SUFFIX: &str = "__";
+    let trimmed_end = raw.trim_end();
+    let marker_start = trimmed_end.rfind(MARKER_PREFIX);
+    if let Some(idx) = marker_start {
+        let after = &trimmed_end[idx + MARKER_PREFIX.len()..];
+        if let Some(end_idx) = after.find(MARKER_SUFFIX) {
+            let code_str = after[..end_idx].trim();
+            if let Ok(code) = code_str.parse::<i32>() {
+                let body = trimmed_end[..idx].trim_end_matches(&['\r', '\n'][..]).to_string();
+                if code != 0 {
+                    let msg = body.trim();
+                    return Err(if msg.is_empty() {
+                        format!("Docker command failed (exit code {code})")
+                    } else {
+                        msg.to_string()
+                    });
+                }
+                return Ok(body);
+            }
+        }
+    }
+    Ok(raw.to_string())
+}
+
+pub fn parse_docker_container_inspect(raw: &str) -> Result<DockerContainerDetail, String> {
+    let trimmed = raw.trim();
+    let start = trimmed
+        .find('[')
+        .ok_or_else(|| "Invalid docker inspect output: expected JSON array".to_string())?;
+    let val: serde_json::Value = serde_json::from_str(&trimmed[start..])
+        .map_err(|e| format!("Failed to parse docker inspect JSON: {e}"))?;
+    let entry = val
+        .as_array()
+        .and_then(|arr| arr.first())
+        .ok_or_else(|| "Container inspect returned an empty result".to_string())?;
+
+    let str_at = |obj: &serde_json::Value, key: &str| -> String {
+        obj.get(key)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let str_vec_at = |obj: &serde_json::Value, key: &str| -> Vec<String> {
+        obj.get(key)
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    let state = entry.get("State").unwrap_or(&serde_json::Value::Null);
+    let config = entry.get("Config").unwrap_or(&serde_json::Value::Null);
+    let host_config = entry.get("HostConfig").unwrap_or(&serde_json::Value::Null);
+    let net_settings = entry.get("NetworkSettings").unwrap_or(&serde_json::Value::Null);
+
+    let name = str_at(entry, "Name").trim_start_matches('/').to_string();
+    let health_status = state
+        .get("Health")
+        .and_then(|h| h.get("Status"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    let restart_policy = host_config
+        .get("RestartPolicy")
+        .and_then(|rp| rp.get("Name"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("no")
+        .to_string();
+
+    let mut ports = Vec::new();
+    if let Some(port_map) = net_settings.get("Ports").and_then(|v| v.as_object()) {
+        for (container_port, bindings) in port_map {
+            if let Some(arr) = bindings.as_array() {
+                if arr.is_empty() {
+                    ports.push(DockerPortBinding {
+                        container_port: container_port.clone(),
+                        host_ip: String::new(),
+                        host_port: String::new(),
+                    });
+                } else {
+                    for b in arr {
+                        ports.push(DockerPortBinding {
+                            container_port: container_port.clone(),
+                            host_ip: str_at(b, "HostIp"),
+                            host_port: str_at(b, "HostPort"),
+                        });
+                    }
+                }
+            } else {
+                ports.push(DockerPortBinding {
+                    container_port: container_port.clone(),
+                    host_ip: String::new(),
+                    host_port: String::new(),
+                });
+            }
+        }
+    }
+    ports.sort_by(|a, b| a.container_port.cmp(&b.container_port).then(a.host_port.cmp(&b.host_port)));
+
+    let env = str_vec_at(config, "Env")
+        .into_iter()
+        .map(|line| {
+            if let Some((k, v)) = line.split_once('=') {
+                DockerEnvVar {
+                    key: k.to_string(),
+                    value: v.to_string(),
+                }
+            } else {
+                DockerEnvVar {
+                    key: line,
+                    value: String::new(),
+                }
+            }
+        })
+        .collect();
+
+    let mounts = entry
+        .get("Mounts")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .map(|m| DockerMountItem {
+                    mount_type: str_at(m, "Type"),
+                    source: str_at(m, "Source"),
+                    destination: str_at(m, "Destination"),
+                    mode: str_at(m, "Mode"),
+                    rw: m.get("RW").and_then(|v| v.as_bool()).unwrap_or(true),
+                    name: str_at(m, "Name"),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut networks = Vec::new();
+    if let Some(net_map) = net_settings.get("Networks").and_then(|v| v.as_object()) {
+        for (net_name, net_val) in net_map {
+            networks.push(DockerNetworkAttachment {
+                name: net_name.clone(),
+                ip_address: str_at(net_val, "IPAddress"),
+                gateway: str_at(net_val, "Gateway"),
+                mac_address: str_at(net_val, "MacAddress"),
+                aliases: str_vec_at(net_val, "Aliases"),
+            });
+        }
+    }
+    networks.sort_by(|a, b| a.name.cmp(&b.name));
+
+    Ok(DockerContainerDetail {
+        id: str_at(entry, "Id"),
+        name,
+        image: str_at(config, "Image"),
+        created: str_at(entry, "Created"),
+        state_status: str_at(state, "Status"),
+        health_status,
+        restart_policy,
+        entrypoint: str_vec_at(config, "Entrypoint"),
+        cmd: str_vec_at(config, "Cmd"),
+        working_dir: str_at(config, "WorkingDir"),
+        ports,
+        env,
+        mounts,
+        networks,
+    })
+}
+
 pub fn parse_docker_snapshot(raw: &str) -> DockerFullSnapshot {
     if raw.contains("DOCKER_NOT_INSTALLED") {
         return DockerFullSnapshot::default();
     }
+    if raw.contains("DOCKER_DAEMON_UNAVAILABLE") {
+        let daemon_error = raw
+            .split_once("---DAEMON_ERROR---")
+            .map(|(_, rest)| rest.trim().to_string())
+            .filter(|s| !s.is_empty());
+        return DockerFullSnapshot {
+            installed: true,
+            daemon_running: false,
+            daemon_error,
+            ..Default::default()
+        };
+    }
     let mut snap = DockerFullSnapshot {
         installed: false,
+        daemon_running: false,
         ..Default::default()
     };
     let mut section = "";
@@ -1055,6 +1310,7 @@ pub fn parse_docker_snapshot(raw: &str) -> DockerFullSnapshot {
                 let p: Vec<&str> = trimmed.split('|').collect();
                 if p.len() >= 8 && !p[0].trim().is_empty() {
                     snap.installed = true;
+                    snap.daemon_running = true;
                     snap.server_version = p[0].trim().to_string();
                     snap.os = p[1].trim().to_string();
                     snap.arch = p[2].trim().to_string();
@@ -1069,6 +1325,7 @@ pub fn parse_docker_snapshot(raw: &str) -> DockerFullSnapshot {
                 let p: Vec<&str> = trimmed.split('|').collect();
                 if p.len() >= 8 {
                     snap.installed = true;
+                    snap.daemon_running = true;
                     snap.containers.push(DockerContainerItem {
                         id: p[0].trim().to_string(),
                         name: p[1].trim().to_string(),
@@ -1078,6 +1335,8 @@ pub fn parse_docker_snapshot(raw: &str) -> DockerFullSnapshot {
                         ports: p[5].trim().to_string(),
                         created_at: p[6].trim().to_string(),
                         command: p[7].trim().trim_matches('"').to_string(),
+                        compose_project: p.get(8).map(|v| v.trim().to_string()).unwrap_or_default(),
+                        compose_service: p.get(9).map(|v| v.trim().to_string()).unwrap_or_default(),
                         ..Default::default()
                     });
                 }
@@ -1800,15 +2059,118 @@ net123|bridge|bridge|local
 "#;
         let snap = parse_docker_snapshot(sample);
         assert!(snap.installed);
+        assert!(snap.daemon_running);
         assert_eq!(snap.server_version, "26.1.4");
         assert_eq!(snap.containers.len(), 1);
         assert_eq!(snap.containers[0].name, "api-gateway");
         assert_eq!(snap.containers[0].cpu_perc, "1.25%");
+        assert_eq!(snap.containers[0].compose_project, "");
         assert_eq!(snap.compose_projects.len(), 1);
         assert_eq!(snap.compose_projects[0].name, "web-stack");
         assert_eq!(snap.images.len(), 1);
         assert_eq!(snap.volumes.len(), 1);
         assert_eq!(snap.networks.len(), 1);
+    }
+
+    #[test]
+    fn parses_docker_snapshot_states_and_compose_labels() {
+        let missing = parse_docker_snapshot("DOCKER_NOT_INSTALLED\n");
+        assert!(!missing.installed);
+        assert!(!missing.daemon_running);
+
+        let daemon_down = parse_docker_snapshot(
+            "DOCKER_DAEMON_UNAVAILABLE\n---DAEMON_ERROR---\npermission denied while trying to connect to the Docker daemon socket\n",
+        );
+        assert!(daemon_down.installed);
+        assert!(!daemon_down.daemon_running);
+        assert!(daemon_down
+            .daemon_error
+            .as_deref()
+            .unwrap_or("")
+            .contains("permission denied"));
+
+        let with_compose = r#"
+---INFO---
+27.0.3|Debian 12|aarch64|1|1|0|0|1
+---CONTAINERS---
+deadbeef00001111|web-app|ghcr.io/org/web:1.0|running|Up 10 minutes|0.0.0.0:3000->3000/tcp|2026-12-26|node server.js|web-stack|web
+"#;
+        let snap = parse_docker_snapshot(with_compose);
+        assert!(snap.installed);
+        assert!(snap.daemon_running);
+        assert_eq!(snap.containers[0].compose_project, "web-stack");
+        assert_eq!(snap.containers[0].compose_service, "web");
+    }
+
+    #[test]
+    fn parses_docker_container_inspect_json() {
+        let sample = r#"[{
+            "Id": "abc123def456",
+            "Name": "/api-server",
+            "Created": "2026-12-20T01:02:03Z",
+            "State": { "Status": "running", "Health": { "Status": "healthy" } },
+            "Config": {
+                "Image": "nginx:1.27",
+                "WorkingDir": "/app",
+                "Entrypoint": ["/docker-entrypoint.sh"],
+                "Cmd": ["nginx", "-g", "daemon off;"],
+                "Env": ["NODE_ENV=production", "DB_PASSWORD=secret"]
+            },
+            "HostConfig": { "RestartPolicy": { "Name": "unless-stopped" } },
+            "Mounts": [
+                { "Type": "bind", "Source": "/srv/conf", "Destination": "/etc/nginx", "Mode": "ro", "RW": false, "Name": "" }
+            ],
+            "NetworkSettings": {
+                "Ports": {
+                    "80/tcp": [{ "HostIp": "0.0.0.0", "HostPort": "8080" }],
+                    "443/tcp": null
+                },
+                "Networks": {
+                    "app_net": {
+                        "IPAddress": "172.18.0.5",
+                        "Gateway": "172.18.0.1",
+                        "MacAddress": "02:42:ac:12:00:05",
+                        "Aliases": ["api"]
+                    }
+                }
+            }
+        }]"#;
+        let detail = parse_docker_container_inspect(sample).expect("inspect should parse");
+        assert_eq!(detail.id, "abc123def456");
+        assert_eq!(detail.name, "api-server");
+        assert_eq!(detail.image, "nginx:1.27");
+        assert_eq!(detail.state_status, "running");
+        assert_eq!(detail.health_status.as_deref(), Some("healthy"));
+        assert_eq!(detail.restart_policy, "unless-stopped");
+        assert_eq!(detail.working_dir, "/app");
+        assert_eq!(detail.entrypoint, vec!["/docker-entrypoint.sh"]);
+        assert_eq!(detail.cmd, vec!["nginx", "-g", "daemon off;"]);
+        assert_eq!(detail.env.len(), 2);
+        assert_eq!(detail.env[1].key, "DB_PASSWORD");
+        assert_eq!(detail.env[1].value, "secret");
+        assert_eq!(detail.mounts.len(), 1);
+        assert!(!detail.mounts[0].rw);
+        assert_eq!(detail.ports.len(), 2);
+        assert_eq!(detail.ports[1].host_port, "8080");
+        assert_eq!(detail.networks.len(), 1);
+        assert_eq!(detail.networks[0].ip_address, "172.18.0.5");
+
+        assert!(parse_docker_container_inspect("[]").is_err());
+        assert!(parse_docker_container_inspect("not json").is_err());
+    }
+
+    #[test]
+    fn unwraps_docker_command_exit_code_marker() {
+        assert_eq!(
+            unwrap_docker_cmd_result("ok output\n__SSHBOX_DOCKER_RC__0__\n").unwrap(),
+            "ok output"
+        );
+        let err = unwrap_docker_cmd_result(
+            "Error response from daemon: conflict\n__SSHBOX_DOCKER_RC__1__\n",
+        )
+        .unwrap_err();
+        assert!(err.contains("conflict"));
+        assert_eq!(unwrap_docker_cmd_result("plain").unwrap(), "plain");
     }
 
     #[test]

@@ -1679,16 +1679,37 @@ async fn docker_action(
             format!("docker compose -p '{safe_target}' start")
         }
         ("image", "rm") => format!("docker image rm -f '{safe_target}'"),
+        ("image", "prune") => "docker image prune -f".to_string(),
         ("volume", "rm") => format!("docker volume rm -f '{safe_target}'"),
         ("volume", "prune") => "docker volume prune -f".to_string(),
         ("network", "rm") => format!("docker network rm '{safe_target}'"),
         _ => return Err(format!("Unsupported docker action: {scope}/{action}")),
     };
     let full_cmd = format!(
-        "export PATH=\"$HOME/.docker/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"; {subcmd} 2>&1"
+        "export PATH=\"$HOME/.docker/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"; {subcmd} 2>&1; rc=$?; printf '\\n__SSHBOX_DOCKER_RC__%d__\\n' \"$rc\""
     );
-    let _ = telemetry::run_host_or_local_cmd(&host_id, &state.ssh_pool, &full_cmd).await?;
+    let out = telemetry::run_host_or_local_cmd(&host_id, &state.ssh_pool, &full_cmd).await?;
+    telemetry::unwrap_docker_cmd_result(&out)?;
     fetch_docker_snapshot(state, host_id).await
+}
+
+#[tauri::command]
+async fn inspect_docker_container(
+    state: State<'_, AppState>,
+    host_id: String,
+    container_id: String,
+) -> Result<telemetry::DockerContainerDetail, String> {
+    let trimmed = container_id.trim();
+    if trimmed.is_empty() {
+        return Err("Container ID is required".to_string());
+    }
+    let safe_id = trimmed.replace('\'', "'\\''");
+    let full_cmd = format!(
+        "export PATH=\"$HOME/.docker/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\"; docker container inspect '{safe_id}' 2>&1; rc=$?; printf '\\n__SSHBOX_DOCKER_RC__%d__\\n' \"$rc\""
+    );
+    let raw = telemetry::run_host_or_local_cmd(&host_id, &state.ssh_pool, &full_cmd).await?;
+    let json = telemetry::unwrap_docker_cmd_result(&raw)?;
+    telemetry::parse_docker_container_inspect(&json)
 }
 
 #[tauri::command]
@@ -2960,6 +2981,7 @@ pub fn run() {
             execute_snippet_batch,
             fetch_docker_snapshot,
             docker_action,
+            inspect_docker_container,
             docker_logs,
             start_docker_logs_stream,
             stop_docker_logs_stream,

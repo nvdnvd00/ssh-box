@@ -131,9 +131,9 @@ Instead of juggling a terminal emulator, an SFTP client, a monitoring tool, a di
   <img alt="Cluster Topology Map with sticky clusters, animated route paths, Jump and Port Forward overlays, and Auto-Map Servers preview card" src="docs/readme/feature-topology-dark.svg" width="100%" />
 </picture>
 
-- **Visual Infrastructure Canvas:** Build clear cluster maps under **Resources** with sticky groups, machine cards, and ready-made service icons (`Internet`, `Load Balancer`, `Firewall`, `Gateway`, `Database`, `Cache`, `Storage`, `Service`).
-- **Smart Route Overlays:** Automatically displays your **SSH Jump (`ProxyJump`)** and **Port Forwarding** paths right on the canvas with draggable curved, straight, or orthogonal connectors.
-- **One-Click Auto-Mapping:** Scan active connections to suggest new nodes and links on your diagram—review every change in a live preview card before updating your map. Export and import maps anytime as JSON.
+- **Process & Cluster Architecture Canvas:** Model VPS clusters (`vps`, `cross-vps`, `external`, `logical` with subtitles, solid/dashed borders, and quick SSH launch) alongside `machine`, `service`, `process`, and `External` nodes featuring role accent bars, `runtime`/`env` badges, `:ports`, and domains.
+- **High-Density Navigation & Smart Layout:** Stay productive on 30–60 diagrams and 130+ node / 300+ edge maps with **1-hop neighborhood highlight**, **Focus-only edges**, auto-hidden dense edge labels, cluster-aware **Auto-Layout** (role tiers or compact multi-column grids), inset-aware **Fit to Screen**, collapsible **category** sidebar, global cross-diagram search, and quick filters (`External`, `Cross-VPS`, `Staging/Test`, `Has Note`).
+- **Details & Markdown Notes Inspector, Import/Export:** Inspect metadata, searchable/copyable domains, Inbound/Outbound jump links, and auto-saved Markdown notes on every Node, Edge, Group, and Topology (synced via Git with full backward compatibility for legacy `kind: "machine"` maps). Includes **One-Click Auto-Mapping**, single/batch JSON import, and theme-aware **SVG/PNG** export.
 
 <br />
 

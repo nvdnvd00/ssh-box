@@ -11,7 +11,13 @@ import type {
   TopologyExportBundle,
   TopologyExportHostRef,
   TopologyGroup,
+  TopologyGroupBorderStyle,
+  TopologyGroupKind,
+  TopologyMetadataValue,
   TopologyNode,
+  TopologyNodeEnv,
+  TopologyNodeKind,
+  TopologyNodeRole,
   TopologyPointOffset,
   TopologyServiceIcon,
 } from "../types.ts";
@@ -21,6 +27,76 @@ export const NODE_HEIGHT = 76;
 export const GROUP_MIN_WIDTH = 240;
 export const GROUP_MIN_HEIGHT = 160;
 export const GRID_SIZE = 16;
+export const EDGE_LABEL_AUTO_HIDE_THRESHOLD = 55;
+export const LARGE_CLUSTER_GRID_THRESHOLD = 20;
+
+export const ROLE_COLORS: Record<TopologyNodeRole, string> = {
+  proxy: "#0ea5e9",
+  fe: "#38bdf8",
+  be: "#6366f1",
+  worker: "#a78bfa",
+  db: "#10b981",
+  cache: "#f59e0b",
+  mq: "#ec4899",
+  storage: "#14b8a6",
+  monitor: "#8b5cf6",
+  vpn: "#06b6d4",
+  infra: "#64748b",
+  external: "#f43f5e",
+};
+
+export const TOPOLOGY_ROLE_OPTIONS: TopologyNodeRole[] = [
+  "proxy",
+  "vpn",
+  "fe",
+  "be",
+  "worker",
+  "db",
+  "cache",
+  "mq",
+  "storage",
+  "monitor",
+  "infra",
+  "external",
+];
+
+export const TOPOLOGY_ENV_OPTIONS: TopologyNodeEnv[] = [
+  "prod",
+  "staging",
+  "test",
+  "external",
+];
+
+export const TOPOLOGY_RUNTIME_PRESETS = [
+  "pm2",
+  "docker",
+  "systemd",
+  "process",
+  "external",
+] as const;
+
+export const TOPOLOGY_PROTOCOL_PRESETS = [
+  "http",
+  "https",
+  "mongo",
+  "redis",
+  "amqp",
+  "pg",
+  "mysql",
+  "ws",
+  "grpc",
+  "replica",
+  "metrics",
+  "tcp",
+  "external",
+] as const;
+
+export const TOPOLOGY_GROUP_KINDS: TopologyGroupKind[] = [
+  "vps",
+  "cross-vps",
+  "external",
+  "logical",
+];
 
 export const TOPOLOGY_COLORS = [
   "#38bdf8",
@@ -30,6 +106,211 @@ export const TOPOLOGY_COLORS = [
   "#f87171",
   "#94a3b8",
 ] as const;
+
+export function isExternalNode(
+  node: Pick<TopologyNode, "kind" | "role" | "env">,
+): boolean {
+  return (
+    node.kind === "external" ||
+    node.role === "external" ||
+    node.env === "external"
+  );
+}
+
+export function getNodeAccentColor(node: Partial<TopologyNode>): string {
+  if (node.kind === "external") return node.color || ROLE_COLORS.external;
+  if (node.color) return node.color;
+  if (node.role && ROLE_COLORS[node.role]) return ROLE_COLORS[node.role];
+  if (node.kind === "machine") return "#34d399";
+  return TOPOLOGY_COLORS[0];
+}
+
+export function resolveGroupBorderStyle(
+  group: Pick<TopologyGroup, "kind" | "borderStyle">,
+): TopologyGroupBorderStyle {
+  if (group.borderStyle === "solid" || group.borderStyle === "dashed") {
+    return group.borderStyle;
+  }
+  return group.kind === "cross-vps" || group.kind === "external"
+    ? "dashed"
+    : "solid";
+}
+
+export function resolveNodeEffectiveHostId(
+  node: Pick<TopologyNode, "hostId" | "groupId">,
+  groups: Pick<TopologyGroup, "id" | "hostId">[],
+): string | null {
+  if (node.hostId) return node.hostId;
+  if (!node.groupId) return null;
+  const parent = groups.find((g) => g.id === node.groupId);
+  return parent?.hostId ?? null;
+}
+
+function hasNonEmptyNote(note?: string | null): boolean {
+  return Boolean(note && note.trim().length > 0);
+}
+
+export function diagramHasNote(diagram: TopologyDiagram): boolean {
+  if (hasNonEmptyNote(diagram.note)) return true;
+  if (diagram.groups.some((g) => hasNonEmptyNote(g.note))) return true;
+  if (diagram.nodes.some((n) => hasNonEmptyNote(n.note))) return true;
+  if (diagram.edges.some((e) => hasNonEmptyNote(e.note))) return true;
+  return false;
+}
+
+export function countExternalNodes(diagram: TopologyDiagram): number {
+  return diagram.nodes.filter((n) => isExternalNode(n)).length;
+}
+
+export function diagramHasStagingOrTest(diagram: TopologyDiagram): boolean {
+  return diagram.nodes.some((n) => n.env === "staging" || n.env === "test");
+}
+
+export function diagramIsCrossVps(diagram: TopologyDiagram): boolean {
+  if (diagram.groups.some((g) => g.kind === "cross-vps")) return true;
+  const vpsGroupCount = diagram.groups.filter(
+    (g) => g.kind === "vps" || Boolean(g.hostId),
+  ).length;
+  if (vpsGroupCount >= 2) return true;
+  const groupByNode = new Map<string, string>();
+  for (const n of diagram.nodes) {
+    if (n.groupId) groupByNode.set(n.id, n.groupId);
+  }
+  return diagram.edges.some((e) => {
+    const sg = groupByNode.get(e.sourceNodeId);
+    const tg = groupByNode.get(e.targetNodeId);
+    return Boolean(sg && tg && sg !== tg);
+  });
+}
+
+export interface OneHopNeighborhood {
+  focusNodeId: string;
+  neighborNodeIds: Set<string>;
+  connectedEdgeIds: Set<string>;
+}
+
+export function computeOneHopNeighborhood(
+  focusNodeId: string,
+  edges: Pick<TopologyEdge, "id" | "sourceNodeId" | "targetNodeId">[],
+): OneHopNeighborhood {
+  const neighborNodeIds = new Set<string>([focusNodeId]);
+  const connectedEdgeIds = new Set<string>();
+  for (const e of edges) {
+    if (e.sourceNodeId === focusNodeId) {
+      neighborNodeIds.add(e.targetNodeId);
+      connectedEdgeIds.add(e.id);
+    } else if (e.targetNodeId === focusNodeId) {
+      neighborNodeIds.add(e.sourceNodeId);
+      connectedEdgeIds.add(e.id);
+    }
+  }
+  return { focusNodeId, neighborNodeIds, connectedEdgeIds };
+}
+
+export interface TopologySearchResult {
+  matched: boolean;
+  matchedNodeIds: Set<string>;
+  matchedGroupIds: Set<string>;
+  matchedEdgeIds: Set<string>;
+  matchCount: number;
+}
+
+export function searchTopologyDiagram(
+  diagram: TopologyDiagram,
+  rawQuery: string,
+): TopologySearchResult {
+  const q = rawQuery.trim().toLowerCase();
+  const matchedNodeIds = new Set<string>();
+  const matchedGroupIds = new Set<string>();
+  const matchedEdgeIds = new Set<string>();
+  if (!q) {
+    return {
+      matched: true,
+      matchedNodeIds,
+      matchedGroupIds,
+      matchedEdgeIds,
+      matchCount: 0,
+    };
+  }
+
+  const contains = (val?: string | null) =>
+    typeof val === "string" && val.toLowerCase().includes(q);
+  const qPort = q.replace(/^:/, "");
+
+  let diagramMetaHit =
+    contains(diagram.name) ||
+    contains(diagram.category) ||
+    contains(diagram.description) ||
+    contains(diagram.note) ||
+    (diagram.tags ?? []).some((tag) => contains(tag));
+
+  for (const g of diagram.groups) {
+    if (
+      contains(g.title) ||
+      contains(g.subtitle) ||
+      contains(g.kind) ||
+      contains(g.hostId) ||
+      contains(g.note)
+    ) {
+      matchedGroupIds.add(g.id);
+    }
+  }
+
+  for (const n of diagram.nodes) {
+    const portHit = (n.ports ?? []).some(
+      (p) => String(p) === qPort || `:${p}`.includes(q) || String(p).includes(qPort),
+    );
+    const domainHit = (n.domains ?? []).some((d) => contains(d));
+    const metaHit = Object.entries(n.metadata ?? {}).some(([k, v]) => {
+      if (contains(k)) return true;
+      if (Array.isArray(v)) return v.some((item) => contains(item));
+      return contains(v);
+    });
+    const externalHit = q === "external" && isExternalNode(n);
+    if (
+      externalHit ||
+      contains(n.label) ||
+      contains(n.subtitle) ||
+      contains(n.kind) ||
+      contains(n.runtime) ||
+      contains(n.role) ||
+      contains(n.env) ||
+      contains(n.hostId) ||
+      contains(n.note) ||
+      portHit ||
+      domainHit ||
+      metaHit
+    ) {
+      matchedNodeIds.add(n.id);
+    }
+  }
+
+  for (const e of diagram.edges) {
+    const portHit =
+      typeof e.port === "number" &&
+      (String(e.port) === qPort || `:${e.port}`.includes(q));
+    const evHit = (e.evidence ?? []).some((ev) => contains(ev));
+    if (
+      contains(e.label) ||
+      contains(e.protocol) ||
+      contains(e.note) ||
+      portHit ||
+      evHit
+    ) {
+      matchedEdgeIds.add(e.id);
+    }
+  }
+
+  const matchCount =
+    matchedNodeIds.size + matchedGroupIds.size + matchedEdgeIds.size;
+  return {
+    matched: diagramMetaHit || matchCount > 0,
+    matchedNodeIds,
+    matchedGroupIds,
+    matchedEdgeIds,
+    matchCount: matchCount || (diagramMetaHit ? 1 : 0),
+  };
+}
 
 export interface TopologyServicePreset {
   icon: TopologyServiceIcon;
@@ -191,7 +472,9 @@ export function fitGroupsToMembers(
     if (targetGroupIds && !targetGroupIds.has(g.id)) return g;
     const members = nodes.filter((n) => n.groupId === g.id);
     if (members.length === 0) return g;
-    const bounds = computeGroupBoundsForNodes(members);
+    const bounds = computeGroupBoundsForNodes(members, {
+      hasSubtitle: Boolean(g.subtitle?.trim()),
+    });
     if (
       g.x === bounds.x &&
       g.y === bounds.y &&
@@ -208,12 +491,13 @@ export function fitGroupsToMembers(
 
 export function computeGroupBoundsForNodes(
   nodes: Pick<TopologyNode, "x" | "y">[],
+  opts?: { hasSubtitle?: boolean },
 ): { x: number; y: number; width: number; height: number } {
   if (nodes.length === 0) {
     return { x: 48, y: 48, width: GROUP_MIN_WIDTH, height: GROUP_MIN_HEIGHT };
   }
   const padX = 28;
-  const padTop = 58;
+  const padTop = opts?.hasSubtitle ? 70 : 58;
   const padBottom = 26;
   let minX = Infinity;
   let minY = Infinity;
@@ -647,7 +931,8 @@ export function computeAllEdgeGeometries(
   }
   const pairIndices = new Map<string, number>();
 
-  // Pass 3: Compute clean curves with automatic obstacle avoidance
+  // Pass 3: Compute clean curves with automatic obstacle avoidance (fast path for dense graphs)
+  const isDenseGraph = edges.length > 60 || nodes.length > 40;
   const detourMags = [88, 152, 224, 304, 390];
 
   for (const ve of valid) {
@@ -694,10 +979,99 @@ export function computeAllEdgeGeometries(
             : portSideSign * parallelMag)
         : 0;
 
+    const routing: TopologyEdgeRouting = ve.input.routing ?? "curved";
+
+    // Fast dense-graph path: avoids O(E * N * 70) obstacle detours on 130+ node / 300+ edge maps.
+    if (isDenseGraph) {
+      if (routing === "straight" && parallelOffset === 0) {
+        result.set(ve.input.id, {
+          sx,
+          sy,
+          tx,
+          ty,
+          baseMx,
+          baseMy,
+          cx: baseMx,
+          cy: baseMy,
+          midX: baseMx,
+          midY: baseMy,
+          d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${tx.toFixed(1)} ${ty.toFixed(1)}`,
+        });
+      } else if (routing === "orthogonal") {
+        const horiz = srcPt.nx !== 0;
+        const pts = horiz
+          ? [
+              { x: sx, y: sy },
+              { x: baseMx + parallelOffset, y: sy },
+              { x: baseMx + parallelOffset, y: ty },
+              { x: tx, y: ty },
+            ]
+          : [
+              { x: sx, y: sy },
+              { x: sx, y: baseMy + parallelOffset },
+              { x: tx, y: baseMy + parallelOffset },
+              { x: tx, y: ty },
+            ];
+        const mid = samplePolyline(pts, 0.5);
+        result.set(ve.input.id, {
+          sx,
+          sy,
+          tx,
+          ty,
+          baseMx,
+          baseMy,
+          cx: mid.x,
+          cy: mid.y,
+          midX: mid.x,
+          midY: mid.y,
+          d: pts
+            .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+            .join(" "),
+        });
+      } else if (parallelOffset === 0) {
+        const pull = Math.max(32, Math.min(110, len * 0.32));
+        const c1x = sx + srcPt.nx * pull;
+        const c1y = sy + srcPt.ny * pull;
+        const c2x = tx + dstPt.nx * pull;
+        const c2y = ty + dstPt.ny * pull;
+        const mid = sampleCubic(sx, sy, c1x, c1y, c2x, c2y, tx, ty, 0.5);
+        result.set(ve.input.id, {
+          sx,
+          sy,
+          tx,
+          ty,
+          baseMx,
+          baseMy,
+          cx: (c1x + c2x) / 2,
+          cy: (c1y + c2y) / 2,
+          midX: mid.x,
+          midY: mid.y,
+          d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`,
+        });
+      } else {
+        const cx = baseMx + perpX * parallelOffset;
+        const cy = baseMy + perpY * parallelOffset;
+        const mid = sampleQuad(sx, sy, cx, cy, tx, ty, 0.5);
+        result.set(ve.input.id, {
+          sx,
+          sy,
+          tx,
+          ty,
+          baseMx,
+          baseMy,
+          cx,
+          cy,
+          midX: mid.x,
+          midY: mid.y,
+          d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`,
+        });
+      }
+      continue;
+    }
+
     const obstacles = nodes.filter(
       (n) => n.id !== ve.source.id && n.id !== ve.target.id,
     );
-    const routing: TopologyEdgeRouting = ve.input.routing ?? "curved";
 
     if (routing === "straight") {
       if (parallelOffset === 0) {
@@ -1031,75 +1405,275 @@ function computeJumpDepth(
   return maxParent;
 }
 
+function nodeRoleTier(node: TopologyNode): number {
+  if (node.kind === "external" || node.role === "external" || node.env === "external") {
+    return 5;
+  }
+  switch (node.role) {
+    case "proxy":
+    case "vpn":
+      return 0;
+    case "fe":
+      return 1;
+    case "be":
+      return 2;
+    case "worker":
+    case "infra":
+      return 3;
+    case "db":
+    case "cache":
+    case "mq":
+    case "storage":
+    case "monitor":
+      return 4;
+    default:
+      break;
+  }
+  if (node.kind === "service") {
+    switch (node.serviceIcon) {
+      case "internet":
+      case "firewall":
+      case "gateway":
+      case "loadBalancer":
+        return 0;
+      case "database":
+      case "cache":
+      case "storage":
+        return 4;
+      default:
+        return 2;
+    }
+  }
+  return 2;
+}
+
+function groupMacroColumn(group: TopologyGroup, members: TopologyNode[]): number {
+  const title = group.title || "";
+  const externalCount = members.filter((m) => isExternalNode(m)).length;
+  if (
+    group.kind === "external" ||
+    /external/i.test(title) ||
+    (members.length > 0 && externalCount > members.length / 2)
+  ) {
+    return 3;
+  }
+  const dbCount = members.filter(
+    (m) => m.role === "db" || m.role === "storage",
+  ).length;
+  if (
+    /\b(db|database|mongo|postgres|pg|mysql|mariadb|redis|replica)\b/i.test(title) ||
+    (members.length > 0 && dbCount > members.length / 2)
+  ) {
+    return 2;
+  }
+  const infraCount = members.filter(
+    (m) =>
+      m.role === "infra" ||
+      m.role === "monitor" ||
+      m.role === "vpn" ||
+      m.role === "mq" ||
+      m.role === "cache",
+  ).length;
+  if (
+    group.kind === "cross-vps" ||
+    /\b(cross|infra|monitor|vpn|shared|gateway)\b/i.test(title) ||
+    (members.length > 0 && infraCount > members.length / 2)
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
 export function autoArrangeTopology(
   diagram: TopologyDiagram,
   hosts: HostEntry[],
 ): TopologyDiagram {
   const hostById = new Map(hosts.map((h) => [h.id, h]));
   const gapX = 32;
-  const gapY = 28;
+  const gapY = 24;
   const groupPadX = 24;
-  const groupHeaderPad = 56;
   const groupPadBottom = 24;
-  const groupGapX = 48;
+  const groupGapX = 72;
+  const groupGapY = 48;
   const startX = 48;
   const startY = 48;
 
   const nextNodesMap = new Map<string, TopologyNode>(
     diagram.nodes.map((n) => [n.id, { ...n }]),
   );
-  const nextGroups: TopologyGroup[] = [];
 
-  let cursorX = startX;
-  let maxGroupBottom = startY;
+  type LaidOutCluster = {
+    group: TopologyGroup;
+    col: number;
+    width: number;
+    height: number;
+    relPositions: { id: string; rx: number; ry: number }[];
+  };
 
-  for (const group of diagram.groups) {
-    const members = diagram.nodes.filter((n) => n.groupId === group.id);
-    const cols = members.length <= 1 ? 1 : 2;
-    const rows = Math.max(1, Math.ceil(members.length / cols));
+  const laidOutClusters: LaidOutCluster[] = diagram.groups.map((group) => {
+    const members = diagram.nodes
+      .filter((n) => n.groupId === group.id)
+      .slice()
+      .sort((a, b) => {
+        const ta = nodeRoleTier(a);
+        const tb = nodeRoleTier(b);
+        if (ta !== tb) return ta - tb;
+        return a.label.localeCompare(b.label);
+      });
+    const headerPad = group.subtitle?.trim() ? 70 : 56;
+    const relPositions: { id: string; rx: number; ry: number }[] = [];
+
+    let innerW = NODE_WIDTH;
+    let innerH = NODE_HEIGHT;
+
+    if (members.length === 0) {
+      return {
+        group,
+        col: groupMacroColumn(group, members),
+        width: Math.max(GROUP_MIN_WIDTH, group.width || 320),
+        height: Math.max(GROUP_MIN_HEIGHT, group.height || 192),
+        relPositions,
+      };
+    }
+
+    if (members.length > LARGE_CLUSTER_GRID_THRESHOLD) {
+      // Compact multi-column grid for large clusters (> 20 nodes) so it doesn't stretch vertically.
+      const cols = Math.min(6, Math.max(3, Math.ceil(Math.sqrt(members.length * 1.15))));
+      const rows = Math.ceil(members.length / cols);
+      innerW = cols * NODE_WIDTH + Math.max(0, cols - 1) * gapX;
+      innerH = rows * NODE_HEIGHT + Math.max(0, rows - 1) * gapY;
+      members.forEach((m, idx) => {
+        const c = idx % cols;
+        const r = Math.floor(idx / cols);
+        relPositions.push({
+          id: m.id,
+          rx: groupPadX + c * (NODE_WIDTH + gapX),
+          ry: headerPad + r * (NODE_HEIGHT + gapY),
+        });
+      });
+    } else {
+      const tierBuckets = new Map<number, TopologyNode[]>();
+      for (const m of members) {
+        const t = nodeRoleTier(m);
+        const list = tierBuckets.get(t) ?? [];
+        list.push(m);
+        tierBuckets.set(t, list);
+      }
+
+      if (tierBuckets.size >= 2) {
+        // Tier columns left-to-right: Proxy/VPN -> FE -> BE -> Worker -> DB/Cache/MQ/Monitor -> External
+        const sortedTiers = Array.from(tierBuckets.keys()).sort((a, b) => a - b);
+        const maxRowsPerSubCol = 5;
+        let subColCursor = 0;
+        let maxRowsUsed = 1;
+        for (const t of sortedTiers) {
+          const list = tierBuckets.get(t)!;
+          const subCols = Math.ceil(list.length / maxRowsPerSubCol);
+          list.forEach((m, idx) => {
+            const sc = Math.floor(idx / maxRowsPerSubCol);
+            const r = idx % maxRowsPerSubCol;
+            relPositions.push({
+              id: m.id,
+              rx: groupPadX + (subColCursor + sc) * (NODE_WIDTH + gapX),
+              ry: headerPad + r * (NODE_HEIGHT + gapY),
+            });
+            maxRowsUsed = Math.max(maxRowsUsed, r + 1);
+          });
+          subColCursor += subCols;
+        }
+        innerW =
+          subColCursor * NODE_WIDTH + Math.max(0, subColCursor - 1) * gapX;
+        innerH =
+          maxRowsUsed * NODE_HEIGHT + Math.max(0, maxRowsUsed - 1) * gapY;
+      } else {
+        // Legacy homogeneous cluster: neat 1–2 column grid
+        const cols = members.length <= 1 ? 1 : 2;
+        const rows = Math.max(1, Math.ceil(members.length / cols));
+        innerW = cols * NODE_WIDTH + Math.max(0, cols - 1) * gapX;
+        innerH = rows * NODE_HEIGHT + Math.max(0, rows - 1) * gapY;
+        members.forEach((m, idx) => {
+          const c = idx % cols;
+          const r = Math.floor(idx / cols);
+          relPositions.push({
+            id: m.id,
+            rx: groupPadX + c * (NODE_WIDTH + gapX),
+            ry: headerPad + r * (NODE_HEIGHT + gapY),
+          });
+        });
+      }
+    }
+
     const width = Math.max(
       GROUP_MIN_WIDTH,
-      snapToGrid(groupPadX * 2 + cols * NODE_WIDTH + Math.max(0, cols - 1) * gapX),
+      snapToGrid(groupPadX * 2 + innerW),
     );
     const height = Math.max(
       GROUP_MIN_HEIGHT,
-      snapToGrid(
-        groupHeaderPad +
-          groupPadBottom +
-          rows * NODE_HEIGHT +
-          Math.max(0, rows - 1) * gapY,
-      ),
+      snapToGrid(headerPad + groupPadBottom + innerH),
     );
 
-    members.forEach((member, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      const updated = nextNodesMap.get(member.id);
-      if (updated) {
-        updated.x = snapToGrid(cursorX + groupPadX + col * (NODE_WIDTH + gapX));
-        updated.y = snapToGrid(
-          startY + groupHeaderPad + row * (NODE_HEIGHT + gapY),
-        );
-      }
-    });
-
-    nextGroups.push({
-      ...group,
-      x: snapToGrid(cursorX),
-      y: snapToGrid(startY),
+    return {
+      group,
+      col: groupMacroColumn(group, members),
       width,
       height,
-    });
-    cursorX += width + groupGapX;
-    maxGroupBottom = Math.max(maxGroupBottom, startY + height);
+      relPositions,
+    };
+  });
+
+  // Group clusters into macro columns: 0 Primary VPS -> 1 Cross-VPS Infra -> 2 DB Cluster -> 3 EXTERNAL
+  const macroColumns = new Map<number, LaidOutCluster[]>();
+  for (const lc of laidOutClusters) {
+    const list = macroColumns.get(lc.col) ?? [];
+    list.push(lc);
+    macroColumns.set(lc.col, list);
+  }
+  const sortedMacroCols = Array.from(macroColumns.keys()).sort((a, b) => a - b);
+
+  const nextGroups: TopologyGroup[] = [];
+  const nextGroupById = new Map<string, TopologyGroup>();
+  let cursorX = startX;
+  let maxGroupBottom = startY;
+
+  for (const mc of sortedMacroCols) {
+    const list = macroColumns.get(mc)!;
+    const colWidth = Math.max(...list.map((c) => c.width));
+    let cursorY = startY;
+    for (const lc of list) {
+      const gx = snapToGrid(cursorX);
+      const gy = snapToGrid(cursorY);
+      for (const rp of lc.relPositions) {
+        const updated = nextNodesMap.get(rp.id);
+        if (updated) {
+          updated.x = snapToGrid(gx + rp.rx);
+          updated.y = snapToGrid(gy + rp.ry);
+        }
+      }
+      const nextG: TopologyGroup = {
+        ...lc.group,
+        x: gx,
+        y: gy,
+        width: lc.width,
+        height: lc.height,
+      };
+      nextGroupById.set(nextG.id, nextG);
+      cursorY = gy + lc.height + groupGapY;
+      maxGroupBottom = Math.max(maxGroupBottom, gy + lc.height);
+    }
+    cursorX = snapToGrid(cursorX + colWidth + groupGapX);
+  }
+
+  for (const g of diagram.groups) {
+    const updated = nextGroupById.get(g.id);
+    if (updated) nextGroups.push(updated);
   }
 
   const groupIdSet = new Set(diagram.groups.map((g) => g.id));
   const ungrouped = diagram.nodes
     .filter((n) => !n.groupId || !groupIdSet.has(n.groupId))
     .sort((a, b) => {
-      const da = a.kind === "machine" ? computeJumpDepth(a.hostId, hostById) : -1;
-      const db = b.kind === "machine" ? computeJumpDepth(b.hostId, hostById) : -1;
+      const da = a.kind === "machine" ? computeJumpDepth(a.hostId, hostById) : nodeRoleTier(a);
+      const db = b.kind === "machine" ? computeJumpDepth(b.hostId, hostById) : nodeRoleTier(b);
       if (da !== db) return da - db;
       return a.label.localeCompare(b.label);
     });
@@ -1108,7 +1682,7 @@ export function autoArrangeTopology(
     nextGroups.length > 0 ? snapToGrid(maxGroupBottom + 64) : snapToGrid(startY);
   const ungroupedCols = Math.max(
     1,
-    Math.min(4, Math.ceil(Math.sqrt(ungrouped.length || 1))),
+    Math.min(5, Math.ceil(Math.sqrt(ungrouped.length || 1))),
   );
 
   ungrouped.forEach((node, idx) => {
@@ -1137,12 +1711,10 @@ export function buildTopologyExportBundle(
   const seenHostIds = new Set<string>();
   const hostRefs: TopologyExportHostRef[] = [];
 
-  for (const node of diagram.nodes) {
-    if (node.kind !== "machine" || !node.hostId || seenHostIds.has(node.hostId)) {
-      continue;
-    }
-    const host = hostById.get(node.hostId);
-    if (!host) continue;
+  const pushHostRef = (hostId?: string | null) => {
+    if (!hostId || seenHostIds.has(hostId)) return;
+    const host = hostById.get(hostId);
+    if (!host) return;
     seenHostIds.add(host.id);
     hostRefs.push({
       id: host.id,
@@ -1152,6 +1724,13 @@ export function buildTopologyExportBundle(
       port: host.port,
       group: host.group,
     });
+  };
+
+  for (const g of diagram.groups) {
+    pushHostRef(g.hostId);
+  }
+  for (const node of diagram.nodes) {
+    pushHostRef(node.hostId);
   }
 
   return {
@@ -1160,10 +1739,17 @@ export function buildTopologyExportBundle(
     exportedAt: Math.floor(Date.now() / 1000),
     diagram: {
       ...diagram,
-      nodes: diagram.nodes.map((n) => ({ ...n })),
+      tags: diagram.tags ? [...diagram.tags] : undefined,
+      nodes: diagram.nodes.map((n) => ({
+        ...n,
+        ports: n.ports ? [...n.ports] : undefined,
+        domains: n.domains ? [...n.domains] : undefined,
+        metadata: n.metadata ? cloneMetadata(n.metadata) : undefined,
+      })),
       groups: diagram.groups.map((g) => ({ ...g })),
       edges: diagram.edges.map((e) => ({
         ...e,
+        evidence: e.evidence ? [...e.evidence] : undefined,
         sourceAnchor: e.sourceAnchor ? { ...e.sourceAnchor } : null,
         targetAnchor: e.targetAnchor ? { ...e.targetAnchor } : null,
         controlOffset: e.controlOffset ? { ...e.controlOffset } : null,
@@ -1171,6 +1757,109 @@ export function buildTopologyExportBundle(
     },
     hostRefs,
   };
+}
+
+const SECRET_META_KEY_RE =
+  /^(?:password|passwd|pwd|secret|token|access_token|auth_token|api_key|apikey|private_key|ssh_key|credential|credentials)$/i;
+
+function cloneMetadata(
+  meta: Record<string, TopologyMetadataValue>,
+): Record<string, TopologyMetadataValue> {
+  const out: Record<string, TopologyMetadataValue> = {};
+  for (const [k, v] of Object.entries(meta)) {
+    out[k] = Array.isArray(v) ? [...v] : v;
+  }
+  return out;
+}
+
+function sanitizeStringArray(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = raw
+    .filter((v): v is string => typeof v === "string")
+    .map((v) => v.trim())
+    .filter((v) => v.length > 0);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function sanitizePortArray(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<number>();
+  const cleaned: number[] = [];
+  for (const item of raw) {
+    const num = Number(item);
+    if (Number.isInteger(num) && num > 0 && num <= 65535 && !seen.has(num)) {
+      seen.add(num);
+      cleaned.push(num);
+    }
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function sanitizeMetadata(
+  raw: unknown,
+): Record<string, TopologyMetadataValue> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, TopologyMetadataValue> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const k = key.trim();
+    if (!k || SECRET_META_KEY_RE.test(k)) continue;
+    if (typeof value === "string") {
+      if (value.trim()) out[k] = value;
+    } else if (Array.isArray(value)) {
+      const list = value
+        .filter((item): item is string => typeof item === "string")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (list.length > 0) out[k] = list;
+    } else if (typeof value === "number" || typeof value === "boolean") {
+      out[k] = String(value);
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function asValidNodeKind(raw: unknown): TopologyNodeKind {
+  if (
+    raw === "service" ||
+    raw === "process" ||
+    raw === "external" ||
+    raw === "machine"
+  ) {
+    return raw;
+  }
+  return "machine";
+}
+
+function asValidNodeRole(raw: unknown): TopologyNodeRole | undefined {
+  if (typeof raw !== "string") return undefined;
+  return TOPOLOGY_ROLE_OPTIONS.includes(raw as TopologyNodeRole)
+    ? (raw as TopologyNodeRole)
+    : undefined;
+}
+
+function asValidNodeEnv(raw: unknown): TopologyNodeEnv | undefined {
+  if (typeof raw !== "string") return undefined;
+  return TOPOLOGY_ENV_OPTIONS.includes(raw as TopologyNodeEnv)
+    ? (raw as TopologyNodeEnv)
+    : undefined;
+}
+
+function asValidGroupKind(raw: unknown): TopologyGroupKind | undefined {
+  if (typeof raw !== "string") return undefined;
+  return TOPOLOGY_GROUP_KINDS.includes(raw as TopologyGroupKind)
+    ? (raw as TopologyGroupKind)
+    : undefined;
+}
+
+function asValidGroupBorderStyle(
+  raw: unknown,
+): TopologyGroupBorderStyle | undefined {
+  return raw === "solid" || raw === "dashed" ? raw : undefined;
+}
+
+function asOptionalText(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  return raw.trim().length > 0 ? raw : undefined;
 }
 
 function asValidDirection(raw: unknown): TopologyEdgeDirection {
@@ -1250,27 +1939,20 @@ export function upsertConnectionBetweenNodes(
   return { edges: [...edges, created], edgeId: created.id, action: "created" };
 }
 
-export function importTopologyFromBundle(
-  raw: unknown,
+function normalizeSingleDiagram(
+  src: Partial<TopologyDiagram>,
+  hostRefs: TopologyExportHostRef[],
   localHosts: HostEntry[],
+  indexSuffix = "",
 ): TopologyDiagram {
-  if (!raw || typeof raw !== "object") {
-    throw new Error("Invalid topology JSON file");
-  }
-  const bundle = raw as Partial<TopologyExportBundle>;
-  if (bundle.type !== "ssh-box/topology" || !bundle.diagram) {
-    throw new Error("Not an ssh-box topology export file");
-  }
-  const src = bundle.diagram as Partial<TopologyDiagram>;
   if (
     !Array.isArray(src.nodes) ||
     !Array.isArray(src.groups) ||
     !Array.isArray(src.edges)
   ) {
-    throw new Error("Topology bundle is missing nodes, groups, or edges");
+    throw new Error("Topology diagram is missing nodes, groups, or edges");
   }
 
-  const hostRefs = Array.isArray(bundle.hostRefs) ? bundle.hostRefs : [];
   const refById = new Map<string, TopologyExportHostRef>();
   for (const r of hostRefs) {
     if (r && typeof r.id === "string") {
@@ -1287,6 +1969,26 @@ export function importTopologyFromBundle(
     hostByEndpoint.set(ep, h);
   }
 
+  const resolveHost = (
+    hostId: string | null | undefined,
+    labelHint?: string,
+  ): HostEntry | undefined => {
+    const ref = hostId ? refById.get(hostId) : undefined;
+    let matched: HostEntry | undefined;
+    if (hostId) matched = hostById.get(hostId);
+    if (!matched && ref?.alias) {
+      matched = hostByAlias.get(ref.alias.trim().toLowerCase());
+    }
+    if (!matched && typeof labelHint === "string" && labelHint.trim()) {
+      matched = hostByAlias.get(labelHint.trim().toLowerCase());
+    }
+    if (!matched && ref) {
+      const ep = `${ref.user}@${ref.hostname}:${ref.port}`.toLowerCase();
+      matched = hostByEndpoint.get(ep);
+    }
+    return matched;
+  };
+
   const now = Math.floor(Date.now() / 1000);
   const rand = Math.random().toString(36).slice(2, 8);
   const groupIds = new Set<string>();
@@ -1294,6 +1996,11 @@ export function importTopologyFromBundle(
   const groups: TopologyGroup[] = src.groups.map((g, idx) => {
     const id = typeof g.id === "string" && g.id.trim() ? g.id : `grp-${idx}`;
     groupIds.add(id);
+    const matchedGroupHost = resolveHost(g.hostId, g.title);
+    const kind = asValidGroupKind(g.kind);
+    const borderStyle = asValidGroupBorderStyle(g.borderStyle);
+    const subtitle = asOptionalText(g.subtitle);
+    const note = asOptionalText(g.note);
     return {
       id,
       title: typeof g.title === "string" ? g.title : "Cluster",
@@ -1305,6 +2012,13 @@ export function importTopologyFromBundle(
         GROUP_MIN_HEIGHT,
         Number.isFinite(g.height) ? g.height : 220,
       ),
+      ...(subtitle !== undefined ? { subtitle } : {}),
+      ...(g.hostId !== undefined
+        ? { hostId: matchedGroupHost ? matchedGroupHost.id : g.hostId ?? null }
+        : {}),
+      ...(kind !== undefined ? { kind } : {}),
+      ...(borderStyle !== undefined ? { borderStyle } : {}),
+      ...(note !== undefined ? { note } : {}),
     };
   });
 
@@ -1312,28 +2026,32 @@ export function importTopologyFromBundle(
   const nodes: TopologyNode[] = src.nodes.map((n, idx) => {
     const id = typeof n.id === "string" && n.id.trim() ? n.id : `node-${idx}`;
     nodeIds.add(id);
-    const kind = n.kind === "service" ? "service" : "machine";
+    const kind = asValidNodeKind(n.kind);
     const groupId =
       typeof n.groupId === "string" && groupIds.has(n.groupId)
         ? n.groupId
         : null;
+    const runtime = asOptionalText(n.runtime);
+    const role = asValidNodeRole(n.role);
+    const env = asValidNodeEnv(n.env);
+    const ports = sanitizePortArray(n.ports);
+    const domains = sanitizeStringArray(n.domains);
+    const note = asOptionalText(n.note);
+    const metadata = sanitizeMetadata(n.metadata);
+
+    const extra: Partial<TopologyNode> = {
+      ...(runtime !== undefined ? { runtime } : {}),
+      ...(role !== undefined ? { role } : {}),
+      ...(env !== undefined ? { env } : {}),
+      ...(ports !== undefined ? { ports } : {}),
+      ...(domains !== undefined ? { domains } : {}),
+      ...(note !== undefined ? { note } : {}),
+      ...(metadata !== undefined ? { metadata } : {}),
+    };
 
     if (kind === "machine") {
       const ref = n.hostId ? refById.get(n.hostId) : undefined;
-      let matched: HostEntry | undefined;
-      if (n.hostId) {
-        matched = hostById.get(n.hostId);
-      }
-      if (!matched && ref?.alias) {
-        matched = hostByAlias.get(ref.alias.trim().toLowerCase());
-      }
-      if (!matched && typeof n.label === "string" && n.label.trim()) {
-        matched = hostByAlias.get(n.label.trim().toLowerCase());
-      }
-      if (!matched && ref) {
-        const ep = `${ref.user}@${ref.hostname}:${ref.port}`.toLowerCase();
-        matched = hostByEndpoint.get(ep);
-      }
+      const matched = resolveHost(n.hostId, n.label);
       return {
         id,
         kind: "machine",
@@ -1353,20 +2071,30 @@ export function importTopologyFromBundle(
         y: Number.isFinite(n.y) ? n.y : 48 + idx * 32,
         groupId,
         color: typeof n.color === "string" ? n.color : null,
+        ...extra,
       };
     }
 
+    const matchedNodeHost = n.hostId ? resolveHost(n.hostId) : undefined;
     return {
       id,
-      kind: "service",
-      hostId: null,
-      label: typeof n.label === "string" && n.label ? n.label : "Service",
+      kind,
+      hostId: matchedNodeHost ? matchedNodeHost.id : n.hostId ?? null,
+      label:
+        typeof n.label === "string" && n.label
+          ? n.label
+          : kind === "external"
+            ? "External"
+            : kind === "process"
+              ? "Process"
+              : "Service",
       subtitle: typeof n.subtitle === "string" ? n.subtitle : "",
-      serviceIcon: (n.serviceIcon as TopologyServiceIcon) ?? "service",
+      serviceIcon: (n.serviceIcon as TopologyServiceIcon) ?? (kind === "service" ? "service" : null),
       x: Number.isFinite(n.x) ? n.x : 48 + idx * 48,
       y: Number.isFinite(n.y) ? n.y : 48 + idx * 32,
       groupId,
       color: typeof n.color === "string" ? n.color : null,
+      ...extra,
     };
   });
 
@@ -1382,6 +2110,15 @@ export function importTopologyFromBundle(
     ) {
       continue;
     }
+    const protocol = asOptionalText(e.protocol);
+    const portNum = Number(e.port);
+    const port =
+      Number.isInteger(portNum) && portNum > 0 && portNum <= 65535
+        ? portNum
+        : undefined;
+    const note = asOptionalText(e.note);
+    const evidence = sanitizeStringArray(e.evidence);
+
     const candidate: TopologyEdge = {
       id: typeof e.id === "string" && e.id.trim() ? e.id : `edge-${idx}`,
       sourceNodeId: e.sourceNodeId,
@@ -1394,6 +2131,10 @@ export function importTopologyFromBundle(
       targetAnchor: sanitizeAnchor(e.targetAnchor),
       controlOffset: sanitizePointOffset(e.controlOffset),
       routing: asValidRouting(e.routing),
+      ...(protocol !== undefined ? { protocol } : {}),
+      ...(port !== undefined ? { port } : {}),
+      ...(note !== undefined ? { note } : {}),
+      ...(evidence !== undefined ? { evidence } : {}),
     };
     edges = upsertConnectionBetweenNodes(
       edges,
@@ -1403,8 +2144,12 @@ export function importTopologyFromBundle(
     ).edges;
   }
 
+  const category = asOptionalText(src.category);
+  const note = asOptionalText(src.note);
+  const tags = sanitizeStringArray(src.tags);
+
   return {
-    id: `topo:${now}-${rand}`,
+    id: `topo:${now}-${rand}${indexSuffix}`,
     name:
       typeof src.name === "string" && src.name.trim()
         ? src.name.trim()
@@ -1416,5 +2161,109 @@ export function importTopologyFromBundle(
     showAutoRoutes: src.showAutoRoutes !== false,
     createdDate: now,
     updatedDate: now,
+    ...(category !== undefined ? { category } : {}),
+    ...(note !== undefined ? { note } : {}),
+    ...(tags !== undefined ? { tags } : {}),
   };
+}
+
+export function importTopologyFromBundle(
+  raw: unknown,
+  localHosts: HostEntry[],
+): TopologyDiagram {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("Invalid topology JSON file");
+  }
+  const bundle = raw as Partial<TopologyExportBundle>;
+  if (bundle.type !== "ssh-box/topology" || !bundle.diagram) {
+    throw new Error("Not an ssh-box topology export file");
+  }
+  const hostRefs = Array.isArray(bundle.hostRefs) ? bundle.hostRefs : [];
+  return normalizeSingleDiagram(bundle.diagram, hostRefs, localHosts);
+}
+
+/**
+ * Flexible importer for single or batch topology JSON files:
+ * - `ssh-box/topology` v1 bundle
+ * - `ssh-box/topology-batch` bundle (`{ type, diagrams: [...], hostRefs? }`)
+ * - `{ topologies: [...] }`
+ * - Raw array of `TopologyDiagram` objects
+ * - Single raw `TopologyDiagram` object (e.g. `topologies/*.json` or audit tool output)
+ */
+export function importTopologiesFromJson(
+  raw: unknown,
+  localHosts: HostEntry[],
+): TopologyDiagram[] {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("Invalid topology JSON file");
+  }
+  if (Array.isArray(raw)) {
+    if (raw.length === 0) {
+      throw new Error("Topology JSON array is empty");
+    }
+    return raw.map((item, idx) => {
+      if (!item || typeof item !== "object") {
+        throw new Error(`Invalid diagram entry at index ${idx}`);
+      }
+      const obj = item as Record<string, unknown>;
+      if (obj.type === "ssh-box/topology" && obj.diagram) {
+        return normalizeSingleDiagram(
+          obj.diagram as Partial<TopologyDiagram>,
+          Array.isArray(obj.hostRefs) ? (obj.hostRefs as TopologyExportHostRef[]) : [],
+          localHosts,
+          `-${idx}`,
+        );
+      }
+      return normalizeSingleDiagram(
+        obj as Partial<TopologyDiagram>,
+        [],
+        localHosts,
+        `-${idx}`,
+      );
+    });
+  }
+
+  const obj = raw as Record<string, unknown>;
+  if (obj.type === "ssh-box/topology" && obj.diagram) {
+    return [
+      normalizeSingleDiagram(
+        obj.diagram as Partial<TopologyDiagram>,
+        Array.isArray(obj.hostRefs) ? (obj.hostRefs as TopologyExportHostRef[]) : [],
+        localHosts,
+      ),
+    ];
+  }
+
+  if (obj.type === "ssh-box/topology-batch" && Array.isArray(obj.diagrams)) {
+    const refs = Array.isArray(obj.hostRefs)
+      ? (obj.hostRefs as TopologyExportHostRef[])
+      : [];
+    if (obj.diagrams.length === 0) {
+      throw new Error("Topology batch has no diagrams");
+    }
+    return obj.diagrams.map((d, idx) =>
+      normalizeSingleDiagram(d as Partial<TopologyDiagram>, refs, localHosts, `-${idx}`),
+    );
+  }
+
+  if (Array.isArray(obj.topologies)) {
+    if (obj.topologies.length === 0) {
+      throw new Error("Topology list is empty");
+    }
+    return obj.topologies.map((d, idx) =>
+      normalizeSingleDiagram(d as Partial<TopologyDiagram>, [], localHosts, `-${idx}`),
+    );
+  }
+
+  if (
+    Array.isArray(obj.nodes) &&
+    Array.isArray(obj.groups) &&
+    Array.isArray(obj.edges)
+  ) {
+    return [
+      normalizeSingleDiagram(obj as Partial<TopologyDiagram>, [], localHosts),
+    ];
+  }
+
+  throw new Error("Unrecognized topology JSON format");
 }

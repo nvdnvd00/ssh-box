@@ -212,11 +212,18 @@ pub struct SavedWorkspace {
     pub workspace_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum TopologyMetadataValue {
+    Single(String),
+    List(Vec<String>),
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TopologyNode {
     pub id: String,
-    pub kind: String, // "machine" | "service"
+    pub kind: String, // "machine" | "service" | "process" | "external"
     #[serde(default)]
     pub host_id: Option<String>,
     pub label: String,
@@ -230,9 +237,23 @@ pub struct TopologyNode {
     pub group_id: Option<String>,
     #[serde(default)]
     pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ports: Option<Vec<u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domains: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<std::collections::BTreeMap<String, TopologyMetadataValue>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TopologyGroup {
     pub id: String,
@@ -243,6 +264,16 @@ pub struct TopologyGroup {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 fn default_edge_direction() -> String {
@@ -271,7 +302,7 @@ pub struct TopologyPointOffset {
     pub dy: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TopologyEdge {
     pub id: String,
@@ -293,9 +324,17 @@ pub struct TopologyEdge {
     pub control_offset: Option<TopologyPointOffset>,
     #[serde(default = "default_edge_routing")]
     pub routing: String, // "curved" | "straight" | "orthogonal"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TopologyDiagram {
     pub id: String,
@@ -316,6 +355,12 @@ pub struct TopologyDiagram {
     pub updated_date: u64,
     #[serde(default = "crate::host_store::default_personal_workspace_id")]
     pub workspace_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1117,6 +1162,47 @@ pub fn upsert_topology_at(
         }
         diagram.updated_date = now;
         store.topologies.push(diagram);
+    }
+    save_resources_at(path, &store)?;
+    Ok(store)
+}
+
+pub fn upsert_topologies_batch_at(
+    path: &Path,
+    diagrams: Vec<TopologyDiagram>,
+) -> Result<ResourcesStoreData, String> {
+    if diagrams.is_empty() {
+        return Ok(load_resources_at(path));
+    }
+    let mut store = load_resources_at(path);
+    let now = now_unix();
+    for mut diagram in diagrams {
+        diagram.name = diagram.name.trim().to_string();
+        if diagram.name.is_empty() {
+            return Err("Topology name cannot be empty".to_string());
+        }
+        if diagram.id.trim().is_empty() {
+            diagram.id = format!("topo:{}", uuid::Uuid::new_v4());
+        }
+        if diagram.workspace_id.trim().is_empty() {
+            diagram.workspace_id = crate::host_store::default_personal_workspace_id();
+        }
+        if let Some(existing) = store.topologies.iter_mut().find(|t| t.id == diagram.id) {
+            if diagram.created_date == 0 {
+                diagram.created_date = existing.created_date;
+            }
+            if diagram.created_date == 0 {
+                diagram.created_date = now;
+            }
+            diagram.updated_date = now;
+            *existing = diagram;
+        } else {
+            if diagram.created_date == 0 {
+                diagram.created_date = now;
+            }
+            diagram.updated_date = now;
+            store.topologies.push(diagram);
+        }
     }
     save_resources_at(path, &store)?;
     Ok(store)
@@ -2307,16 +2393,10 @@ mod tests {
         let bad = upsert_topology_at(
             &store_path,
             TopologyDiagram {
-                id: String::new(),
                 name: "   ".into(),
-                description: String::new(),
-                nodes: vec![],
-                groups: vec![],
-                edges: vec![],
                 show_auto_routes: true,
-                created_date: 0,
-                updated_date: 0,
                 workspace_id: crate::host_store::default_personal_workspace_id(),
+                ..Default::default()
             },
         );
         assert!(bad.is_err());
@@ -2325,7 +2405,6 @@ mod tests {
         let created = upsert_topology_at(
             &store_path,
             TopologyDiagram {
-                id: String::new(),
                 name: "Prod Cluster".into(),
                 description: "Web + DB".into(),
                 nodes: vec![TopologyNode {
@@ -2334,11 +2413,10 @@ mod tests {
                     host_id: Some("custom:web1".into()),
                     label: "web-1".into(),
                     subtitle: "10.0.0.1".into(),
-                    service_icon: None,
                     x: 64.0,
                     y: 96.0,
                     group_id: Some("g1".into()),
-                    color: None,
+                    ..Default::default()
                 }],
                 groups: vec![TopologyGroup {
                     id: "g1".into(),
@@ -2348,6 +2426,7 @@ mod tests {
                     y: 32.0,
                     width: 320.0,
                     height: 220.0,
+                    ..Default::default()
                 }],
                 edges: vec![TopologyEdge {
                     id: "e1".into(),
@@ -2367,11 +2446,11 @@ mod tests {
                     }),
                     control_offset: Some(TopologyPointOffset { dx: 18.0, dy: -24.0 }),
                     routing: "curved".into(),
+                    ..Default::default()
                 }],
                 show_auto_routes: true,
-                created_date: 0,
-                updated_date: 0,
                 workspace_id: crate::host_store::default_personal_workspace_id(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2404,6 +2483,116 @@ mod tests {
         // Delete.
         let deleted = delete_topology_at(&store_path, &saved_id).unwrap();
         assert!(deleted.topologies.is_empty());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn topology_extended_schema_backward_compat_and_batch_upsert() {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("ssh-box-topo-ext-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let store_path = tmp_dir.join("resources.json");
+
+        // 1. Legacy JSON deserializes cleanly and re-serializes without spurious null fields.
+        let legacy_json = r##"{
+            "id": "topo:legacy",
+            "name": "Legacy",
+            "description": "",
+            "nodes": [{"id":"n1","kind":"machine","hostId":"h1","label":"web","subtitle":"1.2.3.4","x":10,"y":20}],
+            "groups": [{"id":"g1","title":"VPS 1","color":"#38bdf8","x":0,"y":0,"width":300,"height":200}],
+            "edges": [{"id":"e1","sourceNodeId":"n1","targetNodeId":"n2","label":"","direction":"forward","style":"solid","color":"#38bdf8","routing":"curved"}],
+            "showAutoRoutes": true,
+            "createdDate": 1,
+            "updatedDate": 1,
+            "workspaceId": "personal"
+        }"##;
+        let legacy: TopologyDiagram = serde_json::from_str(legacy_json).unwrap();
+        let reserialized = serde_json::to_string(&legacy).unwrap();
+        assert!(!reserialized.contains("\"category\""));
+        assert!(!reserialized.contains("\"ports\""));
+        assert!(!reserialized.contains("\"evidence\""));
+        assert!(!reserialized.contains("\"borderStyle\""));
+
+        // 2. Extended metadata round-trips losslessly.
+        let mut meta = std::collections::BTreeMap::new();
+        meta.insert("cwd".into(), TopologyMetadataValue::Single("/opt/app".into()));
+        meta.insert(
+            "inboundCallers".into(),
+            TopologyMetadataValue::List(vec!["nginx".into(), "cron".into()]),
+        );
+        let extended = TopologyDiagram {
+            id: "topo:ext".into(),
+            name: "RR88 Prod".into(),
+            description: "Process map".into(),
+            category: Some("RR88".into()),
+            note: Some("# Overview\nMain prod topology".into()),
+            tags: Some(vec!["prod".into(), "pm2".into()]),
+            groups: vec![TopologyGroup {
+                id: "g-vps".into(),
+                title: "VPS-13".into(),
+                subtitle: Some("16vCPU · 31GB · WG 10.203.70.13".into()),
+                host_id: Some("custom:vps13".into()),
+                kind: Some("cross-vps".into()),
+                border_style: Some("dashed".into()),
+                note: Some("Primary gateway host".into()),
+                color: "#38bdf8".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 400.0,
+                height: 300.0,
+            }],
+            nodes: vec![TopologyNode {
+                id: "n-proc".into(),
+                kind: "process".into(),
+                host_id: Some("custom:vps13".into()),
+                label: "api-server".into(),
+                subtitle: "node dist/main.js".into(),
+                x: 40.0,
+                y: 80.0,
+                group_id: Some("g-vps".into()),
+                runtime: Some("pm2".into()),
+                role: Some("be".into()),
+                env: Some("staging".into()),
+                ports: Some(vec![3000, 3001]),
+                domains: Some(vec!["api.example.com".into(), "admin.example.com".into()]),
+                note: Some("Handles REST API".into()),
+                metadata: Some(meta),
+                ..Default::default()
+            }],
+            edges: vec![TopologyEdge {
+                id: "e-mongo".into(),
+                source_node_id: "n-proc".into(),
+                target_node_id: "n-db".into(),
+                label: "mongo:27017".into(),
+                direction: "forward".into(),
+                style: "solid".into(),
+                color: "#10b981".into(),
+                routing: "curved".into(),
+                protocol: Some("mongo".into()),
+                port: Some(27017),
+                note: Some("Replica set".into()),
+                evidence: Some(vec!["env:MONGO_URI".into(), "ss:est".into()]),
+                ..Default::default()
+            }],
+            show_auto_routes: true,
+            workspace_id: "personal".into(),
+            ..Default::default()
+        };
+
+        // 3. Batch upsert inserts multiple diagrams in one save cycle.
+        let store = upsert_topologies_batch_at(&store_path, vec![legacy.clone(), extended.clone()])
+            .unwrap();
+        assert_eq!(store.topologies.len(), 2);
+        let stored_ext = store.topologies.iter().find(|t| t.id == "topo:ext").unwrap();
+        assert_eq!(stored_ext.category.as_deref(), Some("RR88"));
+        assert_eq!(stored_ext.tags.as_ref().unwrap().len(), 2);
+        assert_eq!(stored_ext.groups[0].kind.as_deref(), Some("cross-vps"));
+        assert_eq!(stored_ext.nodes[0].ports.as_deref(), Some(&[3000, 3001][..]));
+        assert_eq!(
+            stored_ext.edges[0].evidence.as_deref(),
+            Some(&["env:MONGO_URI".to_string(), "ss:est".to_string()][..])
+        );
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

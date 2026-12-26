@@ -215,7 +215,27 @@ export interface ResourcesStoreData {
   topologies?: TopologyDiagram[];
 }
 
-export type TopologyNodeKind = "machine" | "service";
+export type TopologyNodeKind = "machine" | "service" | "process" | "external";
+
+export type TopologyNodeRole =
+  | "proxy"
+  | "fe"
+  | "be"
+  | "worker"
+  | "db"
+  | "cache"
+  | "mq"
+  | "storage"
+  | "monitor"
+  | "vpn"
+  | "infra"
+  | "external";
+
+export type TopologyNodeEnv = "prod" | "staging" | "test" | "external";
+
+export type TopologyGroupKind = "vps" | "cross-vps" | "external" | "logical";
+export type TopologyGroupBorderStyle = "solid" | "dashed";
+export type TopologyMetadataValue = string | string[];
 
 export type TopologyServiceIcon =
   | "internet"
@@ -238,6 +258,13 @@ export interface TopologyNode {
   y: number;
   groupId?: string | null;
   color?: string | null;
+  runtime?: "pm2" | "docker" | "systemd" | "process" | "external" | string;
+  role?: TopologyNodeRole;
+  env?: TopologyNodeEnv;
+  ports?: number[];
+  domains?: string[];
+  note?: string;
+  metadata?: Record<string, TopologyMetadataValue>;
 }
 
 export interface TopologyGroup {
@@ -248,6 +275,11 @@ export interface TopologyGroup {
   y: number;
   width: number;
   height: number;
+  subtitle?: string;
+  hostId?: string | null;
+  kind?: TopologyGroupKind;
+  borderStyle?: TopologyGroupBorderStyle;
+  note?: string;
 }
 
 export type TopologyEdgeDirection = "forward" | "both" | "none";
@@ -277,6 +309,10 @@ export interface TopologyEdge {
   targetAnchor?: TopologyEdgeAnchor | null;
   controlOffset?: TopologyPointOffset | null;
   routing?: TopologyEdgeRouting;
+  protocol?: string;
+  port?: number;
+  note?: string;
+  evidence?: string[];
 }
 
 export interface TopologyDiagram {
@@ -290,6 +326,9 @@ export interface TopologyDiagram {
   createdDate: number;
   updatedDate: number;
   workspaceId?: string;
+  category?: string;
+  note?: string;
+  tags?: string[];
 }
 
 export interface TopologyExportHostRef {

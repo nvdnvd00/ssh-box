@@ -811,6 +811,56 @@ export interface AppI18nStrings {
   topoAiDiscoverProdWarn: string;
   topoAiDiscoverScan: string;
   topoAiDiscoverDeny: string;
+  topoFocusOnlyEdges: string;
+  topoTabDiagrams: string;
+  topoTabPalette: string;
+  topoTabDetails: string;
+  topoTabNote: string;
+  topoGlobalSearch: string;
+  topoFilterAll: string;
+  topoFilterExternal: string;
+  topoFilterCrossVps: string;
+  topoFilterStagingTest: string;
+  topoFilterHasNote: string;
+  topoUncategorized: string;
+  topoNoMatchingDiagrams: string;
+  topoSearchMatchPill: string;
+  topoExportSvg: string;
+  topoExportPng: string;
+  topoImportBatchSuccess: string;
+  topoAddProcess: string;
+  topoAddExternal: string;
+  topoExternalShortWarning: string;
+  topoExternalDefaultWarning: string;
+  topoExternalCalloutTitle: string;
+  topoNodeKind: string;
+  topoNodeRuntime: string;
+  topoNodeRole: string;
+  topoNodeEnv: string;
+  topoHostLink: string;
+  topoInheritedFromCluster: string;
+  topoPorts: string;
+  topoDomains: string;
+  topoSearchDomains: string;
+  topoInbound: string;
+  topoOutbound: string;
+  topoNoConnections: string;
+  topoMetadataNoSecret: string;
+  topoProtocol: string;
+  topoEvidence: string;
+  topoGroupSubtitle: string;
+  topoGroupKind: string;
+  topoGroupBorder: string;
+  topoDiagramName: string;
+  topoCategory: string;
+  topoDescription: string;
+  topoNotePlaceholder: string;
+  topoDiagramNotePlaceholder: string;
+  topoNoteEmpty: string;
+  topoNoteGitSyncHint: string;
+  topoNodeNoteLabel: string;
+  topoHostNoteLabel: string;
+  topoDiagramInspector: string;
 }
 
 const VI_STRINGS: AppI18nStrings = {
@@ -1669,6 +1719,56 @@ const VI_STRINGS: AppI18nStrings = {
   topoAiDiscoverProdWarn: "Danh sách chọn có máy PROD — chỉ chạy lệnh chỉ-đọc, bạn có thể bỏ tick trước khi quét.",
   topoAiDiscoverScan: "Quét {n} máy",
   topoAiDiscoverDeny: "Từ chối",
+  topoFocusOnlyEdges: "Chỉ hiện cạnh focus",
+  topoTabDiagrams: "Sơ đồ",
+  topoTabPalette: "Thành phần",
+  topoTabDetails: "Chi tiết",
+  topoTabNote: "Ghi chú",
+  topoGlobalSearch: "Tìm diagram, IP, tiến trình, port, domain, note, external...",
+  topoFilterAll: "Tất cả",
+  topoFilterExternal: "Có External",
+  topoFilterCrossVps: "Xuyên VPS",
+  topoFilterStagingTest: "Staging/Test",
+  topoFilterHasNote: "Có Note",
+  topoUncategorized: "Chưa phân loại",
+  topoNoMatchingDiagrams: "Không có sơ đồ nào khớp bộ lọc.",
+  topoSearchMatchPill: "{n} khớp",
+  topoExportSvg: "Xuất SVG",
+  topoExportPng: "Xuất PNG",
+  topoImportBatchSuccess: "Đã nhập {n} sơ đồ",
+  topoAddProcess: "Tiến trình",
+  topoAddExternal: "External",
+  topoExternalShortWarning: "External — chưa có thông tin",
+  topoExternalDefaultWarning: "External — chưa có thông tin hạ tầng",
+  topoExternalCalloutTitle: "Cảnh báo External",
+  topoNodeKind: "Loại node",
+  topoNodeRuntime: "Runtime",
+  topoNodeRole: "Vai trò (role)",
+  topoNodeEnv: "Môi trường (env)",
+  topoHostLink: "Gắn máy chủ (hostId)",
+  topoInheritedFromCluster: "từ cluster",
+  topoPorts: "Ports",
+  topoDomains: "Domains",
+  topoSearchDomains: "Lọc domain...",
+  topoInbound: "Inbound",
+  topoOutbound: "Outbound",
+  topoNoConnections: "Chưa có kết nối",
+  topoMetadataNoSecret: "Không lưu secret",
+  topoProtocol: "Giao thức",
+  topoEvidence: "Bằng chứng (evidence)",
+  topoGroupSubtitle: "Phụ đề cluster (CPU/RAM/OS/IP)",
+  topoGroupKind: "Loại cluster",
+  topoGroupBorder: "Kiểu viền",
+  topoDiagramName: "Tên sơ đồ",
+  topoCategory: "Nhóm (Category)",
+  topoDescription: "Mô tả",
+  topoNotePlaceholder: "Viết ghi chú Markdown cho đối tượng này...",
+  topoDiagramNotePlaceholder: "Ghi chú tổng quan kiến trúc toàn sơ đồ (Markdown)...",
+  topoNoteEmpty: "Chưa có ghi chú",
+  topoNoteGitSyncHint: "Tự động lưu & đồng bộ qua Git sync",
+  topoNodeNoteLabel: "Note trên node",
+  topoHostNoteLabel: "Note của máy chủ",
+  topoDiagramInspector: "Thông tin & Ghi chú sơ đồ",
   topoEdgeDragHandleHint: "Kéo chấm đầu/cuối quanh viền node để đổi neo hoặc node đích; kéo chấm giữa để uốn cong (double-click để reset).",
   topoBorderConnectHint: "Kéo từ viền node để nối mũi tên tự do",
 };
@@ -2529,6 +2629,56 @@ const EN_STRINGS: AppI18nStrings = {
   topoAiDiscoverProdWarn: "Selection includes PROD host(s) — probes are read-only, and you can uncheck hosts before scanning.",
   topoAiDiscoverScan: "Scan {n} host(s)",
   topoAiDiscoverDeny: "Deny",
+  topoFocusOnlyEdges: "Focus-only edges",
+  topoTabDiagrams: "Diagrams",
+  topoTabPalette: "Palette",
+  topoTabDetails: "Details",
+  topoTabNote: "Notes",
+  topoGlobalSearch: "Search diagrams, IP, process, port, domain, note, external...",
+  topoFilterAll: "All",
+  topoFilterExternal: "External",
+  topoFilterCrossVps: "Cross-VPS",
+  topoFilterStagingTest: "Staging/Test",
+  topoFilterHasNote: "Has Note",
+  topoUncategorized: "Uncategorized",
+  topoNoMatchingDiagrams: "No diagrams match the current filter.",
+  topoSearchMatchPill: "{n} match(es)",
+  topoExportSvg: "Export SVG",
+  topoExportPng: "Export PNG",
+  topoImportBatchSuccess: "Imported {n} diagrams",
+  topoAddProcess: "Process",
+  topoAddExternal: "External",
+  topoExternalShortWarning: "External — missing info",
+  topoExternalDefaultWarning: "External — no infrastructure details available",
+  topoExternalCalloutTitle: "External Warning",
+  topoNodeKind: "Node kind",
+  topoNodeRuntime: "Runtime",
+  topoNodeRole: "Role",
+  topoNodeEnv: "Environment",
+  topoHostLink: "Linked host (hostId)",
+  topoInheritedFromCluster: "from cluster",
+  topoPorts: "Ports",
+  topoDomains: "Domains",
+  topoSearchDomains: "Filter domains...",
+  topoInbound: "Inbound",
+  topoOutbound: "Outbound",
+  topoNoConnections: "No connections",
+  topoMetadataNoSecret: "Never store secrets",
+  topoProtocol: "Protocol",
+  topoEvidence: "Evidence",
+  topoGroupSubtitle: "Cluster subtitle (CPU/RAM/OS/IP)",
+  topoGroupKind: "Cluster kind",
+  topoGroupBorder: "Border style",
+  topoDiagramName: "Diagram name",
+  topoCategory: "Category",
+  topoDescription: "Description",
+  topoNotePlaceholder: "Write Markdown notes for this item...",
+  topoDiagramNotePlaceholder: "Overview architecture notes for this diagram (Markdown)...",
+  topoNoteEmpty: "No notes yet",
+  topoNoteGitSyncHint: "Auto-saved & synced via Git sync",
+  topoNodeNoteLabel: "Node note",
+  topoHostNoteLabel: "Host note",
+  topoDiagramInspector: "Diagram info & notes",
   topoEdgeDragHandleHint: "Drag start/end dots around node borders to adjust or reconnect; drag center dot to bend (double-click to reset).",
   topoBorderConnectHint: "Drag from node border to draw a freeform arrow",
 };

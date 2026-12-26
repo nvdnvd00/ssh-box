@@ -98,7 +98,6 @@ interface ResourcesWorkspaceProps {
   initialTab?: TabResources;
   hideSidebar?: boolean;
   openCreateMachineSignal?: number;
-  vpsConfigLabel?: string;
   returnLabel?: string | null;
   returnTooltip?: string;
   onBack?: () => void;
@@ -115,7 +114,8 @@ interface ResourcesWorkspaceProps {
   onToggleHostMonitor?: (hostId: string, enabled: boolean) => void;
   onConnectHost: (host: HostEntry) => void;
   onInspectMachine?: (hostId: string) => void;
-  onOpenVpsConfig?: (hostId: string) => void;
+  onOpenSecurity?: (hostId: string) => void;
+  onOpenPackages?: (hostId: string) => void;
   onOpenLocalTerminal?: () => void;
   onOpenCommandTab?: (
     hostId: string,
@@ -164,7 +164,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   initialTab = "machines",
   hideSidebar = false,
   openCreateMachineSignal = 0,
-  vpsConfigLabel,
   returnLabel,
   returnTooltip,
   onBack,
@@ -181,7 +180,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
   onToggleHostMonitor,
   onConnectHost,
   onInspectMachine,
-  onOpenVpsConfig,
+  onOpenSecurity,
+  onOpenPackages,
   onOpenLocalTerminal,
   onOpenCommandTab,
   onRunSnippetInActivePane,
@@ -1639,7 +1639,6 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                   renamingFolder ||
                   activeNoteHost,
               )}
-              vpsConfigLabel={vpsConfigLabel || t.navVpsConfig}
               initialSnapshot={machinesSnapshot}
               onSnapshotChange={onMachinesSnapshotChange}
               onRefresh={onRefreshHosts}
@@ -1692,7 +1691,8 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
                 setDockerHostId(hostId);
                 setActiveSubTab("docker");
               }}
-              onOpenVpsConfig={onOpenVpsConfig}
+              onOpenSecurity={onOpenSecurity}
+              onOpenPackages={onOpenPackages}
               onOpenNote={(hostId) => setNoteHostId(hostId)}
               onToggleHostMonitor={onToggleHostMonitor}
               onCreateFolder={handleCreateInlineFolder}

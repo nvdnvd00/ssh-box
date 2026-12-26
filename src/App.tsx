@@ -20,6 +20,7 @@ import {
   Layers,
   Lock,
   Network,
+  Package,
   Play,
   Plus,
   Radio,
@@ -46,6 +47,7 @@ import {
   findLeafById,
   HostEntry,
   LeafPaneNode,
+  MachineDetailTab,
   PaneStatus,
   removePaneFromTree,
   ResourcesStoreData,
@@ -127,7 +129,6 @@ import {
 } from "./components/AiDrawer";
 import { ResourcesWorkspace } from "./components/ResourcesWorkspace";
 import type { MachinesViewSnapshot } from "./components/MachinesWorkspaceView";
-import { VpsConfigWorkspace } from "./components/VpsConfigWorkspace";
 import { TopologyWorkspace } from "./components/TopologyWorkspace";
 import { DashboardWorkspace } from "./components/DashboardWorkspace";
 import {
@@ -389,6 +390,8 @@ export default function App() {
   const [settingsSection, setSettingsSection] =
     useState<SettingsTabId>("general");
   const [inspectedHostId, setInspectedHostId] = useState<string | null>(null);
+  const [machineDetailTab, setMachineDetailTab] =
+    useState<MachineDetailTab>("monitor");
   const [openCreateMachineSignal, setOpenCreateMachineSignal] = useState(0);
 
   // Unified dual-stack navigation history (includes Terminal tabs)
@@ -412,7 +415,6 @@ export default function App() {
   const machinesSnapshotByWorkspaceRef = useRef<
     Record<string, MachinesViewSnapshot>
   >({});
-  const vpsStudioByHostRef = useRef<Record<string, import("./types").VpsStudioTab>>({});
 
   // Terminal tabs start empty and are spawned only when SSH-ing into a machine or opening a shell
   const [tabs, setTabs] = useState<WorkspaceTab[]>([]);
@@ -439,6 +441,7 @@ export default function App() {
   const applyNavLocation = useCallback((loc: NavLocation) => {
     if (loc.view === "dashboard") {
       setInspectedHostId(loc.hostId);
+      setMachineDetailTab(loc.tab ?? "monitor");
       setWorkspaceView("dashboard");
       return;
     }
@@ -2821,11 +2824,6 @@ export default function App() {
       icon: <Container className="w-4 h-4 text-cyan-400" />,
     },
     {
-      id: "vpsConfig",
-      label: t.navVpsConfig,
-      icon: <Shield className="w-4 h-4 text-emerald-400" />,
-    },
-    {
       id: "sessionLogs",
       label: t.navSessionLogs,
       icon: <ScrollText className="w-4 h-4 text-sky-400" />,
@@ -2887,7 +2885,6 @@ export default function App() {
         docker: t.navDocker,
         sftp: t.navSftp,
         sessionLogs: t.navSessionLogs,
-        vpsConfig: t.navVpsConfig,
       };
       return tabLabels[loc.subTab] ?? t.navMachines;
     },
@@ -3316,29 +3313,58 @@ export default function App() {
                       </button>
 
                       {activeLeaf.kind === "ssh" && activeLeaf.host && (
-                        <button
-                          type="button"
-                          style={{ "--item-i": 4 } as React.CSSProperties}
-                          onClick={() => {
-                            navigateTo(
-                              {
-                                view: "resources",
-                                subTab: "vpsConfig",
-                                hostId: activeLeaf.host?.id,
-                              },
-                              "jump",
-                            );
-                            setToolsMenuOpen(false);
-                          }}
-                          className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2.5 min-w-0">
-                            <span className="titlebar-sheet-icon w-6 h-6 rounded-lg bg-emerald-500/12 text-emerald-400 flex items-center justify-center shrink-0">
-                              <Shield className="w-3.5 h-3.5" />
+                        <>
+                          <button
+                            type="button"
+                            style={{ "--item-i": 4 } as React.CSSProperties}
+                            onClick={() => {
+                              navigateTo(
+                                {
+                                  view: "dashboard",
+                                  hostId: activeLeaf.host!.id,
+                                  tab: "security",
+                                },
+                                "jump",
+                              );
+                              setToolsMenuOpen(false);
+                            }}
+                            className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <span className="titlebar-sheet-icon w-6 h-6 rounded-lg bg-emerald-500/12 text-emerald-400 flex items-center justify-center shrink-0">
+                                <Shield className="w-3.5 h-3.5" />
+                              </span>
+                              <span className="truncate">
+                                {t.machineTabSecurity}
+                              </span>
                             </span>
-                            <span className="truncate">{t.navVpsConfig}</span>
-                          </span>
-                        </button>
+                          </button>
+                          <button
+                            type="button"
+                            style={{ "--item-i": 4 } as React.CSSProperties}
+                            onClick={() => {
+                              navigateTo(
+                                {
+                                  view: "dashboard",
+                                  hostId: activeLeaf.host!.id,
+                                  tab: "packages",
+                                },
+                                "jump",
+                              );
+                              setToolsMenuOpen(false);
+                            }}
+                            className="titlebar-sheet-item w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-foreground hover:bg-accent/80 cursor-pointer"
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <span className="titlebar-sheet-icon w-6 h-6 rounded-lg bg-violet-500/12 text-violet-400 flex items-center justify-center shrink-0">
+                                <Package className="w-3.5 h-3.5" />
+                              </span>
+                              <span className="truncate">
+                                {t.machineTabPackages}
+                              </span>
+                            </span>
+                          </button>
+                        </>
                       )}
 
                       <div
@@ -3774,10 +3800,9 @@ export default function App() {
             ))}
           </div>
 
-          {/* Dashboard & Full-Screen Machine Monitor Detail View */}
+          {/* Dashboard & Full-Screen Machine Detail Hub */}
           {workspaceView === "dashboard" && (
             <DashboardWorkspace
-              vpsConfigLabel={t.navVpsConfig}
               hosts={activeWorkspaceHosts}
               resources={activeWorkspaceResources}
               metricsMap={metricsMap}
@@ -3785,6 +3810,24 @@ export default function App() {
               memHistoryMap={memHistoryMap}
               telemetryStatusMap={telemetryStatusMap}
               selectedHostId={inspectedHostId}
+              activeTab={machineDetailTab}
+              onChangeTab={(tab) => {
+                if (inspectedHostId) {
+                  replaceCurrentLocation({
+                    view: "dashboard",
+                    hostId: inspectedHostId,
+                    tab,
+                  });
+                }
+              }}
+              onSwitchHost={(hostId) =>
+                replaceCurrentLocation({
+                  view: "dashboard",
+                  hostId,
+                  tab: machineDetailTab,
+                })
+              }
+              onSaveHost={handleSaveHost}
               appSettings={appSettings}
               returnLabel={inspectedHostId ? contextualReturnLabel : null}
               returnTooltip={inspectedHostId ? contextualReturnTooltip : undefined}
@@ -3814,9 +3857,15 @@ export default function App() {
                   "jump",
                 )
               }
-              onOpenVpsConfig={(hostId) =>
+              onOpenSecurity={(hostId) =>
                 navigateTo(
-                  { view: "resources", subTab: "vpsConfig", hostId },
+                  { view: "dashboard", hostId, tab: "security" },
+                  "jump",
+                )
+              }
+              onOpenPackages={(hostId) =>
+                navigateTo(
+                  { view: "dashboard", hostId, tab: "packages" },
                   "jump",
                 )
               }
@@ -3826,34 +3875,7 @@ export default function App() {
           {/* Resources & Toolbox View (Keychain groups several sub-tabs behind one sidebar item) */}
           {workspaceView === "resources" && (
             <div className="flex flex-col h-full">
-              {resourceSubTab === "vpsConfig" ? (
-                <VpsConfigWorkspace
-                  hosts={activeWorkspaceHosts}
-                  resources={activeWorkspaceResources}
-                  activeHostId={inspectedHostId || activeTerminalHostId}
-                  appSettings={appSettings}
-                  returnLabel={contextualReturnLabel}
-                  returnTooltip={contextualReturnTooltip}
-                  onBack={handleNavigateBack}
-                  initialStudio={
-                    vpsStudioByHostRef.current[
-                      inspectedHostId || activeTerminalHostId || "local"
-                    ]
-                  }
-                  onChangeStudio={(hostId, studio) => {
-                    vpsStudioByHostRef.current[hostId] = studio;
-                  }}
-                  onSelectHost={(hostId) =>
-                    replaceCurrentLocation({
-                      view: "resources",
-                      subTab: "vpsConfig",
-                      hostId,
-                    })
-                  }
-                  onSaveHost={handleSaveHost}
-                  onConnectHostTerminal={handleConnectHostTab}
-                />
-              ) : resourceSubTab === "topology" ? (
+              {resourceSubTab === "topology" ? (
                 <TopologyWorkspace
                   hosts={activeWorkspaceHosts}
                   resources={activeWorkspaceResources}
@@ -3906,7 +3928,6 @@ export default function App() {
                       initialTab={resourceSubTab}
                       hideSidebar={true}
                       openCreateMachineSignal={openCreateMachineSignal}
-                      vpsConfigLabel={t.navVpsConfig}
                       returnLabel={
                         resourceSubTab === "sftp" || resourceSubTab === "docker"
                           ? contextualReturnLabel
@@ -3960,9 +3981,15 @@ export default function App() {
                       onInspectMachine={(hostId) =>
                         navigateTo({ view: "dashboard", hostId }, "jump")
                       }
-                      onOpenVpsConfig={(hostId) =>
+                      onOpenSecurity={(hostId) =>
                         navigateTo(
-                          { view: "resources", subTab: "vpsConfig", hostId },
+                          { view: "dashboard", hostId, tab: "security" },
+                          "jump",
+                        )
+                      }
+                      onOpenPackages={(hostId) =>
+                        navigateTo(
+                          { view: "dashboard", hostId, tab: "packages" },
                           "jump",
                         )
                       }

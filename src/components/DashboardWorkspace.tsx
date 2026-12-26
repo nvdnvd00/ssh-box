@@ -10,6 +10,8 @@ import {
   HardDrive,
   MemoryStick,
   Network,
+  Package,
+  RefreshCw,
   Search,
   Server,
   Shield,
@@ -19,11 +21,18 @@ import {
 import {
   DockerFullSnapshot,
   HostEntry,
+  MachineDetailTab,
   ResourcesStoreData,
   ServerMetrics,
   TelemetryStatusEvent,
 } from "../types";
 import { AppSettingsConfig } from "../themes";
+import { getI18n } from "../i18n";
+import { SelectField } from "./SelectField";
+import { Notice } from "./vps/shared/Notice";
+import { useVpsHostSession } from "./vps/shared/useVpsHostSession";
+import { MachineSecurityPanel } from "./vps/MachineSecurityPanel";
+import { InstallerStudio } from "./vps/InstallerStudio";
 import {
   CircularRingGauge,
   DashboardFleetOverview,
@@ -41,6 +50,10 @@ interface DashboardWorkspaceProps {
   memHistoryMap?: Record<string, number[]>;
   telemetryStatusMap?: Record<string, TelemetryStatusEvent>;
   selectedHostId: string | null;
+  activeTab: MachineDetailTab;
+  onChangeTab: (tab: MachineDetailTab) => void;
+  onSwitchHost: (hostId: string) => void;
+  onSaveHost: (host: HostEntry, secret?: string) => Promise<void>;
   appSettings: AppSettingsConfig;
   onToggleHostMonitor?: (hostId: string, enabled: boolean) => void;
   onRetryHostMonitor?: (hostId: string) => void;
@@ -49,8 +62,8 @@ interface DashboardWorkspaceProps {
   onOpenAddMachine: () => void;
   onOpenDockerManager: (hostId: string) => void;
   onOpenSftpManager?: (hostId: string) => void;
-  onOpenVpsConfig?: (hostId: string) => void;
-  vpsConfigLabel: string;
+  onOpenSecurity?: (hostId: string) => void;
+  onOpenPackages?: (hostId: string) => void;
   returnLabel?: string | null;
   returnTooltip?: string;
   onBack?: () => void;
@@ -282,6 +295,10 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
   memHistoryMap,
   telemetryStatusMap,
   selectedHostId,
+  activeTab,
+  onChangeTab,
+  onSwitchHost,
+  onSaveHost,
   appSettings,
   onToggleHostMonitor,
   onRetryHostMonitor,
@@ -290,12 +307,19 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
   onOpenAddMachine,
   onOpenDockerManager,
   onOpenSftpManager,
-  onOpenVpsConfig,
-  vpsConfigLabel,
+  onOpenSecurity,
+  onOpenPackages,
   returnLabel,
   returnTooltip,
   onBack,
 }) => {
+  const t = getI18n(appSettings.language);
+  const vpsSession = useVpsHostSession(
+    selectedHostId,
+    activeTab === "security" || activeTab === "packages",
+    t,
+  );
+  const [sudoInput, setSudoInput] = useState("");
   const renderMonitorSwitch = (hostId: string, enabled: boolean, small = false) => (
     <button
       type="button"
@@ -428,35 +452,64 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
 
     return (
       <div className="flex flex-col h-full w-full bg-background text-foreground overflow-hidden select-none ui-fade-slide">
-        {/* Detail Monitor Top Header Bar */}
-        <div className="h-13 shrink-0 px-6 border-b border-border/80 bg-header/60 backdrop-blur-md flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        {/* Machine Detail Hub Top Header Bar */}
+        <div className="shrink-0 px-4 sm:px-6 py-2.5 border-b border-border/80 bg-header/60 backdrop-blur-md flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
             <button
               type="button"
               onClick={() => (onBack ? onBack() : onSelectHost(null))}
               title={returnTooltip || returnLabel || displayName}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-secondary/80 hover:bg-accent text-foreground text-[13px] font-semibold border border-border/70 transition-all cursor-pointer active:scale-97 shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-secondary/80 hover:bg-accent text-foreground text-[13px] font-semibold border border-border/70 transition-all cursor-pointer active:scale-97 shrink-0"
             >
               <ChevronLeft className="w-4 h-4 shrink-0" />
-              <span className="truncate max-w-[200px]">
-                {returnLabel || displayName}
+              <span className="truncate max-w-[160px]">
+                {returnLabel || t.navDashboard}
               </span>
             </button>
-            {returnLabel && (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="hidden sm:block w-px h-5 bg-border/70 shrink-0"
-                />
-                <span className="text-[13px] font-semibold text-foreground truncate">
-                  {displayName}
-                </span>
-              </>
-            )}
+            <span
+              aria-hidden="true"
+              className="hidden sm:block w-px h-5 bg-border/70 shrink-0"
+            />
+            <SelectField
+              size="sm"
+              className="w-48 sm:w-56"
+              value={selectedHostId}
+              options={hosts.map((h) => ({
+                value: h.id,
+                label: h.alias || h.hostname,
+              }))}
+              onChange={(nextId) => {
+                if (nextId && nextId !== selectedHostId) onSwitchHost(nextId);
+              }}
+            />
+            <span className="hidden lg:inline font-mono tabular-nums text-xs text-muted-foreground truncate">
+              {hostObj.user}@{hostObj.hostname}:{hostObj.port}
+              {vpsSession.probe
+                ? ` · ${vpsSession.probe.osId} ${vpsSession.probe.osVersion}`
+                : ""}
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
-            {renderMonitorSwitch(selectedHostId, isSelectedAutoUpdate)}
+            {activeTab === "monitor" &&
+              renderMonitorSwitch(selectedHostId, isSelectedAutoUpdate)}
+            {(activeTab === "security" || activeTab === "packages") && (
+              <button
+                type="button"
+                aria-label={t.vpsCommonReload}
+                disabled={vpsSession.probing}
+                onClick={() => {
+                  vpsSession
+                    .runProbe(selectedHostId, vpsSession.sudoPassword)
+                    .catch(() => {});
+                }}
+                className="p-2 rounded-xl bg-secondary/80 hover:bg-accent text-foreground border border-border/70 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${vpsSession.probing ? "animate-spin" : ""}`}
+                />
+              </button>
+            )}
 
             <button
               type="button"
@@ -464,7 +517,8 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-xs hover:opacity-95 transition-all cursor-pointer active:scale-97"
             >
               <TerminalIcon className="w-3.5 h-3.5" />
-              <span>Open SSH Terminal</span>
+              <span className="hidden sm:inline">Open SSH Terminal</span>
+              <span className="sm:hidden">SSH</span>
             </button>
 
             {onOpenSftpManager && (
@@ -474,7 +528,7 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-secondary/80 hover:bg-accent text-foreground text-xs font-medium border border-border/70 transition-all cursor-pointer"
               >
                 <HardDrive className="w-3.5 h-3.5 text-amber-400" />
-                <span>SFTP</span>
+                <span className="hidden sm:inline">SFTP</span>
               </button>
             )}
 
@@ -484,23 +538,87 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-secondary/80 hover:bg-accent text-foreground text-xs font-medium border border-border/70 transition-all cursor-pointer"
             >
               <Container className="w-3.5 h-3.5 text-sky-400" />
-              <span>Docker</span>
+              <span className="hidden sm:inline">Docker</span>
             </button>
-
-            {onOpenVpsConfig && (
-              <button
-                type="button"
-                onClick={() => onOpenVpsConfig(selectedHostId)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-secondary/80 hover:bg-accent text-foreground text-xs font-medium border border-border/70 transition-all cursor-pointer"
-              >
-                <Shield className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{vpsConfigLabel}</span>
-              </button>
-            )}
           </div>
         </div>
 
-        {/* Scrollable Telemetry Canvas */}
+        {/* 3-Tab Machine Detail Bar */}
+        <div className="shrink-0 px-4 sm:px-6 border-b border-border/70 bg-header/35 overflow-x-auto">
+          <div className="flex items-center gap-1">
+            {(
+              [
+                {
+                  id: "monitor" as const,
+                  label: t.machineTabMonitor,
+                  icon: <Activity className="w-3.5 h-3.5 text-cyan-400" />,
+                },
+                {
+                  id: "security" as const,
+                  label: t.machineTabSecurity,
+                  icon: <Shield className="w-3.5 h-3.5 text-emerald-400" />,
+                },
+                {
+                  id: "packages" as const,
+                  label: t.machineTabPackages,
+                  icon: <Package className="w-3.5 h-3.5 text-violet-400" />,
+                },
+              ]
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onChangeTab(tab.id)}
+                  className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 text-sm border-b-2 transition-colors cursor-pointer ${
+                    active
+                      ? "border-primary text-foreground font-semibold"
+                      : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {activeTab === "security" || activeTab === "packages" ? (
+          <div className="flex-1 overflow-y-auto select-text">
+            <div className="max-w-5xl mx-auto w-full p-4 sm:p-6 space-y-4">
+              {vpsSession.probeError && (
+                <Notice tone="danger">{vpsSession.probeError}</Notice>
+              )}
+              {vpsSession.probing && !vpsSession.probe && (
+                <p className="text-sm text-muted-foreground">
+                  {t.vpsShellProbing}
+                </p>
+              )}
+              {vpsSession.probe && activeTab === "security" && (
+                <MachineSecurityPanel
+                  key={hostObj.id}
+                  host={hostObj}
+                  probe={vpsSession.probe}
+                  vps={vpsSession.vps}
+                  sshKeys={resources.sshKeys ?? []}
+                  probing={vpsSession.probing}
+                  onSaveHost={onSaveHost}
+                  onUnlockSudo={(pw) => vpsSession.unlockSudo(hostObj.id, pw)}
+                />
+              )}
+              {vpsSession.probe && activeTab === "packages" && (
+                <InstallerStudio
+                  key={hostObj.id}
+                  vps={vpsSession.vps}
+                  os={vpsSession.probe.osFamily}
+                />
+              )}
+            </div>
+          </div>
+        ) : (
+        /* Scrollable Telemetry Canvas */
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-[1600px] mx-auto w-full space-y-5">
           {/* Top Machine Banner with 3 Circular Ring Gauges */}
@@ -1090,6 +1208,64 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
           )}
           </div>
         </div>
+        )}
+
+        {vpsSession.sudoModalOpen && (
+          <div className="ui-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!sudoInput) return;
+                const res = await vpsSession.unlockSudo(hostObj.id, sudoInput);
+                if (res.ok) setSudoInput("");
+              }}
+              className="ui-modal-content surface-elevated card-accent-top card-accent-amber w-full max-w-sm rounded-2xl"
+            >
+              <div className="px-5 py-3.5 border-b border-border">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t.vpsSudoTitle}
+                </h3>
+              </div>
+              <div className="px-5 py-4 space-y-2">
+                <label className="ui-label" htmlFor="hub-sudo-password">
+                  {hostObj.user}@{hostObj.hostname}
+                </label>
+                <input
+                  id="hub-sudo-password"
+                  type="password"
+                  autoFocus
+                  autoComplete="current-password"
+                  className="ui-input"
+                  value={sudoInput}
+                  onChange={(e) => setSudoInput(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">{t.vpsSudoHint}</p>
+                {vpsSession.sudoError && (
+                  <p className="text-xs text-danger">{vpsSession.sudoError}</p>
+                )}
+              </div>
+              <div className="px-5 py-3 border-t border-border flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    vpsSession.setSudoModalOpen(false);
+                    vpsSession.setSudoError(null);
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/70 border border-border/60 cursor-pointer"
+                >
+                  {t.vpsCommonCancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!sudoInput || vpsSession.probing}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:opacity-90 cursor-pointer disabled:opacity-50"
+                >
+                  {t.vpsSudoUnlock}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     );
   }
@@ -1113,8 +1289,8 @@ export const DashboardWorkspace: React.FC<DashboardWorkspaceProps> = ({
       onOpenAddMachine={onOpenAddMachine}
       onOpenDockerManager={onOpenDockerManager}
       onOpenSftpManager={onOpenSftpManager}
-      onOpenVpsConfig={onOpenVpsConfig}
-      vpsConfigLabel={vpsConfigLabel}
+      onOpenSecurity={onOpenSecurity}
+      onOpenPackages={onOpenPackages}
     />
   );
 };

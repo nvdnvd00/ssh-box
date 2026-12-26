@@ -359,8 +359,7 @@ export type TabResources =
   | "snippets"
   | "docker"
   | "sftp"
-  | "sessionLogs"
-  | "vpsConfig";
+  | "sessionLogs";
 
 export interface SessionLogMeta {
   fileName: string;
@@ -385,7 +384,8 @@ export interface PaneDisconnectedEvent {
   exitStatus?: number | null;
 }
 
-export type VpsStudioTab = "ssh" | "firewall" | "access" | "installer";
+export type MachineDetailTab = "monitor" | "security" | "packages";
+export type SecuritySectionTab = "ssh" | "firewall" | "access";
 
 export type HostOs = "linux" | "macos" | "windows";
 export interface InstallMethod { os: HostOs; manager: string; package: string; service: string | null }

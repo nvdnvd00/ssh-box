@@ -1,4 +1,4 @@
-import type { TabResources } from "../types.ts";
+import type { MachineDetailTab, TabResources } from "../types.ts";
 
 export type NavSettingsSection =
   | "general"
@@ -15,7 +15,7 @@ export type NavSettingsSection =
 export type NavSource = "sidebar" | "jump" | "tab" | "palette" | "system";
 
 export type NavLocation =
-  | { view: "dashboard"; hostId: string | null }
+  | { view: "dashboard"; hostId: string | null; tab?: MachineDetailTab }
   | { view: "resources"; subTab: TabResources; hostId?: string | null }
   | { view: "settings"; section: NavSettingsSection }
   | { view: "terminal"; tabId: string };
@@ -37,7 +37,11 @@ export function isSameNavLocation(a: NavLocation, b: NavLocation): boolean {
   if (a.view !== b.view) return false;
   switch (a.view) {
     case "dashboard":
-      return b.view === "dashboard" && a.hostId === b.hostId;
+      return (
+        b.view === "dashboard" &&
+        a.hostId === b.hostId &&
+        (a.hostId === null || (a.tab ?? "monitor") === (b.tab ?? "monitor"))
+      );
     case "resources":
       return (
         b.view === "resources" &&

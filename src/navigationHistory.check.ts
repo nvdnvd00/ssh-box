@@ -22,7 +22,7 @@ const sameRef = pushNav(h, { view: "dashboard", hostId: null }, "sidebar");
 check(sameRef === h, "pushing the exact current location must be a no-op");
 
 h = pushNav(h, { view: "resources", subTab: "machines" }, "sidebar");
-h = pushNav(h, { view: "resources", subTab: "vpsConfig", hostId: "h1" }, "jump");
+h = pushNav(h, { view: "dashboard", hostId: "h1", tab: "security" }, "jump");
 h = goBackNav(h);
 check(
   isSameNavLocation(h.current.location, { view: "resources", subTab: "machines" }),
@@ -31,6 +31,18 @@ check(
 check(h.future.length === 1, "going back must keep the departed jump in future");
 h = pushNav(h, { view: "resources", subTab: "sftp", hostId: "h1" }, "jump");
 check(h.future.length === 0, "pushing a new branch must clear future");
+
+check(
+  isSameNavLocation({ view: "dashboard", hostId: "h1" }, { view: "dashboard", hostId: "h1", tab: "monitor" }),
+  "omitted dashboard tab must equal monitor tab",
+);
+check(
+  !isSameNavLocation(
+    { view: "dashboard", hostId: "h1", tab: "security" },
+    { view: "dashboard", hostId: "h1", tab: "packages" },
+  ),
+  "security and packages dashboard tabs must be distinct locations",
+);
 
 let capped = createNavHistory({ view: "dashboard", hostId: null });
 for (let i = 1; i <= 10; i++) {
@@ -42,17 +54,17 @@ check(
   "capping past must drop the oldest entries first",
 );
 
-// 2. Multi-step chain: Machines -> Monitor -> VPS Config -> Settings
+// 2. Multi-step chain: Machines -> Monitor -> Security -> Settings
 let chain = createNavHistory({ view: "dashboard", hostId: null });
 chain = pushNav(chain, { view: "resources", subTab: "machines" }, "sidebar");
 chain = pushNav(chain, { view: "dashboard", hostId: "prod-1" }, "jump");
-chain = pushNav(chain, { view: "resources", subTab: "vpsConfig", hostId: "prod-1" }, "jump");
+chain = pushNav(chain, { view: "dashboard", hostId: "prod-1", tab: "security" }, "jump");
 chain = pushNav(chain, { view: "settings", section: "general" }, "sidebar");
 
 chain = goBackNav(chain);
 check(
-  isSameNavLocation(chain.current.location, { view: "resources", subTab: "vpsConfig", hostId: "prod-1" }),
-  "first back returns to VPS Config",
+  isSameNavLocation(chain.current.location, { view: "dashboard", hostId: "prod-1", tab: "security" }),
+  "first back returns to Security tab",
 );
 chain = goBackNav(chain);
 check(
@@ -67,8 +79,8 @@ check(
 chain = goForwardNav(chain);
 chain = goForwardNav(chain);
 check(
-  isSameNavLocation(chain.current.location, { view: "resources", subTab: "vpsConfig", hostId: "prod-1" }),
-  "forward traversal must retrace Monitor Detail then VPS Config",
+  isSameNavLocation(chain.current.location, { view: "dashboard", hostId: "prod-1", tab: "security" }),
+  "forward traversal must retrace Monitor Detail then Security tab",
 );
 
 // 3. Stale entries (closed terminal tab / deleted host) are skipped safely
@@ -83,7 +95,7 @@ const isValid = (loc: NavLocation): boolean => {
 let stale = createNavHistory({ view: "resources", subTab: "machines" });
 stale = pushNav(stale, { view: "terminal", tabId: "tab-closed" }, "jump");
 stale = pushNav(stale, { view: "dashboard", hostId: "host-deleted" }, "jump");
-stale = pushNav(stale, { view: "resources", subTab: "vpsConfig", hostId: "host-live" }, "jump");
+stale = pushNav(stale, { view: "dashboard", hostId: "host-live", tab: "packages" }, "jump");
 
 const peeked = peekBackNav(stale, isValid);
 check(
@@ -105,22 +117,23 @@ check(
   "a dead current tab must not be pushed onto future",
 );
 
-// 4. replaceCurrentNav preserves via and past so changing host inside VPS Config keeps ← Machines
+// 4. replaceCurrentNav preserves via and past so switching tab/host inside Machine Detail keeps ← Machines
 let vps = createNavHistory({ view: "resources", subTab: "machines" });
-vps = pushNav(vps, { view: "resources", subTab: "vpsConfig", hostId: "h1" }, "jump");
-vps = replaceCurrentNav(vps, { view: "resources", subTab: "vpsConfig", hostId: "h2" });
+vps = pushNav(vps, { view: "dashboard", hostId: "h1", tab: "security" }, "jump");
+vps = replaceCurrentNav(vps, { view: "dashboard", hostId: "h1", tab: "packages" });
+vps = replaceCurrentNav(vps, { view: "dashboard", hostId: "h2", tab: "packages" });
 check(vps.current.via === "jump", "replaceCurrentNav must preserve via when omitted");
 check(vps.past.length === 1, "replaceCurrentNav must not alter past");
 const retAfterHostSwitch = getContextualReturnTarget(vps);
 check(
   retAfterHostSwitch !== null &&
     isSameNavLocation(retAfterHostSwitch.location, { view: "resources", subTab: "machines" }),
-  "switching host inside VPS Config must keep the contextual return pill pointing to Machines",
+  "switching tab and host inside Machine Detail must keep the contextual return pill pointing to Machines",
 );
 
 // 5. Contextual return pill visibility rules
 let viaTest = createNavHistory({ view: "resources", subTab: "machines" });
-viaTest = pushNav(viaTest, { view: "resources", subTab: "vpsConfig", hostId: "h1" }, "sidebar");
+viaTest = pushNav(viaTest, { view: "dashboard", hostId: "h1", tab: "security" }, "sidebar");
 check(
   getContextualReturnTarget(viaTest) === null,
   "sidebar navigation must not show a contextual return pill",

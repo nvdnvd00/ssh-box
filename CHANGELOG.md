@@ -2,6 +2,15 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.5.0] - 2026-12-26
+
+### Added
+- **Unified Back/Forward Navigation & View-State Preservation**: Added a cross-view navigation history stack (up to 30 entries) spanning Dashboard, Machine Detail Hub, Resources, Settings, and Terminal tabs with customizable shortcuts (`Ctrl+-` / `Ctrl+Shift+-` on macOS, `Alt+[` / `Alt+]` on Windows/Linux), contextual return pills (`NavReturnPill`), and preserved per-view state when jumping between views.
+- **Selective Workspace Sync, Scopes, Review Popover & Pull-Only Mode**: Configure per-workspace **Sync Scopes** (`Machines`, `Notes`, `Topologies`, `Snippets`, `Port Forwards`, `Layouts`—with `Notes` tied to `Machines`) and custom auto-sync debounce delays (`autoSyncDelaySecs`). Added **Sync Review Popover** (`SyncReviewPopover`) to inspect pending added/modified/deleted changes grouped by scope, selectively sync chosen items with dependent Machine/Note pairing (`merge_3way_selective`), write custom Git commit messages, revert individual pending changes back to base (`revert_workspace_sync_changes`), run **Pull Only** syncs (`pullOnly`), and perform delta-only writes.
+
+### Changed
+- **Machine Detail Hub — Integrated Security & Packages Tabs**: Consolidated standalone VPS Configuration (`VpsConfigWorkspace`) into each host's **Machine Detail Hub** alongside **Monitor** as dedicated **Security** and **Packages** tabs (`MachineDetailTab`). The new **Security** tab (`MachineSecurityPanel`) provides a unified `sudo` unlock card, live status summary cards for **SSH Login**, **Firewall**, and **Users & SSH Keys**, and shared-session studios (`useVpsHostSession`); the **Packages** tab embeds the host-scoped **Tool Installer** (`InstallerStudio`).
+
 ## [0.4.1] - 2026-12-26
 
 ### Added

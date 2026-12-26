@@ -117,6 +117,16 @@ Instead of juggling a terminal emulator, an SFTP client, a monitoring tool, a di
       <p>Organize hosts inside nested folders, update multiple servers with <strong>Bulk Edit</strong>, and keep <strong>Per-Machine Markdown Notes</strong> with interactive checklists, 1-click paste-to-terminal, and bundle export/import.</p>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>↩️ Unified Back/Forward Navigation</h4>
+      <p>Move effortlessly across Dashboard, Machine Detail Hub, Resources, Settings, and Terminal tabs with cross-view history (<code>Ctrl+-</code> / <code>Ctrl+⇧+-</code> on macOS, <code>Alt+[</code> / <code>Alt+]</code> on Windows/Linux), contextual return pills, and preserved view state.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h4>🔄 Team Workspaces &amp; Selective Sync</h4>
+      <p>Sync via <strong>Git Repo</strong> or <strong>Shared Folder</strong> with per-scope controls (<code>Machines</code>, <code>Notes</code>, <code>Topologies</code>, <code>Snippets</code>, <code>Port Forwards</code>, <code>Layouts</code>), a <strong>Sync Review Popover</strong> for selective push/revert, custom commit messages, delta writes, and <strong>Pull-Only</strong> mode.</p>
+    </td>
+  </tr>
 </table>
 
 <br />
@@ -166,8 +176,8 @@ Instead of juggling a terminal emulator, an SFTP client, a monitoring tool, a di
     <td width="50%" valign="top">
       <h4>📊 Live Monitoring &amp; Docker Control</h4>
       <p>Track per-core CPU load, RAM &amp; Swap, Disk usage, live RX/TX speeds, CPU temperature, and top processes. Manage containers and images, and stream live Docker logs (<code>-f</code>, timestamps, search, filter, download <code>.log</code>).</p>
-      <h4>🛡️ Safe Server Config (Multi-OS)</h4>
-      <p>Visually manage <strong>SSH settings</strong>, <strong>Firewall rules</strong>, and <strong>Users &amp; SSH Keys</strong> on Linux, macOS, and Windows. Preview every <code>old → new</code> diff—SSH Box checks connectivity before committing and rolls back automatically if a change would lock you out.</p>
+      <h4>🛡️ Safe Server Config (Machine Detail Hub)</h4>
+      <p>Integrated directly into each host's <strong>Machine Detail Hub</strong> alongside <strong>Monitor</strong>: the <strong>Security</strong> tab combines <strong>SSH Login</strong>, <strong>Firewall</strong>, and <strong>Users &amp; SSH Keys</strong> with live status cards and a unified <code>sudo</code> unlock, while the <strong>Packages</strong> tab embeds the host-scoped <strong>Tool Installer</strong>. Every change previews an <code>old → new</code> diff with connectivity checks and automatic anti-lockout rollback.</p>
     </td>
     <td width="50%" valign="top">
       <h4>📂 Dual-Pane SFTP &amp; Transfer Queue</h4>
@@ -280,6 +290,7 @@ All shortcuts can be customized in **Settings → Shortcuts**.
 | **Toggle Server Monitor** | <kbd>⌘</kbd> <kbd>I</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> |
 | **Toggle Sidebar** | <kbd>⌘</kbd> <kbd>B</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
 | **Find in Terminal** | <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> |
+| **Navigate Back / Forward** | <kbd>Ctrl</kbd> + <kbd>-</kbd> &nbsp;/&nbsp; <kbd>Ctrl</kbd> + <kbd>⇧</kbd> + <kbd>-</kbd> | <kbd>Alt</kbd> + <kbd>[</kbd> &nbsp;/&nbsp; <kbd>Alt</kbd> + <kbd>]</kbd> |
 | **Open Settings** | <kbd>⌘</kbd> <kbd>,</kbd> | <kbd>Ctrl</kbd> + <kbd>,</kbd> |
 
 <picture>

@@ -2,6 +2,17 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.4.0] - 2026-12-26
+
+### Added
+- **Unified Workspaces & Team Sync (Desktop Milestone 1)**: Switch seamlessly between `Personal` and team/project workspaces synced via **Git Repo** (`System` SSH agent, `SSH Key`, or `HTTPS + PAT` stored in `vault.enc` and injected via ephemeral RAII `GIT_ASKPASS`) or **Shared Folder** (iCloud / Dropbox / Google Drive / NAS) with atomic writes, canonical JSON + Markdown notes sync, 3-way conflict resolution (`SyncConflictModal`), Pre-Push Secret Guard (`SecretGuardModal`), read-only workspace protection, unsynced `↑N` change indicator, optional debounced auto-sync on edit, and strict credential isolation (passwords, keys, identities, proxies, `startupCommand`/`envVars`, and `~/.ssh/config` never sync).
+- **1-Click Copy IP & Dedicated Address Strip**: Copy bare hostnames/IPs directly (without `user@` or `ssh`) across **Dashboard** and **Machines** cards, tables, and WYSIWYG Quick-Peek Details (`IP` and `SSH` rows).
+- **Smart Auto-Monitoring Safeguards**: Active-workspace-scoped telemetry polling with remote concurrency cap (max 8 parallel probes + startup stagger), pre-flight missing-auth skip, automatic auth-error / host-key circuit breaker (prevents `fail2ban` lockouts & 2FA prompt spam), unsupported-host detection, exponential backoff (`5s → 120s`) on offline hosts, live `telemetry-status` badges, 1-click Retry, and per-host Pause/Resume monitor control inside Details.
+
+### Changed
+- **Redesigned Dashboard & Machines Ticket UX**: Differentiated `List` (command table), `Compact` (recessed 1-row `CPU · RAM · Disk` bar tiles with high-contrast tracks and hover tooltips), and `Grid` (220° precision arc gauges with live CPU/RAM sparklines, 10-segment Disk capacity meter, real specs, and wrap-safe Uptime/Network/Tags footer). Removed redundant card-level monitor toggles, note badges, and Localhost monitoring (Local remains Terminal-only).
+- **Responsive Details Dock & Navigator Rail Motion**: Upgraded Quick-Peek Details and left Quick Views / Folders / Tags rail to 1-shot layout reserve + GPU-composited slides + FLIP card transitions (eliminating List reflow stutter and desktop card overlap), added clear selected-card / active-row animations, smooth folder tree accordions, and grounded hover polish.
+
 ## [0.3.1] - 2026-12-24
 
 ### Changed

@@ -209,6 +209,43 @@ Kiểm tra các gói bảo mật & phát triển còn thiếu trên máy chủ t
 
 </details>
 
+<details>
+<summary><strong>▸ CLI độc lập &amp; MCP bên ngoài (<code>sshbox</code>)</strong></summary>
+
+<br />
+
+- **Chạy độc lập trên mọi workspace:** Hoạt động trên **macOS, Windows và Linux** ngay cả khi đã tắt cửa sổ SSH Box. Khi bạn sửa host, resource, workspace, settings hoặc `~/.ssh/config` (thủ công hay qua CLI), cửa sổ SSH Box đang mở sẽ tự cập nhật sau ~500ms.
+- **Cài đặt 1 chạm:** Vào **Cài đặt → Trợ lý AI → Cài đặt CLI** để cài `sshbox` vào `~/.local/bin/sshbox` (macOS/Linux) hoặc `%LOCALAPPDATA%\SSH Box\bin\sshbox.exe` (Windows, tự thêm vào User `PATH`).
+- **Bao phủ toàn bộ tính năng:** Hỗ trợ `status`, `workspaces`, `hosts`, `exec`, `sftp`, `groups`, `tags`, `identities`, `keys`, `proxies`, `known-hosts`, `pf`, `snippets`, `docker`, `metrics`, `ps`, `logs`, `audit`, `vps`, `topology`, `sync`, `installer`, và `mcp` (thêm `--json` để xuất JSON chuẩn).
+- **Chính sách Fail-Fast an toàn:** Mặc định là `standard` (chọn `read-only` / `standard` / `full` trong Cài đặt, biến `SSHBOX_POLICY`, hoặc cờ `--policy`). Không treo chờ popup UI — từ chối ngay lệnh nguy hiểm nếu thiếu `--yes` và thao tác thay đổi trên host `prod` nếu thiếu `--allow-prod`, không lộ secret/private key, tự che secret trong output và ghi chung `ai-audit.jsonl`.
+
+```bash
+sshbox hosts list --json
+sshbox exec prod-api -- "uptime"
+sshbox sftp ls prod-api /etc/nginx
+sshbox docker ps prod-api
+sshbox pf run pg-tunnel
+sshbox vps probe prod-api
+sshbox topology discover prod-api db-1
+sshbox sync status team-workspace
+sshbox installer scan prod-api
+```
+
+- **Stdio MCP Server (55 tool):** Gắn `sshbox mcp` vào Claude Code, Codex, Cursor hoặc Antigravity:
+
+```json
+{
+  "mcpServers": {
+    "sshbox": {
+      "command": "sshbox",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+</details>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/divider-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/divider-light.svg" />

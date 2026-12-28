@@ -26,7 +26,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "list_hosts",
-            "description": "List hosts across all workspaces (or filtered by workspace, group, tag, or query). Never returns secrets.",
+            "description": "List compact host summaries across all workspaces (or filtered by workspace, group, tag, or query). Call get_host for full notes. Never returns secrets.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -447,7 +447,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "list_topologies",
-            "description": "List saved topology diagrams across all workspaces.",
+            "description": "List compact topology diagram summaries across all workspaces. Call get_topology for full nodes and edges.",
             "inputSchema": { "type": "object", "properties": { "workspace": { "type": "string" } } }
         },
         {
@@ -571,7 +571,7 @@ async fn execute_tool(
             let query = args.get("query").and_then(Value::as_str);
             match cli_core::filter_hosts(ws, group, tag, query) {
                 Ok(hosts) => {
-                    let list: Vec<Value> = hosts.iter().map(cli_core::host_to_safe_json).collect();
+                    let list: Vec<Value> = hosts.iter().map(cli_core::host_to_summary_json).collect();
                     json_text(json!({ "hosts": list }))
                 }
                 Err(e) => err_text(e),
@@ -1245,7 +1245,13 @@ async fn execute_tool(
             }
         }
         "list_topologies" => match cli_advanced::list_topologies(opt_str(args, "workspace", default_ws)) {
-            Ok(diagrams) => json_text(json!({ "topologies": diagrams })),
+            Ok(diagrams) => {
+                let summaries: Vec<Value> = diagrams
+                    .iter()
+                    .map(cli_advanced::topology_to_summary_json)
+                    .collect();
+                json_text(json!({ "topologies": summaries }))
+            }
             Err(e) => err_text(e),
         },
         "get_topology" => {

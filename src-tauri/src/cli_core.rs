@@ -408,6 +408,24 @@ pub fn resolve_host(query: &str, workspace_filter: Option<&str>) -> Result<HostE
     resolve_host_in(&hosts, &ws_store, query, workspace_filter)
 }
 
+pub fn host_to_summary_json(host: &HostEntry) -> Value {
+    json!({
+        "id": host.id,
+        "workspaceId": host.workspace_id,
+        "alias": host.alias,
+        "hostname": host.hostname,
+        "user": host.user,
+        "port": host.port,
+        "group": host.group,
+        "tags": host.tags,
+        "authMethod": host.auth_method,
+        "source": host.source,
+        "remark": host.remark,
+        "hasNote": !host.note.trim().is_empty(),
+        "isProd": is_prod_host(&host.tags, &host.alias),
+    })
+}
+
 pub fn host_to_safe_json(host: &HostEntry) -> Value {
     json!({
         "id": host.id,
@@ -766,5 +784,18 @@ mod tests {
         assert!(check_store_write_allowed_in(CliPolicy::Standard, &ws, "personal").is_ok());
         assert!(check_store_write_allowed_in(CliPolicy::ReadOnly, &ws, "personal").is_err());
         assert!(check_store_write_allowed_in(CliPolicy::Full, &ws, "team-ro").is_err());
+    }
+
+    #[test]
+    fn host_summary_json_omits_note_body_and_sets_has_note() {
+        let mut h = make_host("custom:1", "personal", "api", "10.0.0.1", &["prod"]);
+        h.note = "Long runbook markdown...".repeat(200);
+        let summary = host_to_summary_json(&h);
+        assert_eq!(summary["hasNote"], true);
+        assert!(summary.get("note").is_none());
+        assert_eq!(summary["isProd"], true);
+
+        let full = host_to_safe_json(&h);
+        assert!(full["note"].as_str().unwrap().contains("Long runbook"));
     }
 }

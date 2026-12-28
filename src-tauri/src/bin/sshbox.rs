@@ -33,7 +33,7 @@ COMMANDS:
   status                                  Show CLI status, data dir, policy, counts
   workspaces list                         List all workspaces
   workspaces active [id|name]             Show or switch the active workspace
-  hosts list [--group G] [--tag T] [--query Q]
+  hosts list [--group G] [--tag T] [--query Q] [--full]
                                           List hosts across all workspaces
   hosts get <host>                        Show host metadata and note (no secrets)
   hosts add --alias A --host H [--user U] [--port P] [--group G] [--tag T]...
@@ -75,7 +75,7 @@ COMMANDS:
   ps kill <host> <pid> [--force]          Send SIGTERM/SIGKILL to a remote process
   logs list|read|delete|clear             Inspect and manage session logs
   vps probe|sshd|firewall|keys|users      Manage VPS security, sshd, firewall, users
-  topology list|get|save|delete|discover  Manage and discover topology diagrams
+  topology list|get|save|delete|discover  Manage and discover topology diagrams (list --full for nodes/edges)
   sync status|run|revert <workspace>      Manage Git / Shared Folder workspace sync
   installer scan|search|install|uninstall|enable-service|refresh
                                           Manage packages on remote hosts or local
@@ -366,12 +366,14 @@ async fn handle_hosts(
             let mut group = None;
             let mut tag = None;
             let mut query = None;
+            let mut full = false;
             let mut i = 0;
             while i < rest.len() {
                 match rest[i].as_str() {
                     "--group" => group = Some(take_opt_value(rest, &mut i, "--group")?),
                     "--tag" => tag = Some(take_opt_value(rest, &mut i, "--tag")?),
                     "--query" => query = Some(take_opt_value(rest, &mut i, "--query")?),
+                    "--full" => full = true,
                     other => return Err(format!("Unknown flag '{other}' for 'hosts list'")),
                 }
                 i += 1;
@@ -383,7 +385,16 @@ async fn handle_hosts(
                 query.as_deref(),
             )?;
             if opts.json {
-                let list: Vec<Value> = hosts.iter().map(cli_core::host_to_safe_json).collect();
+                let list: Vec<Value> = hosts
+                    .iter()
+                    .map(|h| {
+                        if full {
+                            cli_core::host_to_safe_json(h)
+                        } else {
+                            cli_core::host_to_summary_json(h)
+                        }
+                    })
+                    .collect();
                 print_json(&json!({ "hosts": list }));
             } else {
                 print_host_table(&hosts);
@@ -2507,9 +2518,25 @@ async fn handle_topology(
     let ws = opts.workspace.as_deref();
     match sub {
         "" | "list" => {
+            let mut full = false;
+            for arg in rest {
+                if arg == "--full" {
+                    full = true;
+                } else {
+                    return Err(format!("Unknown flag '{arg}' for 'topology list'"));
+                }
+            }
             let list = cli_advanced::list_topologies(ws)?;
             if opts.json {
-                print_json(&json!({ "topologies": list }));
+                if full {
+                    print_json(&json!({ "topologies": list }));
+                } else {
+                    let summaries: Vec<Value> = list
+                        .iter()
+                        .map(cli_advanced::topology_to_summary_json)
+                        .collect();
+                    print_json(&json!({ "topologies": summaries }));
+                }
             } else if list.is_empty() {
                 println!("No topology diagrams found.");
             } else {

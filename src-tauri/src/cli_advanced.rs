@@ -350,6 +350,22 @@ pub async fn vps_set_user_sudo(
 
 // === Topology ===
 
+pub fn topology_to_summary_json(diagram: &TopologyDiagram) -> serde_json::Value {
+    serde_json::json!({
+        "id": diagram.id,
+        "workspaceId": diagram.workspace_id,
+        "name": diagram.name,
+        "description": diagram.description,
+        "category": diagram.category,
+        "tags": diagram.tags,
+        "nodeCount": diagram.nodes.len(),
+        "groupCount": diagram.groups.len(),
+        "edgeCount": diagram.edges.len(),
+        "createdDate": diagram.created_date,
+        "updatedDate": diagram.updated_date,
+    })
+}
+
 pub fn list_topologies_in(
     diagrams: Vec<TopologyDiagram>,
     workspace_id: Option<&str>,
@@ -797,5 +813,26 @@ mod tests {
         ];
         assert_eq!(list_topologies_in(list.clone(), None).len(), 2);
         assert_eq!(list_topologies_in(list, Some("team")).len(), 1);
+    }
+
+    #[test]
+    fn topology_summary_json_omits_nodes_and_edges_arrays() {
+        let mut d = TopologyDiagram {
+            id: "topo:1".to_string(),
+            name: "Core".to_string(),
+            workspace_id: "personal".to_string(),
+            ..Default::default()
+        };
+        d.nodes.push(crate::resources::TopologyNode {
+            id: "n1".to_string(),
+            kind: "machine".to_string(),
+            label: "API".to_string(),
+            ..Default::default()
+        });
+        let summary = topology_to_summary_json(&d);
+        assert_eq!(summary["nodeCount"], 1);
+        assert_eq!(summary["edgeCount"], 0);
+        assert!(summary.get("nodes").is_none());
+        assert!(summary.get("edges").is_none());
     }
 }

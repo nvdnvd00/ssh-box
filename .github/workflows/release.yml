@@ -66,26 +66,20 @@ jobs:
           # Version comes directly from package.json (e.g. 0.3.0), the same everywhere.
           VERSION="$(node -p 'require("./package.json").version')"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          # Stage standalone sshbox CLI sidecar so Tauri bundles it next to the GUI executable.
-          mkdir -p src-tauri/binaries
+          # Work around @tauri-apps/cli@2.12.4 only running lipo for the main binary (`ssh-box`) on universal-apple-darwin:
+          # tauri-bundler automatically packages all [[bin]] targets (ssh-box + sshbox) on Windows, Linux, and macOS,
+          # so macOS universal builds just need the merged universal `sshbox` binary in target/universal-apple-darwin/release/.
           if [ "$RUNNER_OS" = "macOS" ]; then
             cargo build --release --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin --bin sshbox
             cargo build --release --manifest-path src-tauri/Cargo.toml --target x86_64-apple-darwin --bin sshbox
-            cp src-tauri/target/aarch64-apple-darwin/release/sshbox src-tauri/binaries/sshbox-aarch64-apple-darwin
-            cp src-tauri/target/x86_64-apple-darwin/release/sshbox src-tauri/binaries/sshbox-x86_64-apple-darwin
+            mkdir -p src-tauri/target/universal-apple-darwin/release
             lipo -create \
               src-tauri/target/aarch64-apple-darwin/release/sshbox \
               src-tauri/target/x86_64-apple-darwin/release/sshbox \
-              -output src-tauri/binaries/sshbox-universal-apple-darwin
-          elif [ "$RUNNER_OS" = "Windows" ]; then
-            cargo build --release --manifest-path src-tauri/Cargo.toml --bin sshbox
-            cp src-tauri/target/release/sshbox.exe src-tauri/binaries/sshbox-x86_64-pc-windows-msvc.exe
-          else
-            cargo build --release --manifest-path src-tauri/Cargo.toml --bin sshbox
-            cp src-tauri/target/release/sshbox src-tauri/binaries/sshbox-x86_64-unknown-linux-gnu
+              -output src-tauri/target/universal-apple-darwin/release/sshbox
           fi
           # Config goes through a file: Git Bash on Windows can rewrite path-like parts of a JSON argument.
-          node -e 'require("fs").writeFileSync("release.conf.json", JSON.stringify({version: process.argv[1], bundle: {createUpdaterArtifacts: true, externalBin: ["binaries/sshbox"]}, plugins: {updater: {endpoints: [process.argv[2]]}}}))' "$VERSION" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json"
+          node -e 'require("fs").writeFileSync("release.conf.json", JSON.stringify({version: process.argv[1], bundle: {createUpdaterArtifacts: true}, plugins: {updater: {endpoints: [process.argv[2]]}}}))' "$VERSION" "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/latest.json"
           npx tauri build --verbose ${{ matrix.args }} --config release.conf.json
       - uses: actions/upload-artifact@v7
         with:

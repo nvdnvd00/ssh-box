@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowLeftRight,
@@ -33,13 +33,22 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { SHOWCASE_ASSETS, iconSvg } from "./assets";
+import { iconSvg } from "./assets";
 import {
+  AiAssistantDemo,
+  OpsHubDemo,
+  ThemesPlaygroundDemo,
+  TopologyStudioDemo,
+} from "./components/FeatureShowcases";
+import { HeroWorkspaceDemo } from "./components/HeroWorkspaceDemo";
+import {
+  AmbientBackdrop,
   FibreCanvas,
   LiveTelemetryRibbon,
   PerspectiveStage,
   Reveal,
   ScrollProgressBar,
+  SectionBeam,
   SpotlightCard,
 } from "./components/Motion";
 import {
@@ -88,6 +97,21 @@ const TOPOLOGY_ICONS = [Network, Monitor, Code2];
 const AI_ICONS = [Terminal, Sparkles, ShieldCheck];
 const CLI_ICONS = [Terminal, Package, Shield];
 
+const CLI_PREVIEWS: Record<string, string> = {
+  hosts: `$ sshbox hosts list --json
+[
+  { "alias": "prod-api-01", "env": "prod", "jump": "bastion-sg" },
+  { "alias": "prod-db-01", "env": "prod", "pf": ":5432" }
+]`,
+  docker: `$ sshbox docker ps prod-api-01 --json
+[
+  { "name": "api-v2", "state": "running", "health": "healthy" },
+  { "name": "nginx-edge", "state": "running", "ports": "443/tcp" }
+]`,
+  topology: `$ sshbox topology discover prod-api-01 db-1
+✓ found 4 processes, 3 listening ports, 1 cross-VPS edge`,
+};
+
 function SectionHeader({
   id,
   eyebrow,
@@ -116,56 +140,6 @@ function SectionHeader({
       <p className="mt-3 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-400">
         {subtitle}
       </p>
-    </div>
-  );
-}
-
-/**
- * Dual-theme zero-CLS showcase image frame.
- * Renders both dark and light SVGs toggled via CSS `dark:` so SSR HTML
- * matches initial client hydration with zero flash and exact aspect dimensions.
- */
-function ShowcaseFrame({
-  darkSrc,
-  lightSrc,
-  alt,
-  width,
-  height,
-  priority = false,
-}: {
-  darkSrc: string;
-  lightSrc: string;
-  alt: string;
-  width: number;
-  height: number;
-  priority?: boolean;
-}) {
-  const priorityAttr = priority
-    ? ({ fetchpriority: "high" } as Record<string, string>)
-    : {};
-
-  return (
-    <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl shadow-slate-900/10 dark:shadow-black/50">
-      <img
-        src={darkSrc}
-        alt={alt}
-        width={width}
-        height={height}
-        loading={priority ? "eager" : "lazy"}
-        decoding="async"
-        {...priorityAttr}
-        className="hidden h-auto w-full dark:block"
-      />
-      <img
-        src={lightSrc}
-        alt={alt}
-        width={width}
-        height={height}
-        loading={priority ? "eager" : "lazy"}
-        decoding="async"
-        {...priorityAttr}
-        className="block h-auto w-full dark:hidden"
-      />
     </div>
   );
 }
@@ -214,7 +188,7 @@ function CopyButton({
   );
 }
 
-function KeyCapGroup({ keys }: { keys: string[] }) {
+function KeyCapGroup({ keys, active }: { keys: string[]; active?: boolean }) {
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
       {keys.map((key, idx) =>
@@ -226,7 +200,10 @@ function KeyCapGroup({ keys }: { keys: string[] }) {
             /
           </span>
         ) : (
-          <kbd key={`${key}-${idx}`} className="kbd-cap">
+          <kbd
+            key={`${key}-${idx}`}
+            className={`kbd-cap ${active ? "kbd-cap-active" : ""}`}
+          >
             {key}
           </kbd>
         ),
@@ -242,9 +219,14 @@ export default function App() {
   const [detectedOs, setDetectedOs] = useState<OsKey>("macos");
   const [version, setVersion] = useState<string>(`v${__APP_VERSION__}`);
   const [codeTab, setCodeTab] = useState<"cli" | "mcp">("cli");
+  const [cliPreviewKey, setCliPreviewKey] = useState<"all" | "hosts" | "docker" | "topology">("all");
   const [shortcutOs, setShortcutOs] = useState<"mac" | "win">("mac");
+  const [activeShortcut, setActiveShortcut] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<string>("");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
 
   const t = CONTENT[lang];
 
@@ -278,6 +260,43 @@ export default function App() {
       setLang(initialLang);
       document.documentElement.lang = initialLang;
     }
+  }, []);
+
+  // Scroll-spy for sticky navigation highlight
+  useEffect(() => {
+    const sectionIds = ["features", "topology", "ai", "cli", "download", "faq"];
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (visible?.target.id) {
+          setActiveSection(`#${visible.target.id}`);
+        }
+      },
+      { rootMargin: "-25% 0px -55% 0px", threshold: [0.1, 0.35, 0.6] },
+    );
+
+    sectionIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  // Global ⌘K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        setPaletteQuery("");
+      } else if (e.key === "Escape") {
+        setPaletteOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   const handleLangChange = (next: Lang) => {
@@ -326,13 +345,42 @@ export default function App() {
     { href: "#download", label: t.nav.download },
   ];
 
-  const activeCode = codeTab === "cli" ? CLI_SNIPPET : MCP_SNIPPET;
+  const paletteActions = useMemo(
+    () => [
+      { id: "go-features", label: `${t.nav.features} (#features)`, run: () => (window.location.hash = "#features") },
+      { id: "go-topology", label: `${t.nav.topology} (#topology)`, run: () => (window.location.hash = "#topology") },
+      { id: "go-ai", label: `${t.nav.ai} (#ai)`, run: () => (window.location.hash = "#ai") },
+      { id: "go-ops", label: "Monitor, Docker & SFTP (#ops)", run: () => (window.location.hash = "#ops") },
+      { id: "go-cli", label: `${t.nav.cli} (#cli)`, run: () => (window.location.hash = "#cli") },
+      { id: "go-themes", label: "Themes Playground (#themes)", run: () => (window.location.hash = "#themes") },
+      { id: "go-download", label: `${t.nav.download} (#download)`, run: () => (window.location.hash = "#download") },
+      { id: "go-faq", label: `${t.nav.faq} (#faq)`, run: () => (window.location.hash = "#faq") },
+      { id: "toggle-theme", label: theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode", run: handleThemeToggle },
+      { id: "toggle-lang", label: lang === "en" ? "Chuyển sang Tiếng Việt (VI)" : "Switch to English (EN)", run: () => handleLangChange(lang === "en" ? "vi" : "en") },
+      { id: "dl-os", label: t.hero.downloadFor[detectedOs], run: () => (window.location.href = getPrimaryDownloadUrl(detectedOs)) },
+    ],
+    [lang, theme, detectedOs, t],
+  );
+
+  const filteredActions = paletteActions.filter((a) =>
+    a.label.toLowerCase().includes(paletteQuery.trim().toLowerCase()),
+  );
+
+  const activeCode =
+    codeTab === "mcp"
+      ? MCP_SNIPPET
+      : cliPreviewKey === "all"
+        ? CLI_SNIPPET
+        : CLI_PREVIEWS[cliPreviewKey];
 
   return (
     <div
       id="top"
-      className="min-h-screen bg-[var(--bg)] text-[var(--fg)] transition-colors duration-200"
+      className="relative min-h-screen bg-[var(--bg)] text-[var(--fg)] transition-colors duration-200"
     >
+      {/* Whole-page ambient scroll-parallax aurora backdrop */}
+      <AmbientBackdrop theme={theme} />
+
       <a
         href="#main-content"
         className="sr-only fixed top-3 left-3 z-[60] rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg focus:not-sr-only"
@@ -341,7 +389,7 @@ export default function App() {
       </a>
 
       {/* Header */}
-      <header className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--bg)]/85 backdrop-blur-md">
+      <header className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--bg)]/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <a href="#top" className="flex items-center gap-2.5">
             <img
@@ -356,19 +404,40 @@ export default function App() {
             </span>
           </a>
 
-          <nav aria-label="Primary" className="hidden items-center gap-5 md:flex">
-            {navItems.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="text-sm font-medium text-slate-600 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
-              >
-                {item.label}
-              </a>
-            ))}
+          <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
+            {navItems.map((item) => {
+              const isActive = activeSection === item.href;
+              return (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                    isActive
+                      ? "bg-blue-500/12 text-blue-700 dark:text-blue-300"
+                      : "text-slate-600 hover:bg-[var(--surface-muted)]/60 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                  }`}
+                >
+                  {item.label}
+                </a>
+              );
+            })}
           </nav>
 
           <div className="flex items-center gap-2">
+            {/* Command Palette button */}
+            <button
+              type="button"
+              onClick={() => {
+                setPaletteOpen(true);
+                setPaletteQuery("");
+              }}
+              aria-label="Open command palette"
+              className="hidden cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-blue-500/40 hover:text-slate-900 lg:inline-flex dark:text-slate-300 dark:hover:text-white"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <kbd className="font-mono text-[10px]">⌘K</kbd>
+            </button>
+
             {/* Language toggle */}
             <div
               role="group"
@@ -475,19 +544,18 @@ export default function App() {
         <ScrollProgressBar />
       </header>
 
-      <main id="main-content">
+      <main id="main-content" className="relative z-10">
         {/* Hero */}
         <section
           aria-labelledby="hero-heading"
-          className="relative overflow-hidden border-b border-[var(--border)]"
+          className="relative overflow-hidden"
         >
           <div className="hero-grid canvas-mask pointer-events-none absolute inset-0 opacity-60" />
-          <div className="pointer-events-none absolute inset-x-0 -top-24 mx-auto h-96 max-w-4xl rounded-full bg-gradient-to-r from-blue-600/20 via-indigo-600/20 to-cyan-500/15 blur-3xl dark:from-blue-600/25 dark:via-indigo-600/20 dark:to-cyan-500/15" />
 
           {/* Ambrel-inspired GPU energy-fibre topology canvas */}
           <FibreCanvas theme={theme} />
 
-          <div className="relative mx-auto max-w-6xl px-4 pt-14 pb-16 sm:px-6 sm:pt-20 sm:pb-24 lg:px-8">
+          <div className="relative mx-auto max-w-6xl px-4 pt-14 pb-20 sm:px-6 sm:pt-20 sm:pb-24 lg:px-8">
             <div className="mx-auto max-w-3xl text-center">
               <div
                 className="hero-enter inline-flex flex-wrap items-center justify-center gap-2"
@@ -572,7 +640,8 @@ export default function App() {
                 return (
                   <SpotlightCard
                     key={idx}
-                    className="flex flex-col items-center rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 px-3 py-3 text-center backdrop-blur-sm transition"
+                    lift
+                    className="flex flex-col items-center rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 px-3 py-3 text-center backdrop-blur-sm"
                   >
                     <Icon className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                     <span className="mt-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -594,31 +663,32 @@ export default function App() {
               <LiveTelemetryRibbon items={t.hero.telemetry} />
             </div>
 
-            {/* Ambrel 3D Perspective Stage + Strata floating glass chips */}
+            {/* Bespoke Interactive Hero App Window (zero overlapping chips) */}
             <div
-              className="hero-enter mt-14"
+              className="hero-enter mt-12"
               style={{ ["--delay" as string]: "540ms" }}
             >
-              <PerspectiveStage chips={t.hero.stageChips}>
-                <ShowcaseFrame
-                  darkSrc={SHOWCASE_ASSETS.heroWorkspace.dark}
-                  lightSrc={SHOWCASE_ASSETS.heroWorkspace.light}
-                  alt={t.hero.heroAlt}
-                  width={1200}
-                  height={680}
-                  priority
+              <PerspectiveStage>
+                <HeroWorkspaceDemo
+                  lang={lang}
+                  onOpenPalette={() => {
+                    setPaletteOpen(true);
+                    setPaletteQuery("");
+                  }}
                 />
               </PerspectiveStage>
             </div>
           </div>
         </section>
 
+        <SectionBeam />
+
         {/* Replace 6 Fragmented Tools */}
         <section
           aria-labelledby="comparison-heading"
           className="mx-auto max-w-6xl px-4 py-20 sm:px-6 lg:px-8"
         >
-          <Reveal>
+          <Reveal direction="up">
             <SectionHeader
               id="comparison-heading"
               eyebrow={t.comparison.eyebrow}
@@ -627,8 +697,8 @@ export default function App() {
             />
           </Reveal>
 
-          <Reveal delay={100}>
-            <div className="mt-10 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+          <Reveal direction="scale" delay={90}>
+            <div className="mt-10 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]/90 shadow-lg backdrop-blur-sm">
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] border-collapse text-left text-sm">
                   <thead>
@@ -648,7 +718,7 @@ export default function App() {
                     {t.comparison.rows.map((row) => (
                       <tr
                         key={row.workflow}
-                        className="transition hover:bg-[var(--surface-muted)]/50"
+                        className="transition hover:bg-blue-500/[0.04]"
                       >
                         <td className="px-5 py-4 font-semibold text-slate-900 dark:text-slate-100">
                           {row.workflow}
@@ -671,14 +741,16 @@ export default function App() {
           </Reveal>
         </section>
 
+        <SectionBeam />
+
         {/* 01 · Features Bento Grid */}
         <section
           id="features"
           aria-labelledby="features-heading"
-          className="border-t border-[var(--border)] bg-[var(--surface-muted)]/35 py-20"
+          className="bg-[var(--surface-muted)]/25 py-20"
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <Reveal>
+            <Reveal direction="up">
               <SectionHeader
                 id="features-heading"
                 eyebrow={t.features.eyebrow}
@@ -691,8 +763,11 @@ export default function App() {
               {t.features.cards.map((card, idx) => {
                 const Icon = FEATURE_ICONS[idx];
                 return (
-                  <Reveal key={idx} delay={idx * 60}>
-                    <SpotlightCard className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm transition">
+                  <Reveal key={idx} direction="up" delay={idx * 65}>
+                    <SpotlightCard
+                      lift
+                      className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-6 shadow-sm"
+                    >
                       <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
                         <Icon className="h-5 w-5" />
                       </div>
@@ -710,14 +785,12 @@ export default function App() {
           </div>
         </section>
 
-        {/* 02 · Topology Studio */}
-        <section
-          id="topology"
-          aria-labelledby="topology-heading"
-          className="border-t border-[var(--border)] py-20"
-        >
+        <SectionBeam />
+
+        {/* 02 · Interactive Cluster Topology Studio */}
+        <section id="topology" aria-labelledby="topology-heading" className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <Reveal>
+            <Reveal direction="up">
               <SectionHeader
                 id="topology-heading"
                 eyebrow={t.topology.eyebrow}
@@ -726,22 +799,23 @@ export default function App() {
               />
             </Reveal>
 
-            <Reveal delay={90} className="mt-10">
-              <ShowcaseFrame
-                darkSrc={SHOWCASE_ASSETS.featureTopology.dark}
-                lightSrc={SHOWCASE_ASSETS.featureTopology.light}
-                alt={t.topology.imgAlt}
-                width={1200}
-                height={520}
-              />
+            <Reveal direction="scale" delay={90} className="mt-10">
+              <TopologyStudioDemo lang={lang} />
             </Reveal>
 
             <div className="mt-8 grid gap-5 md:grid-cols-3">
               {t.topology.points.map((point, idx) => {
                 const Icon = TOPOLOGY_ICONS[idx];
                 return (
-                  <Reveal key={idx} delay={idx * 70}>
-                    <SpotlightCard className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition">
+                  <Reveal
+                    key={idx}
+                    direction={idx === 0 ? "left" : idx === 2 ? "right" : "up"}
+                    delay={idx * 70}
+                  >
+                    <SpotlightCard
+                      lift
+                      className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
+                    >
                       <div className="flex items-center gap-2.5">
                         <Icon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -759,14 +833,16 @@ export default function App() {
           </div>
         </section>
 
-        {/* 03 · Built-in AI Assistant */}
+        <SectionBeam />
+
+        {/* 03 · Interactive Built-in AI Assistant */}
         <section
           id="ai"
           aria-labelledby="ai-heading"
-          className="border-t border-[var(--border)] bg-[var(--surface-muted)]/35 py-20"
+          className="bg-[var(--surface-muted)]/25 py-20"
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <Reveal>
+            <Reveal direction="up">
               <SectionHeader
                 id="ai-heading"
                 eyebrow={t.ai.eyebrow}
@@ -775,22 +851,19 @@ export default function App() {
               />
             </Reveal>
 
-            <Reveal delay={90} className="mt-10">
-              <ShowcaseFrame
-                darkSrc={SHOWCASE_ASSETS.featureAi.dark}
-                lightSrc={SHOWCASE_ASSETS.featureAi.light}
-                alt={t.ai.imgAlt}
-                width={1200}
-                height={480}
-              />
+            <Reveal direction="scale" delay={90} className="mt-10">
+              <AiAssistantDemo lang={lang} />
             </Reveal>
 
             <div className="mt-8 grid gap-5 md:grid-cols-3">
               {t.ai.points.map((point, idx) => {
                 const Icon = AI_ICONS[idx];
                 return (
-                  <Reveal key={idx} delay={idx * 70}>
-                    <SpotlightCard className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition">
+                  <Reveal key={idx} direction="up" delay={idx * 70}>
+                    <SpotlightCard
+                      lift
+                      className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
+                    >
                       <div className="flex items-center gap-2.5">
                         <Icon className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -808,14 +881,12 @@ export default function App() {
           </div>
         </section>
 
-        {/* 04 · Live Monitoring, Docker, Config & SFTP */}
-        <section
-          id="ops"
-          aria-labelledby="ops-heading"
-          className="border-t border-[var(--border)] py-20"
-        >
+        <SectionBeam />
+
+        {/* 04 · Interactive Machine Detail Hub (Monitor, Docker, Safe Config & SFTP) */}
+        <section id="ops" aria-labelledby="ops-heading" className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <Reveal>
+            <Reveal direction="up">
               <SectionHeader
                 id="ops-heading"
                 eyebrow={t.ops.eyebrow}
@@ -824,22 +895,23 @@ export default function App() {
               />
             </Reveal>
 
-            <Reveal delay={90} className="mt-10">
-              <ShowcaseFrame
-                darkSrc={SHOWCASE_ASSETS.featureOpsSftp.dark}
-                lightSrc={SHOWCASE_ASSETS.featureOpsSftp.light}
-                alt={t.ops.imgAlt}
-                width={1200}
-                height={460}
-              />
+            <Reveal direction="scale" delay={90} className="mt-10">
+              <OpsHubDemo lang={lang} />
             </Reveal>
 
             <div className="mt-8 grid gap-5 md:grid-cols-2">
               {t.ops.cards.map((card, idx) => {
                 const Icon = OPS_ICONS[idx];
                 return (
-                  <Reveal key={idx} delay={idx * 65}>
-                    <SpotlightCard className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 transition">
+                  <Reveal
+                    key={idx}
+                    direction={idx % 2 === 0 ? "left" : "right"}
+                    delay={idx * 65}
+                  >
+                    <SpotlightCard
+                      lift
+                      className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6"
+                    >
                       <div className="flex items-center gap-2.5">
                         <div className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                           <Icon className="h-4 w-4" />
@@ -859,8 +931,11 @@ export default function App() {
 
             {/* Tool Installer & Security Highlights */}
             <div className="mt-6 grid gap-5 lg:grid-cols-2">
-              <Reveal delay={60}>
-                <SpotlightCard className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 transition">
+              <Reveal direction="left" delay={60}>
+                <SpotlightCard
+                  lift
+                  className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6"
+                >
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
                     <Wrench className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                     <span>{t.ops.installerLabel}</span>
@@ -872,7 +947,7 @@ export default function App() {
                     {TOOL_INSTALLER_PACKAGES.map((pkg) => (
                       <span
                         key={pkg}
-                        className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 font-mono text-xs font-medium text-slate-700 dark:text-slate-300"
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 font-mono text-xs font-medium text-slate-700 transition hover:border-blue-500/40 dark:text-slate-300"
                       >
                         {pkg}
                       </span>
@@ -881,8 +956,11 @@ export default function App() {
                 </SpotlightCard>
               </Reveal>
 
-              <Reveal delay={120}>
-                <SpotlightCard className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 transition">
+              <Reveal direction="right" delay={120}>
+                <SpotlightCard
+                  lift
+                  className="h-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6"
+                >
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
                     <KeyRound className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                     <span>{t.ops.securityLabel}</span>
@@ -901,15 +979,17 @@ export default function App() {
           </div>
         </section>
 
+        <SectionBeam />
+
         {/* CLI & MCP */}
         <section
           id="cli"
           aria-labelledby="cli-heading"
-          className="border-t border-[var(--border)] bg-[var(--surface-muted)]/35 py-20"
+          className="bg-[var(--surface-muted)]/25 py-20"
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="grid items-start gap-10 lg:grid-cols-12">
-              <Reveal className="lg:col-span-5">
+              <Reveal direction="left" className="lg:col-span-5">
                 <SectionHeader
                   id="cli-heading"
                   eyebrow={t.cli.eyebrow}
@@ -922,7 +1002,7 @@ export default function App() {
                   {t.cli.points.map((point, idx) => {
                     const Icon = CLI_ICONS[idx];
                     return (
-                      <div key={point.title} className="flex items-start gap-3">
+                      <div key={idx} className="flex items-start gap-3">
                         <div className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
                           <Icon className="h-4 w-4" />
                         </div>
@@ -940,7 +1020,7 @@ export default function App() {
                 </div>
               </Reveal>
 
-              <Reveal delay={110} className="lg:col-span-7">
+              <Reveal direction="right" delay={110} className="lg:col-span-7">
                 <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#0b0e14] text-slate-100 shadow-2xl">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#080a0f] px-4 py-2.5">
                     <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-xs font-medium">
@@ -976,6 +1056,32 @@ export default function App() {
                     />
                   </div>
 
+                  {codeTab === "cli" && (
+                    <div className="flex flex-wrap gap-1.5 border-b border-slate-800/80 bg-[#0d111a] px-4 py-2">
+                      {(
+                        [
+                          { id: "all", label: "All commands" },
+                          { id: "hosts", label: "hosts list --json" },
+                          { id: "docker", label: "docker ps --json" },
+                          { id: "topology", label: "topology discover" },
+                        ] as const
+                      ).map((cmd) => (
+                        <button
+                          key={cmd.id}
+                          type="button"
+                          onClick={() => setCliPreviewKey(cmd.id)}
+                          className={`cursor-pointer rounded-md px-2 py-0.5 font-mono text-[11px] transition ${
+                            cliPreviewKey === cmd.id
+                              ? "bg-cyan-500/20 text-cyan-300"
+                              : "text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          {cmd.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   <pre className="overflow-x-auto p-5 font-mono text-xs leading-7 text-slate-200 sm:text-sm">
                     <code>{activeCode}</code>
                   </pre>
@@ -989,14 +1095,12 @@ export default function App() {
           </div>
         </section>
 
-        {/* Themes */}
-        <section
-          id="themes"
-          aria-labelledby="themes-heading"
-          className="border-t border-[var(--border)] py-20"
-        >
+        <SectionBeam />
+
+        {/* Interactive Themes Playground */}
+        <section id="themes" aria-labelledby="themes-heading" className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <Reveal>
+            <Reveal direction="up">
               <SectionHeader
                 id="themes-heading"
                 eyebrow={t.themes.eyebrow}
@@ -1005,14 +1109,8 @@ export default function App() {
               />
             </Reveal>
 
-            <Reveal delay={90} className="mt-10">
-              <ShowcaseFrame
-                darkSrc={SHOWCASE_ASSETS.themesGallery.dark}
-                lightSrc={SHOWCASE_ASSETS.themesGallery.light}
-                alt={t.themes.imgAlt}
-                width={1200}
-                height={370}
-              />
+            <Reveal direction="scale" delay={90} className="mt-10">
+              <ThemesPlaygroundDemo lang={lang} />
             </Reveal>
 
             <Reveal delay={140}>
@@ -1030,14 +1128,16 @@ export default function App() {
           </div>
         </section>
 
+        <SectionBeam />
+
         {/* Download */}
         <section
           id="download"
           aria-labelledby="download-heading"
-          className="border-t border-[var(--border)] bg-[var(--surface-muted)]/35 py-20"
+          className="bg-[var(--surface-muted)]/25 py-20"
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <Reveal>
+            <Reveal direction="up">
               <SectionHeader
                 id="download-heading"
                 eyebrow={t.download.eyebrow}
@@ -1057,12 +1157,12 @@ export default function App() {
                       : "macos");
 
                 return (
-                  <Reveal key={opt.id} delay={idx * 65}>
+                  <Reveal key={opt.id} direction="up" delay={idx * 65}>
                     <a
                       href={opt.url}
-                      className={`spotlight-card group flex h-full flex-col justify-between rounded-2xl border p-5 transition ${
+                      className={`spotlight-card group flex h-full flex-col justify-between rounded-2xl border p-5 transition-transform duration-300 hover:-translate-y-1 ${
                         isRecommended
-                          ? "border-blue-500/60 bg-[var(--surface)] shadow-lg shadow-blue-600/10"
+                          ? "border-blue-500/60 bg-[var(--surface)] shadow-lg shadow-blue-600/15"
                           : "border-[var(--border)] bg-[var(--surface)]"
                       }`}
                     >
@@ -1110,7 +1210,7 @@ export default function App() {
             </div>
 
             {/* Install tips */}
-            <Reveal delay={100}>
+            <Reveal direction="scale" delay={100}>
               <div className="mx-auto mt-10 max-w-4xl rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {t.download.tipsTitle}
@@ -1159,14 +1259,12 @@ export default function App() {
           </div>
         </section>
 
+        <SectionBeam />
+
         {/* Shortcuts */}
-        <section
-          id="shortcuts"
-          aria-labelledby="shortcuts-heading"
-          className="border-t border-[var(--border)] py-20"
-        >
+        <section id="shortcuts" aria-labelledby="shortcuts-heading" className="py-20">
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-            <Reveal>
+            <Reveal direction="up">
               <SectionHeader
                 id="shortcuts-heading"
                 eyebrow={t.shortcuts.eyebrow}
@@ -1204,40 +1302,58 @@ export default function App() {
               </div>
             </div>
 
-            <Reveal delay={80}>
+            <Reveal direction="scale" delay={80}>
               <div className="mt-6 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
                 <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-muted)] px-5 py-3 text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
                   <span>{t.shortcuts.colAction}</span>
                   <span>{t.shortcuts.colKeys}</span>
                 </div>
                 <ul className="divide-y divide-[var(--border)]">
-                  {SHORTCUTS.map((sc) => (
-                    <li
-                      key={sc.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-sm"
-                    >
-                      <span className="font-medium text-slate-800 dark:text-slate-200">
-                        {t.shortcuts.labels[sc.id]}
-                      </span>
-                      <KeyCapGroup
-                        keys={shortcutOs === "mac" ? sc.mac : sc.win}
-                      />
-                    </li>
-                  ))}
+                  {SHORTCUTS.map((sc) => {
+                    const isPressed = activeShortcut === sc.id;
+                    return (
+                      <li key={sc.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveShortcut(sc.id);
+                            window.setTimeout(
+                              () =>
+                                setActiveShortcut((cur) =>
+                                  cur === sc.id ? null : cur,
+                                ),
+                              460,
+                            );
+                          }}
+                          className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-left text-sm transition hover:bg-blue-500/[0.04]"
+                        >
+                          <span className="font-medium text-slate-800 dark:text-slate-200">
+                            {t.shortcuts.labels[sc.id]}
+                          </span>
+                          <KeyCapGroup
+                            keys={shortcutOs === "mac" ? sc.mac : sc.win}
+                            active={isPressed}
+                          />
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             </Reveal>
           </div>
         </section>
 
+        <SectionBeam />
+
         {/* FAQ (synced 1:1 with FAQPage JSON-LD) */}
         <section
           id="faq"
           aria-labelledby="faq-heading"
-          className="border-t border-[var(--border)] bg-[var(--surface-muted)]/35 py-20"
+          className="bg-[var(--surface-muted)]/25 py-20"
         >
           <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
-            <Reveal>
+            <Reveal direction="up">
               <SectionHeader
                 id="faq-heading"
                 eyebrow={t.faq.eyebrow}
@@ -1250,7 +1366,7 @@ export default function App() {
               {t.faq.items.map((item, idx) => {
                 const isOpen = openFaq === idx;
                 return (
-                  <Reveal key={idx} delay={idx * 45}>
+                  <Reveal key={idx} direction="up" delay={idx * 45}>
                     <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] transition hover:border-blue-500/40">
                       <button
                         type="button"
@@ -1284,7 +1400,7 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-[var(--border)] bg-[var(--surface)]/60">
+      <footer className="relative z-10 border-t border-[var(--border)] bg-[var(--surface)]/70 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
           <div>
             <div className="flex items-center gap-2.5">
@@ -1361,6 +1477,84 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {/* ⌘K Command Palette Modal (styled to match the real SSH Box app) */}
+      {paletteOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Command palette"
+          className="fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/70 px-4 pt-[14vh] backdrop-blur-xs"
+          onClick={() => setPaletteOpen(false)}
+        >
+          <div
+            className="modal-in w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-3.5">
+              <Search className="h-4 w-4 shrink-0 text-emerald-500" />
+              <input
+                type="text"
+                autoFocus
+                value={paletteQuery}
+                onChange={(e) => setPaletteQuery(e.target.value)}
+                placeholder={
+                  lang === "vi"
+                    ? "Tìm mục, đổi giao diện, tải app hoặc chuyển ngôn ngữ..."
+                    : "Jump to section, switch theme, language, or download..."
+                }
+                className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400 dark:text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(false)}
+                className="cursor-pointer rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                ESC
+              </button>
+            </div>
+            <div className="px-4 pt-2.5 pb-1 font-mono text-[10px] font-bold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+              {lang === "vi" ? "Thao tác nhanh" : "Quick Actions"}
+            </div>
+            <ul className="max-h-72 space-y-0.5 overflow-y-auto px-2 pb-2">
+              {filteredActions.map((action, idx) => (
+                <li key={action.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      action.run();
+                      setPaletteOpen(false);
+                    }}
+                    className={`flex w-full cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-left text-sm transition ${
+                      idx === 0 && !paletteQuery
+                        ? "border-emerald-500/35 bg-emerald-500/12 font-medium text-emerald-700 dark:text-emerald-200"
+                        : "border-transparent text-slate-700 hover:border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-700 dark:text-slate-200 dark:hover:text-emerald-200"
+                    }`}
+                  >
+                    <span>{action.label}</span>
+                    <span className="font-mono text-[10px] opacity-60">↵</span>
+                  </button>
+                </li>
+              ))}
+              {filteredActions.length === 0 && (
+                <li className="px-3 py-6 text-center text-xs text-slate-500">
+                  {lang === "vi" ? "Không tìm thấy kết quả." : "No matching commands."}
+                </li>
+              )}
+            </ul>
+            <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--surface-muted)]/60 px-4 py-2 font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
+              <span>
+                {lang === "vi"
+                  ? "↑/↓ Di chuyển · Enter Thực thi · Esc Đóng"
+                  : "↑/↓ Move · Enter Run · Esc Close"}
+              </span>
+              <span className="tabular-nums">
+                {filteredActions.length}/{paletteActions.length}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

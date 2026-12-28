@@ -6,7 +6,6 @@ on:
     paths:
       - "website/**"
       - "docs/brand/**"
-      - "docs/readme/**"
       - "package.json"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:

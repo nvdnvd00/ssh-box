@@ -142,10 +142,6 @@ export interface SiteContent {
       { label: string; baseValue: string; unit?: string },
       { label: string; baseValue: string; unit?: string },
     ];
-    stageChips: [
-      { value: string; label: string; accent: "emerald" | "cyan" },
-      { value: string; label: string; accent: "emerald" | "cyan" },
-    ];
   };
   comparison: {
     eyebrow: string;
@@ -296,10 +292,6 @@ export const CONTENT: Record<Lang, SiteContent> = {
         { label: "CLI Live Reload", baseValue: "480", unit: "ms" },
         { label: "MCP Server", baseValue: "55", unit: "tools" },
         { label: "Vault Cipher", baseValue: "AES-256" },
-      ],
-      stageChips: [
-        { value: "12.4ms", label: "ProxyJump · 3 hops", accent: "cyan" },
-        { value: "14 online", label: "Docker · healthy", accent: "emerald" },
       ],
     },
     comparison: {
@@ -679,10 +671,6 @@ export const CONTENT: Record<Lang, SiteContent> = {
         { label: "Đồng bộ CLI", baseValue: "480", unit: "ms" },
         { label: "MCP Server", baseValue: "55", unit: "tools" },
         { label: "Mã hoá Vault", baseValue: "AES-256" },
-      ],
-      stageChips: [
-        { value: "12.4ms", label: "ProxyJump · 3 hop", accent: "cyan" },
-        { value: "14 online", label: "Docker · ổn định", accent: "emerald" },
       ],
     },
     comparison: {

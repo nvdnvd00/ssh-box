@@ -349,36 +349,6 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
   };
 
   useEffect(() => {
-    if (activeTab !== "about") {
-      setUpdateCheckNotice(null);
-    }
-  }, [activeTab]);
-
-  const handleManualCheckUpdate = async () => {
-    if (!onCheckForUpdates || checkingUpdate) return;
-    setCheckingUpdate(true);
-    setUpdateCheckNotice(null);
-    try {
-      const result = await onCheckForUpdates();
-      if (result === "upToDate") {
-        setUpdateCheckNotice(
-          lang === "vi"
-            ? "Bạn đang dùng phiên bản mới nhất."
-            : "You're up to date.",
-        );
-      } else if (result === "error") {
-        setUpdateCheckNotice(
-          lang === "vi"
-            ? "Không thể kiểm tra cập nhật lúc này."
-            : "Unable to check for updates right now.",
-        );
-      }
-    } finally {
-      setCheckingUpdate(false);
-    }
-  };
-
-  useEffect(() => {
     if (activeTab !== "aiAgent") return;
     invoke<boolean>("has_ai_provider_api_key", {
       providerId: appSettings.aiLlmProvider,

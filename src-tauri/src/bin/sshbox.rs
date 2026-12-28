@@ -2,7 +2,9 @@ use serde_json::{json, Value};
 use ssh_box_lib::agent_bridge::{redact_secrets, CommandRisk};
 use ssh_box_lib::cli_core::{self, CliPolicy};
 use ssh_box_lib::cli_mcp;
+use ssh_box_lib::cli_ops;
 use ssh_box_lib::host_store::{self, HostEntry, HostSource};
+use ssh_box_lib::resources::{ConnectionProxyProfile, PortForwardingRule};
 use ssh_box_lib::sftp;
 use ssh_box_lib::ssh_pool::SshPool;
 use ssh_box_lib::workspace_store;
@@ -56,6 +58,19 @@ COMMANDS:
   sftp rm <host> <remote-path> --yes      Delete a remote file/dir
   sftp chmod <host> <mode> <remote-path>  Change octal permissions (e.g. 0644, 755)
   audit [--limit N]                       Show recent CLI/AI audit log entries
+  groups list|add|rename|delete           Manage machine groups
+  tags list|add|delete                    Manage machine tags
+  identities list|add|delete              Manage reusable SSH identities
+  keys list|generate|import|export-to-host|delete
+                                          Manage SSH keys (never prints private keys)
+  proxies list|add|delete                 Manage SOCKS5/HTTP proxy profiles
+  known-hosts list|delete|clear           Manage SSH Box known_hosts
+  pf list|add|delete|run                  Manage and run port forwarding rules
+  snippets list|add|delete|run|packages   Manage and run command snippets
+  docker ps|inspect|logs|action <host>    Inspect and manage Docker on a host
+  metrics <host>                          Collect server CPU/RAM/disk/net metrics
+  ps kill <host> <pid> [--force]          Send SIGTERM/SIGKILL to a remote process
+  logs list|read|delete|clear             Inspect and manage session logs
   mcp                                     Start standalone stdio MCP server (JSON-RPC 2.0)
 ";
 
@@ -230,6 +245,18 @@ async fn dispatch(args: Vec<String>, opts: &GlobalOpts, policy: CliPolicy) -> Re
         "exec" => handle_exec(&args[1..], opts, policy).await,
         "sftp" => handle_sftp(sub, &args[args.len().min(2)..], opts, policy).await,
         "audit" => handle_audit(&args[1..], opts),
+        "groups" => handle_groups(sub, &args[args.len().min(2)..], opts, policy),
+        "tags" => handle_tags(sub, &args[args.len().min(2)..], opts, policy),
+        "identities" => handle_identities(sub, &args[args.len().min(2)..], opts, policy),
+        "keys" => handle_keys(sub, &args[args.len().min(2)..], opts, policy).await,
+        "proxies" => handle_proxies(sub, &args[args.len().min(2)..], opts, policy),
+        "known-hosts" => handle_known_hosts(sub, &args[args.len().min(2)..], opts, policy),
+        "pf" => handle_pf(sub, &args[args.len().min(2)..], opts, policy).await,
+        "snippets" => handle_snippets(sub, &args[args.len().min(2)..], opts, policy).await,
+        "docker" => handle_docker(sub, &args[args.len().min(2)..], opts, policy).await,
+        "metrics" => handle_metrics(&args[1..], opts).await,
+        "ps" => handle_ps(sub, &args[args.len().min(2)..], opts, policy).await,
+        "logs" => handle_logs(sub, &args[args.len().min(2)..], opts, policy),
         "mcp" => cli_mcp::run_stdio_mcp(policy, opts.workspace.clone()).await,
         other => Err(format!(
             "Unknown command '{other}'. Run 'sshbox --help' for usage."
@@ -897,6 +924,1182 @@ async fn handle_sftp(
         }
         other => Err(format!(
             "Unknown sftp subcommand '{other}'. Expected: ls, cat, write, get, put, mkdir, mv, rm, chmod"
+        )),
+    }
+}
+
+fn handle_groups(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    let ws = opts.workspace.as_deref();
+    match sub {
+        "" | "list" => {
+            let groups = cli_ops::list_groups(ws)?;
+            if opts.json {
+                print_json(&json!({ "groups": groups }));
+            } else if groups.is_empty() {
+                println!("No groups found.");
+            } else {
+                println!("{:<14} {:<24} {}", "WORKSPACE", "NAME", "REMARK");
+                for g in groups {
+                    println!("{:<14} {:<24} {}", g.workspace_id, g.name, g.remark);
+                }
+            }
+            Ok(())
+        }
+        "add" => {
+            let mut name = None;
+            let mut remark = String::new();
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--name" => name = Some(take_opt_value(rest, &mut i, "--name")?),
+                    "--remark" => remark = take_opt_value(rest, &mut i, "--remark")?,
+                    other => return Err(format!("Unknown flag '{other}' for 'groups add'")),
+                }
+                i += 1;
+            }
+            let name = name.ok_or_else(|| "Missing required --name".to_string())?;
+            let saved = cli_ops::save_group(name, remark, ws, policy)?;
+            if opts.json {
+                print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+            } else {
+                println!("Saved group {} ({})", saved.name, saved.id);
+            }
+            Ok(())
+        }
+        "rename" => {
+            let old_name = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox groups rename <old> <new>".to_string())?;
+            let new_name = rest
+                .get(1)
+                .ok_or_else(|| "Usage: sshbox groups rename <old> <new>".to_string())?;
+            cli_ops::rename_group(old_name, new_name, ws, policy)?;
+            if opts.json {
+                print_json(&json!({ "ok": true, "from": old_name, "to": new_name }));
+            } else {
+                println!("Renamed group '{old_name}' -> '{new_name}'");
+            }
+            Ok(())
+        }
+        "delete" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox groups delete <id|name> --yes".to_string())?;
+            let deleted = cli_ops::delete_group(target, ws, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "id": deleted.id, "name": deleted.name }));
+            } else {
+                println!("Deleted group {} ({})", deleted.name, deleted.id);
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown groups subcommand '{other}'. Expected: list, add, rename, delete"
+        )),
+    }
+}
+
+fn handle_tags(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    let ws = opts.workspace.as_deref();
+    match sub {
+        "" | "list" => {
+            let tags = cli_ops::list_tags(ws)?;
+            if opts.json {
+                print_json(&json!({ "tags": tags }));
+            } else if tags.is_empty() {
+                println!("No tags found.");
+            } else {
+                println!("{:<14} {:<20} {}", "WORKSPACE", "NAME", "COLOR");
+                for t in tags {
+                    println!("{:<14} {:<20} {}", t.workspace_id, t.name, t.color);
+                }
+            }
+            Ok(())
+        }
+        "add" => {
+            let mut name = None;
+            let mut color = "#38bdf8".to_string();
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--name" => name = Some(take_opt_value(rest, &mut i, "--name")?),
+                    "--color" => color = take_opt_value(rest, &mut i, "--color")?,
+                    other => return Err(format!("Unknown flag '{other}' for 'tags add'")),
+                }
+                i += 1;
+            }
+            let name = name.ok_or_else(|| "Missing required --name".to_string())?;
+            let saved = cli_ops::save_tag(name, color, ws, policy)?;
+            if opts.json {
+                print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+            } else {
+                println!("Saved tag {} ({})", saved.name, saved.id);
+            }
+            Ok(())
+        }
+        "delete" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox tags delete <id|name> --yes".to_string())?;
+            let deleted = cli_ops::delete_tag(target, ws, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "id": deleted.id, "name": deleted.name }));
+            } else {
+                println!("Deleted tag {} ({})", deleted.name, deleted.id);
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown tags subcommand '{other}'. Expected: list, add, delete"
+        )),
+    }
+}
+
+fn handle_identities(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    match sub {
+        "" | "list" => {
+            let items = cli_ops::list_identities();
+            if opts.json {
+                print_json(&json!({ "identities": items }));
+            } else if items.is_empty() {
+                println!("No identities found.");
+            } else {
+                println!("{:<22} {:<16} {:<10} {}", "NAME", "USER", "PASSWORD", "KEY ID");
+                for it in items {
+                    println!(
+                        "{:<22} {:<16} {:<10} {}",
+                        it.name,
+                        it.user_name,
+                        if it.has_password { "yes" } else { "no" },
+                        it.ssh_key_id.as_deref().unwrap_or("-")
+                    );
+                }
+            }
+            Ok(())
+        }
+        "add" => {
+            let mut name = None;
+            let mut user_name = None;
+            let mut key_id = None;
+            let mut remark = String::new();
+            let mut password_stdin = false;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--name" => name = Some(take_opt_value(rest, &mut i, "--name")?),
+                    "--user" => user_name = Some(take_opt_value(rest, &mut i, "--user")?),
+                    "--key-id" => key_id = Some(take_opt_value(rest, &mut i, "--key-id")?),
+                    "--remark" => remark = take_opt_value(rest, &mut i, "--remark")?,
+                    "--password-stdin" => password_stdin = true,
+                    other => return Err(format!("Unknown flag '{other}' for 'identities add'")),
+                }
+                i += 1;
+            }
+            let name = name.ok_or_else(|| "Missing required --name".to_string())?;
+            let user_name = user_name.ok_or_else(|| "Missing required --user".to_string())?;
+            let password = if password_stdin {
+                Some(read_stdin_string()?.trim_end_matches(['\r', '\n']).to_string())
+            } else {
+                None
+            };
+            let saved = cli_ops::save_identity(name, user_name, key_id, remark, password, policy)?;
+            if opts.json {
+                print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+            } else {
+                println!("Saved identity {} ({})", saved.name, saved.id);
+            }
+            Ok(())
+        }
+        "delete" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox identities delete <id|name> --yes".to_string())?;
+            let deleted = cli_ops::delete_identity(target, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "id": deleted.id, "name": deleted.name }));
+            } else {
+                println!("Deleted identity {} ({})", deleted.name, deleted.id);
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown identities subcommand '{other}'. Expected: list, add, delete"
+        )),
+    }
+}
+
+async fn handle_keys(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    match sub {
+        "" | "list" => {
+            let keys = cli_ops::list_ssh_keys();
+            if opts.json {
+                print_json(&json!({ "sshKeys": keys }));
+            } else if keys.is_empty() {
+                println!("No SSH keys found.");
+            } else {
+                println!("{:<22} {:<10} {}", "NAME", "TYPE", "FINGERPRINT");
+                for k in keys {
+                    println!("{:<22} {:<10} {}", k.name, k.key_type, k.fingerprint);
+                }
+            }
+            Ok(())
+        }
+        "generate" => {
+            let mut name = None;
+            let mut key_type = "ed25519".to_string();
+            let mut remark = String::new();
+            let mut passphrase_stdin = false;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--name" => name = Some(take_opt_value(rest, &mut i, "--name")?),
+                    "--type" => key_type = take_opt_value(rest, &mut i, "--type")?,
+                    "--remark" => remark = take_opt_value(rest, &mut i, "--remark")?,
+                    "--passphrase-stdin" => passphrase_stdin = true,
+                    other => return Err(format!("Unknown flag '{other}' for 'keys generate'")),
+                }
+                i += 1;
+            }
+            let name = name.ok_or_else(|| "Missing required --name".to_string())?;
+            let passphrase = if passphrase_stdin {
+                Some(read_stdin_string()?.trim_end_matches(['\r', '\n']).to_string())
+            } else {
+                None
+            };
+            let saved = cli_ops::generate_ssh_key(name, key_type, remark, passphrase, policy)?;
+            if opts.json {
+                print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+            } else {
+                println!("Generated SSH key {} ({})", saved.name, saved.fingerprint);
+            }
+            Ok(())
+        }
+        "import" => {
+            let mut name = None;
+            let mut priv_file = None;
+            let mut pub_file = None;
+            let mut remark = String::new();
+            let mut passphrase_stdin = false;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--name" => name = Some(take_opt_value(rest, &mut i, "--name")?),
+                    "--private-key-file" => {
+                        priv_file = Some(take_opt_value(rest, &mut i, "--private-key-file")?)
+                    }
+                    "--public-key-file" => {
+                        pub_file = Some(take_opt_value(rest, &mut i, "--public-key-file")?)
+                    }
+                    "--remark" => remark = take_opt_value(rest, &mut i, "--remark")?,
+                    "--passphrase-stdin" => passphrase_stdin = true,
+                    other => return Err(format!("Unknown flag '{other}' for 'keys import'")),
+                }
+                i += 1;
+            }
+            let name = name.ok_or_else(|| "Missing required --name".to_string())?;
+            let priv_path =
+                priv_file.ok_or_else(|| "Missing required --private-key-file".to_string())?;
+            let private_key = std::fs::read_to_string(&priv_path)
+                .map_err(|e| format!("Failed to read '{priv_path}': {e}"))?;
+            let public_key = match pub_file {
+                Some(p) => Some(
+                    std::fs::read_to_string(&p)
+                        .map_err(|e| format!("Failed to read '{p}': {e}"))?,
+                ),
+                None => None,
+            };
+            let passphrase = if passphrase_stdin {
+                Some(read_stdin_string()?.trim_end_matches(['\r', '\n']).to_string())
+            } else {
+                None
+            };
+            let saved =
+                cli_ops::import_ssh_key(name, private_key, public_key, remark, passphrase, policy)?;
+            if opts.json {
+                print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+            } else {
+                println!("Imported SSH key {} ({})", saved.name, saved.fingerprint);
+            }
+            Ok(())
+        }
+        "export-to-host" => {
+            let key_q = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox keys export-to-host <key> <host>".to_string())?;
+            let host_q = rest
+                .get(1)
+                .ok_or_else(|| "Usage: sshbox keys export-to-host <key> <host>".to_string())?;
+            let host = cli_core::resolve_host(host_q, opts.workspace.as_deref())?;
+            let pool = SshPool::default();
+            let key =
+                cli_ops::export_ssh_key_to_host(&pool, key_q, &host, policy, opts.allow_prod, opts.yes)
+                    .await?;
+            if opts.json {
+                print_json(&json!({ "ok": true, "keyId": key.id, "keyName": key.name, "hostId": host.id }));
+            } else {
+                println!("Exported public key '{}' to {}", key.name, host.alias);
+            }
+            Ok(())
+        }
+        "delete" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox keys delete <id|name> --yes".to_string())?;
+            let deleted = cli_ops::delete_ssh_key(target, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "id": deleted.id, "name": deleted.name }));
+            } else {
+                println!("Deleted SSH key {} ({})", deleted.name, deleted.id);
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown keys subcommand '{other}'. Expected: list, generate, import, export-to-host, delete"
+        )),
+    }
+}
+
+fn handle_proxies(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    match sub {
+        "" | "list" => {
+            let items = cli_ops::list_proxy_profiles();
+            if opts.json {
+                print_json(&json!({ "proxyProfiles": items }));
+            } else if items.is_empty() {
+                println!("No proxy profiles found.");
+            } else {
+                println!("{:<22} {:<12} {}", "NAME", "TYPE", "ENDPOINT");
+                for p in items {
+                    println!("{:<22} {:<12} {}:{}", p.name, p.proxy_type, p.host, p.port);
+                }
+            }
+            Ok(())
+        }
+        "add" => {
+            let mut name = None;
+            let mut proxy_type = "socks5".to_string();
+            let mut host = None;
+            let mut port: Option<u16> = None;
+            let mut username = String::new();
+            let mut remark = String::new();
+            let mut password_stdin = false;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--name" => name = Some(take_opt_value(rest, &mut i, "--name")?),
+                    "--type" => proxy_type = take_opt_value(rest, &mut i, "--type")?,
+                    "--host" => host = Some(take_opt_value(rest, &mut i, "--host")?),
+                    "--port" => {
+                        let raw = take_opt_value(rest, &mut i, "--port")?;
+                        port = Some(raw.parse::<u16>().map_err(|_| format!("Invalid port '{raw}'"))?);
+                    }
+                    "--user" => username = take_opt_value(rest, &mut i, "--user")?,
+                    "--remark" => remark = take_opt_value(rest, &mut i, "--remark")?,
+                    "--password-stdin" => password_stdin = true,
+                    other => return Err(format!("Unknown flag '{other}' for 'proxies add'")),
+                }
+                i += 1;
+            }
+            let name = name.ok_or_else(|| "Missing required --name".to_string())?;
+            let host = host.ok_or_else(|| "Missing required --host".to_string())?;
+            let port = port.ok_or_else(|| "Missing required --port".to_string())?;
+            if proxy_type != "socks5" && proxy_type != "httpConnect" {
+                return Err("Invalid --type: expected 'socks5' or 'httpConnect'".to_string());
+            }
+            let password = if password_stdin {
+                Some(read_stdin_string()?.trim_end_matches(['\r', '\n']).to_string())
+            } else {
+                None
+            };
+            let auth_method = if !username.is_empty() || password.is_some() {
+                "usernamePassword".to_string()
+            } else {
+                "none".to_string()
+            };
+            let saved = cli_ops::save_proxy_profile(
+                ConnectionProxyProfile {
+                    id: String::new(),
+                    name,
+                    remark,
+                    proxy_type,
+                    host,
+                    port,
+                    authentication_method: auth_method,
+                    username,
+                    has_password: false,
+                    created_date: 0,
+                },
+                password,
+                policy,
+            )?;
+            if opts.json {
+                print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+            } else {
+                println!("Saved proxy profile {} ({})", saved.name, saved.id);
+            }
+            Ok(())
+        }
+        "delete" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox proxies delete <id|name> --yes".to_string())?;
+            let deleted = cli_ops::delete_proxy_profile(target, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "id": deleted.id, "name": deleted.name }));
+            } else {
+                println!("Deleted proxy profile {} ({})", deleted.name, deleted.id);
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown proxies subcommand '{other}'. Expected: list, add, delete"
+        )),
+    }
+}
+
+fn handle_known_hosts(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    match sub {
+        "" | "list" => {
+            let entries = cli_ops::list_known_hosts();
+            if opts.json {
+                print_json(&json!({ "knownHosts": entries }));
+            } else if entries.is_empty() {
+                println!("known_hosts is empty.");
+            } else {
+                println!("{:<28} {:<18} {}", "HOST", "KEY TYPE", "FINGERPRINT");
+                for e in entries {
+                    println!("{:<28} {:<18} {}", e.host_pattern, e.key_type, e.fingerprint);
+                }
+            }
+            Ok(())
+        }
+        "delete" => {
+            let pattern = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox known-hosts delete <pattern> [--type T] --yes".to_string())?;
+            let mut key_type = None;
+            let mut i = 1;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--type" => key_type = Some(take_opt_value(rest, &mut i, "--type")?),
+                    other => return Err(format!("Unknown flag '{other}' for 'known-hosts delete'")),
+                }
+                i += 1;
+            }
+            let remaining = cli_ops::delete_known_host(pattern, key_type.as_deref(), policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "remaining": remaining.len() }));
+            } else {
+                println!("Removed '{pattern}' from known_hosts ({} remaining).", remaining.len());
+            }
+            Ok(())
+        }
+        "clear" => {
+            cli_ops::clear_known_hosts(policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "cleared": true }));
+            } else {
+                println!("Cleared known_hosts.");
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown known-hosts subcommand '{other}'. Expected: list, delete, clear"
+        )),
+    }
+}
+
+async fn handle_pf(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    let ws = opts.workspace.as_deref();
+    match sub {
+        "" | "list" => {
+            let rules = cli_ops::list_port_forwards(ws)?;
+            if opts.json {
+                print_json(&json!({ "portForwards": rules }));
+            } else if rules.is_empty() {
+                println!("No port forwarding rules found.");
+            } else {
+                println!(
+                    "{:<14} {:<20} {:<8} {:<20} {}",
+                    "WORKSPACE", "NAME", "MODE", "LOCAL", "TARGET/REMOTE"
+                );
+                for r in rules {
+                    let remote = if r.mode == "remote" {
+                        format!("{}:{}", r.remote_host, r.remote_port)
+                    } else if r.mode == "dynamic" {
+                        "(socks5)".to_string()
+                    } else {
+                        format!("{}:{}", r.target_host, r.target_port)
+                    };
+                    println!(
+                        "{:<14} {:<20} {:<8} {:<20} {}",
+                        r.workspace_id,
+                        r.name,
+                        r.mode,
+                        format!("{}:{}", r.local_host, r.local_port),
+                        remote
+                    );
+                }
+            }
+            Ok(())
+        }
+        "add" => {
+            let mut name = None;
+            let mut host_q = None;
+            let mut mode = "local".to_string();
+            let mut local_host = "127.0.0.1".to_string();
+            let mut local_port: Option<u16> = None;
+            let mut remote_host = "127.0.0.1".to_string();
+            let mut remote_port: u16 = 0;
+            let mut target_host = "127.0.0.1".to_string();
+            let mut target_port: u16 = 0;
+            let mut remark = String::new();
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--name" => name = Some(take_opt_value(rest, &mut i, "--name")?),
+                    "--host" => host_q = Some(take_opt_value(rest, &mut i, "--host")?),
+                    "--mode" => mode = take_opt_value(rest, &mut i, "--mode")?,
+                    "--local-host" => local_host = take_opt_value(rest, &mut i, "--local-host")?,
+                    "--local-port" => {
+                        let raw = take_opt_value(rest, &mut i, "--local-port")?;
+                        local_port = Some(
+                            raw.parse::<u16>()
+                                .map_err(|_| format!("Invalid --local-port '{raw}'"))?,
+                        );
+                    }
+                    "--remote-host" => remote_host = take_opt_value(rest, &mut i, "--remote-host")?,
+                    "--remote-port" => {
+                        let raw = take_opt_value(rest, &mut i, "--remote-port")?;
+                        remote_port = raw
+                            .parse::<u16>()
+                            .map_err(|_| format!("Invalid --remote-port '{raw}'"))?;
+                    }
+                    "--target-host" => target_host = take_opt_value(rest, &mut i, "--target-host")?,
+                    "--target-port" => {
+                        let raw = take_opt_value(rest, &mut i, "--target-port")?;
+                        target_port = raw
+                            .parse::<u16>()
+                            .map_err(|_| format!("Invalid --target-port '{raw}'"))?;
+                    }
+                    "--remark" => remark = take_opt_value(rest, &mut i, "--remark")?,
+                    other => return Err(format!("Unknown flag '{other}' for 'pf add'")),
+                }
+                i += 1;
+            }
+            let name = name.ok_or_else(|| "Missing required --name".to_string())?;
+            let host_q = host_q.ok_or_else(|| "Missing required --host".to_string())?;
+            let local_port =
+                local_port.ok_or_else(|| "Missing required --local-port".to_string())?;
+            if !matches!(mode.as_str(), "local" | "remote" | "dynamic") {
+                return Err("Invalid --mode: expected local, remote, or dynamic".to_string());
+            }
+            let host = cli_core::resolve_host(&host_q, ws)?;
+            let workspace_id = cli_ops::resolve_target_workspace(ws)?;
+            let rule = PortForwardingRule {
+                id: String::new(),
+                name,
+                remark,
+                mode,
+                machine_id: host.id,
+                local_host,
+                local_port,
+                remote_host,
+                remote_port,
+                target_host,
+                target_port,
+                connection_proxy_profile_id: None,
+                auto_start: false,
+                auto_reconnect: true,
+                created_date: 0,
+                last_started_date: None,
+                status: "idle".to_string(),
+                health_status: "unknown".to_string(),
+                latency_ms: None,
+                reconnect_attempts: 0,
+                last_checked_at: None,
+                error_message: None,
+                workspace_id,
+            };
+            let saved = cli_ops::save_port_forward(rule, policy)?;
+            if opts.json {
+                print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+            } else {
+                println!("Saved port forward rule {} ({})", saved.name, saved.id);
+            }
+            Ok(())
+        }
+        "delete" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox pf delete <id|name> --yes".to_string())?;
+            let deleted = cli_ops::delete_port_forward(target, ws, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "id": deleted.id, "name": deleted.name }));
+            } else {
+                println!("Deleted port forward rule {} ({})", deleted.name, deleted.id);
+            }
+            Ok(())
+        }
+        "run" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox pf run <id|name>".to_string())?;
+            let pool = SshPool::default();
+            cli_ops::run_port_forward_foreground(
+                &pool,
+                target,
+                ws,
+                policy,
+                opts.allow_prod,
+                opts.yes,
+                |rule, host| {
+                    eprintln!(
+                        "Forwarding '{}' ({}) via {} on {}:{} — press Ctrl+C to stop.",
+                        rule.name, rule.mode, host.alias, rule.local_host, rule.local_port
+                    );
+                },
+            )
+            .await
+        }
+        other => Err(format!(
+            "Unknown pf subcommand '{other}'. Expected: list, add, delete, run"
+        )),
+    }
+}
+
+async fn handle_snippets(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    let ws = opts.workspace.as_deref();
+    match sub {
+        "" | "list" => {
+            let mut query = None;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--query" => query = Some(take_opt_value(rest, &mut i, "--query")?),
+                    other => return Err(format!("Unknown flag '{other}' for 'snippets list'")),
+                }
+                i += 1;
+            }
+            let items = cli_ops::list_snippets(ws, query.as_deref())?;
+            if opts.json {
+                print_json(&json!({ "snippets": items }));
+            } else if items.is_empty() {
+                println!("No snippets found.");
+            } else {
+                println!("{:<14} {:<24} {}", "WORKSPACE", "NAME", "REMARK");
+                for s in items {
+                    println!("{:<14} {:<24} {}", s.workspace_id, s.name, s.remark);
+                }
+            }
+            Ok(())
+        }
+        "add" => {
+            let mut name = None;
+            let mut code = None;
+            let mut use_stdin = false;
+            let mut package_id = None;
+            let mut remark = String::new();
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--name" => name = Some(take_opt_value(rest, &mut i, "--name")?),
+                    "--code" => code = Some(take_opt_value(rest, &mut i, "--code")?),
+                    "--stdin" => use_stdin = true,
+                    "--package" => package_id = Some(take_opt_value(rest, &mut i, "--package")?),
+                    "--remark" => remark = take_opt_value(rest, &mut i, "--remark")?,
+                    other => return Err(format!("Unknown flag '{other}' for 'snippets add'")),
+                }
+                i += 1;
+            }
+            let name = name.ok_or_else(|| "Missing required --name".to_string())?;
+            let code = if let Some(c) = code {
+                c
+            } else if use_stdin {
+                read_stdin_string()?
+            } else {
+                return Err("Provide --code <text> or --stdin".to_string());
+            };
+            let saved = cli_ops::save_snippet(name, code, package_id, remark, ws, policy)?;
+            if opts.json {
+                print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+            } else {
+                println!("Saved snippet {} ({})", saved.name, saved.id);
+            }
+            Ok(())
+        }
+        "delete" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox snippets delete <id|name> --yes".to_string())?;
+            let deleted = cli_ops::delete_snippet(target, ws, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "id": deleted.id, "name": deleted.name }));
+            } else {
+                println!("Deleted snippet {} ({})", deleted.name, deleted.id);
+            }
+            Ok(())
+        }
+        "run" => {
+            let target = rest.first().ok_or_else(|| {
+                "Usage: sshbox snippets run <snippet> --host <h>... [--group G] [--code C] [--timeout SECS]".to_string()
+            })?;
+            let mut host_queries = Vec::new();
+            let mut group = None;
+            let mut code_override = None;
+            let mut timeout = cli_core::DEFAULT_EXEC_TIMEOUT_SECS;
+            let mut i = 1;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--host" => host_queries.push(take_opt_value(rest, &mut i, "--host")?),
+                    "--group" => group = Some(take_opt_value(rest, &mut i, "--group")?),
+                    "--code" => code_override = Some(take_opt_value(rest, &mut i, "--code")?),
+                    "--timeout" => {
+                        let raw = take_opt_value(rest, &mut i, "--timeout")?;
+                        timeout = raw.parse::<u64>().map_err(|_| format!("Invalid --timeout '{raw}'"))?;
+                    }
+                    other => return Err(format!("Unknown flag '{other}' for 'snippets run'")),
+                }
+                i += 1;
+            }
+            let snippet = cli_ops::resolve_snippet(target, ws)?;
+            let mut targets = Vec::new();
+            for hq in host_queries {
+                let h = cli_core::resolve_host(&hq, ws)?;
+                if !targets.iter().any(|t: &HostEntry| t.id == h.id) {
+                    targets.push(h);
+                }
+            }
+            if let Some(ref g) = group {
+                for h in cli_core::filter_hosts(ws, Some(g), None, None)? {
+                    if !targets.iter().any(|t| t.id == h.id) {
+                        targets.push(h);
+                    }
+                }
+            }
+            if targets.is_empty() {
+                return Err("Specify at least one --host <host> or --group <group>".to_string());
+            }
+            let pool = SshPool::default();
+            let results = cli_ops::run_snippet(
+                &pool,
+                &snippet,
+                &targets,
+                code_override.as_deref(),
+                "cli:snippets_run",
+                policy,
+                opts.allow_prod,
+                opts.yes,
+                opts.raw,
+                timeout,
+            )
+            .await;
+            let any_failed = results.iter().any(|r| r.status != "finished");
+            if opts.json {
+                print_json(&json!({ "snippet": snippet.name, "results": results }));
+            } else {
+                for r in &results {
+                    println!("=== {} [{}] ===", r.alias, r.status);
+                    println!("{}", r.output.trim_end());
+                }
+            }
+            if any_failed {
+                return Err("One or more snippet executions failed.".to_string());
+            }
+            Ok(())
+        }
+        "packages" => {
+            let psub = rest.first().map(String::as_str).unwrap_or("list");
+            let prest = &rest[rest.len().min(1)..];
+            match psub {
+                "list" => {
+                    let pkgs = cli_ops::list_snippet_packages(ws)?;
+                    if opts.json {
+                        print_json(&json!({ "packages": pkgs }));
+                    } else if pkgs.is_empty() {
+                        println!("No snippet packages found.");
+                    } else {
+                        for p in pkgs {
+                            println!("{:<14} {:<24} {}", p.workspace_id, p.name, p.remark);
+                        }
+                    }
+                    Ok(())
+                }
+                "add" => {
+                    let mut name = None;
+                    let mut remark = String::new();
+                    let mut i = 0;
+                    while i < prest.len() {
+                        match prest[i].as_str() {
+                            "--name" => name = Some(take_opt_value(prest, &mut i, "--name")?),
+                            "--remark" => remark = take_opt_value(prest, &mut i, "--remark")?,
+                            other => return Err(format!("Unknown flag '{other}' for 'snippets packages add'")),
+                        }
+                        i += 1;
+                    }
+                    let name = name.ok_or_else(|| "Missing required --name".to_string())?;
+                    let saved = cli_ops::save_snippet_package(name, remark, ws, policy)?;
+                    if opts.json {
+                        print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+                    } else {
+                        println!("Saved snippet package {} ({})", saved.name, saved.id);
+                    }
+                    Ok(())
+                }
+                "delete" => {
+                    let target = prest.first().ok_or_else(|| {
+                        "Usage: sshbox snippets packages delete <id|name> --yes".to_string()
+                    })?;
+                    let deleted = cli_ops::delete_snippet_package(target, ws, policy, opts.yes)?;
+                    if opts.json {
+                        print_json(&json!({ "deleted": true, "id": deleted.id, "name": deleted.name }));
+                    } else {
+                        println!("Deleted snippet package {} ({})", deleted.name, deleted.id);
+                    }
+                    Ok(())
+                }
+                other => Err(format!(
+                    "Unknown snippets packages subcommand '{other}'. Expected: list, add, delete"
+                )),
+            }
+        }
+        other => Err(format!(
+            "Unknown snippets subcommand '{other}'. Expected: list, add, delete, run, packages"
+        )),
+    }
+}
+
+async fn handle_docker(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    let ws = opts.workspace.as_deref();
+    let pool = SshPool::default();
+    match sub {
+        "ps" => {
+            let host_q = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox docker ps <host>".to_string())?;
+            let host = cli_core::resolve_host(host_q, ws)?;
+            let snap = cli_ops::fetch_docker_snapshot(&pool, &host).await?;
+            if opts.json {
+                print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+            } else {
+                println!(
+                    "Docker {} ({} running / {} total)",
+                    snap.server_version, snap.running_containers, snap.containers.len()
+                );
+                for c in snap.containers {
+                    let short_id: String = c.id.chars().take(12).collect();
+                    println!("{:<14} {:<24} {:<10} {}", short_id, c.name, c.state, c.image);
+                }
+            }
+            Ok(())
+        }
+        "inspect" => {
+            let host_q = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox docker inspect <host> <container>".to_string())?;
+            let cid = rest
+                .get(1)
+                .ok_or_else(|| "Usage: sshbox docker inspect <host> <container>".to_string())?;
+            let host = cli_core::resolve_host(host_q, ws)?;
+            let detail = cli_ops::inspect_docker_container(&pool, &host, cid).await?;
+            print_json(&serde_json::to_value(detail).unwrap_or_else(|_| json!({})));
+            Ok(())
+        }
+        "logs" => {
+            let host_q = rest.first().ok_or_else(|| {
+                "Usage: sshbox docker logs <host> <container> [--tail N] [--timestamps]"
+                    .to_string()
+            })?;
+            let cid = rest.get(1).ok_or_else(|| {
+                "Usage: sshbox docker logs <host> <container> [--tail N] [--timestamps]"
+                    .to_string()
+            })?;
+            let mut tail = 200u32;
+            let mut timestamps = false;
+            let mut i = 2;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--tail" => {
+                        let raw = take_opt_value(rest, &mut i, "--tail")?;
+                        tail = raw.parse::<u32>().map_err(|_| format!("Invalid --tail '{raw}'"))?;
+                    }
+                    "--timestamps" | "-t" => timestamps = true,
+                    other => return Err(format!("Unknown flag '{other}' for 'docker logs'")),
+                }
+                i += 1;
+            }
+            let host = cli_core::resolve_host(host_q, ws)?;
+            let (out, count) =
+                cli_ops::read_docker_logs(&pool, &host, cid, tail, timestamps, opts.raw).await?;
+            if opts.json {
+                print_json(&json!({ "containerId": cid, "redactedCount": count, "logs": out }));
+            } else {
+                print!("{out}");
+                if !out.is_empty() && !out.ends_with('\n') {
+                    println!();
+                }
+            }
+            Ok(())
+        }
+        "action" => {
+            let host_q = rest.first().ok_or_else(|| {
+                "Usage: sshbox docker action <host> <scope> <action> [target]".to_string()
+            })?;
+            let scope = rest.get(1).ok_or_else(|| {
+                "Usage: sshbox docker action <host> <scope> <action> [target]".to_string()
+            })?;
+            let action = rest.get(2).ok_or_else(|| {
+                "Usage: sshbox docker action <host> <scope> <action> [target]".to_string()
+            })?;
+            let target = rest.get(3).map(String::as_str).unwrap_or("");
+            let host = cli_core::resolve_host(host_q, ws)?;
+            let snap = cli_ops::run_docker_action(
+                &pool,
+                &host,
+                scope,
+                action,
+                target,
+                "cli:docker_action",
+                policy,
+                opts.allow_prod,
+                opts.yes,
+            )
+            .await?;
+            if opts.json {
+                print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+            } else {
+                println!(
+                    "OK: docker {scope} {action} {target} on {} ({} containers)",
+                    host.alias,
+                    snap.containers.len()
+                );
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown docker subcommand '{other}'. Expected: ps, inspect, logs, action"
+        )),
+    }
+}
+
+async fn handle_metrics(args: &[String], opts: &GlobalOpts) -> Result<(), String> {
+    let host_q = args
+        .first()
+        .ok_or_else(|| "Usage: sshbox metrics <host>".to_string())?;
+    let host = cli_core::resolve_host(host_q, opts.workspace.as_deref())?;
+    let pool = SshPool::default();
+    let m = cli_ops::fetch_host_metrics(&pool, &host).await?;
+    if opts.json {
+        print_json(&serde_json::to_value(m).unwrap_or_else(|_| json!({})));
+    } else {
+        println!("{} ({})", host.alias, m.os_name);
+        println!("CPU:    {:.1}% ({} cores)", m.cpu_percent, m.cpu_cores);
+        println!("RAM:    {} / {} MiB", m.mem_used_mb, m.mem_total_mb);
+        println!("Disk:   {:.1} / {:.1} GiB", m.disk_used_gb, m.disk_total_gb);
+        println!("Uptime: {}s", m.uptime_seconds);
+        println!("Load:   {:.2} {:.2} {:.2}", m.load_one, m.load_five, m.load_fifteen);
+    }
+    Ok(())
+}
+
+async fn handle_ps(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    match sub {
+        "kill" => {
+            let host_q = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox ps kill <host> <pid> [--force]".to_string())?;
+            let pid_raw = rest
+                .get(1)
+                .ok_or_else(|| "Usage: sshbox ps kill <host> <pid> [--force]".to_string())?;
+            let pid = pid_raw
+                .parse::<u32>()
+                .map_err(|_| format!("Invalid PID '{pid_raw}'"))?;
+            let force = rest[2..].iter().any(|a| a == "--force" || a == "-9");
+            let host = cli_core::resolve_host(host_q, opts.workspace.as_deref())?;
+            let pool = SshPool::default();
+            let out = cli_ops::kill_remote_process(
+                &pool,
+                &host,
+                pid,
+                force,
+                "cli:ps_kill",
+                policy,
+                opts.allow_prod,
+                opts.yes,
+            )
+            .await?;
+            if opts.json {
+                print_json(&json!({ "ok": true, "pid": pid, "force": force, "output": out }));
+            } else {
+                println!(
+                    "Sent {} to PID {pid} on {}",
+                    if force { "SIGKILL" } else { "SIGTERM" },
+                    host.alias
+                );
+            }
+            Ok(())
+        }
+        other => Err(format!("Unknown ps subcommand '{other}'. Expected: kill")),
+    }
+}
+
+fn handle_logs(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    match sub {
+        "" | "list" => {
+            let mut query = None;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--query" => query = Some(take_opt_value(rest, &mut i, "--query")?),
+                    other => return Err(format!("Unknown flag '{other}' for 'logs list'")),
+                }
+                i += 1;
+            }
+            let logs = cli_ops::list_session_logs(query.as_deref())?;
+            if opts.json {
+                print_json(&json!({ "logs": logs }));
+            } else if logs.is_empty() {
+                println!("No session logs found.");
+            } else {
+                for l in logs {
+                    println!("{:>10}  {}  ({})", l.size_bytes, l.file_name, l.host_label);
+                }
+            }
+            Ok(())
+        }
+        "read" => {
+            let file_name = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox logs read <file> [--offset N] [--max-bytes N]".to_string())?;
+            let mut offset = None;
+            let mut max_bytes = None;
+            let mut i = 1;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--offset" => {
+                        let raw = take_opt_value(rest, &mut i, "--offset")?;
+                        offset = Some(raw.parse::<u64>().map_err(|_| format!("Invalid --offset '{raw}'"))?);
+                    }
+                    "--max-bytes" => {
+                        let raw = take_opt_value(rest, &mut i, "--max-bytes")?;
+                        max_bytes = Some(raw.parse::<u64>().map_err(|_| format!("Invalid --max-bytes '{raw}'"))?);
+                    }
+                    other => return Err(format!("Unknown flag '{other}' for 'logs read'")),
+                }
+                i += 1;
+            }
+            let (page, count) = cli_ops::read_session_log(file_name, offset, max_bytes, opts.raw)?;
+            if opts.json {
+                print_json(&json!({
+                    "fileName": page.file_name,
+                    "offset": page.offset,
+                    "nextOffset": page.next_offset,
+                    "totalBytes": page.total_bytes,
+                    "hasMore": page.has_more,
+                    "redactedCount": count,
+                    "content": page.content,
+                }));
+            } else {
+                print!("{}", page.content);
+                if !page.content.is_empty() && !page.content.ends_with('\n') {
+                    println!();
+                }
+            }
+            Ok(())
+        }
+        "delete" => {
+            let file_name = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox logs delete <file> --yes".to_string())?;
+            let remaining = cli_ops::delete_session_log(file_name, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "remaining": remaining.len() }));
+            } else {
+                println!("Deleted session log '{file_name}'.");
+            }
+            Ok(())
+        }
+        "clear" => {
+            let mut older_than_days = None;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--older-than-days" => {
+                        let raw = take_opt_value(rest, &mut i, "--older-than-days")?;
+                        older_than_days = Some(
+                            raw.parse::<u64>()
+                                .map_err(|_| format!("Invalid --older-than-days '{raw}'"))?,
+                        );
+                    }
+                    other => return Err(format!("Unknown flag '{other}' for 'logs clear'")),
+                }
+                i += 1;
+            }
+            let removed = cli_ops::clear_session_logs(older_than_days, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "cleared": true, "removed": removed }));
+            } else {
+                println!("Removed {removed} session log(s).");
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown logs subcommand '{other}'. Expected: list, read, delete, clear"
         )),
     }
 }

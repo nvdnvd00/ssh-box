@@ -1,5 +1,6 @@
 use crate::agent_bridge::{redact_secrets, truncate_head_utf8, CommandRisk, MAX_OUTPUT_BYTES};
 use crate::cli_core::{self, CliPolicy};
+use crate::cli_ops;
 use crate::host_store::HostEntry;
 use crate::ssh_pool::SshPool;
 use crate::{host_store, sftp, workspace_store};
@@ -197,6 +198,167 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+                }
+            }
+        },
+        {
+            "name": "list_groups",
+            "description": "List machine groups across all workspaces (or filtered by workspace).",
+            "inputSchema": { "type": "object", "properties": { "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "list_tags",
+            "description": "List machine tags across all workspaces (or filtered by workspace).",
+            "inputSchema": { "type": "object", "properties": { "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "list_identities",
+            "description": "List saved identities metadata (never returns passwords).",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "list_ssh_keys",
+            "description": "List saved SSH keys metadata and public keys (never returns private keys or passphrases).",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "list_proxy_profiles",
+            "description": "List saved proxy profiles metadata (never returns passwords).",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "list_known_hosts",
+            "description": "List entries in SSH Box known_hosts.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "list_port_forwards",
+            "description": "List configured port forwarding rules across all workspaces.",
+            "inputSchema": { "type": "object", "properties": { "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "list_snippets",
+            "description": "List saved command snippets across all workspaces.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "workspace": { "type": "string" },
+                    "query": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "run_snippet",
+            "description": "Run a saved snippet on one or more hosts (fail-fast policy enforced per host).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["snippet"],
+                "properties": {
+                    "snippet": { "type": "string", "description": "Snippet id or name" },
+                    "host": { "type": "string" },
+                    "hosts": { "type": "array", "items": { "type": "string" } },
+                    "code_override": { "type": "string" },
+                    "workspace": { "type": "string" },
+                    "allow_prod": { "type": "boolean" },
+                    "yes": { "type": "boolean" },
+                    "timeout_secs": { "type": "integer", "minimum": 1, "maximum": 3600 }
+                }
+            }
+        },
+        {
+            "name": "docker_snapshot",
+            "description": "Fetch full Docker snapshot (containers, compose stacks, images, volumes, networks) from a host.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["host"],
+                "properties": { "host": { "type": "string" }, "workspace": { "type": "string" } }
+            }
+        },
+        {
+            "name": "docker_inspect",
+            "description": "Inspect a Docker container on a host.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["host", "container_id"],
+                "properties": {
+                    "host": { "type": "string" },
+                    "container_id": { "type": "string" },
+                    "workspace": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "docker_logs",
+            "description": "Read recent logs from a Docker container (secret-redacted).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["host", "container_id"],
+                "properties": {
+                    "host": { "type": "string" },
+                    "container_id": { "type": "string" },
+                    "tail": { "type": "integer", "minimum": 1, "maximum": 10000 },
+                    "timestamps": { "type": "boolean" },
+                    "workspace": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "docker_action",
+            "description": "Run a Docker action (start/stop/restart/rm/prune/up/down) on container/compose/image/volume/network.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["host", "scope", "action"],
+                "properties": {
+                    "host": { "type": "string" },
+                    "scope": { "type": "string" },
+                    "action": { "type": "string" },
+                    "target": { "type": "string" },
+                    "workspace": { "type": "string" },
+                    "allow_prod": { "type": "boolean" },
+                    "yes": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "get_host_metrics",
+            "description": "Collect live CPU, memory, disk, network, and process metrics from a remote Linux host.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["host"],
+                "properties": { "host": { "type": "string" }, "workspace": { "type": "string" } }
+            }
+        },
+        {
+            "name": "kill_process",
+            "description": "Send SIGTERM (or SIGKILL when force=true) to a process PID on a remote host.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["host", "pid"],
+                "properties": {
+                    "host": { "type": "string" },
+                    "pid": { "type": "integer" },
+                    "force": { "type": "boolean" },
+                    "workspace": { "type": "string" },
+                    "allow_prod": { "type": "boolean" },
+                    "yes": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "list_session_logs",
+            "description": "List recorded SSH Box session logs.",
+            "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
+        },
+        {
+            "name": "read_session_log",
+            "description": "Read a page of a recorded session log with secret redaction.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["file_name"],
+                "properties": {
+                    "file_name": { "type": "string" },
+                    "offset": { "type": "integer", "minimum": 0 },
+                    "max_bytes": { "type": "integer", "minimum": 1, "maximum": 1048576 }
                 }
             }
         }
@@ -600,6 +762,225 @@ async fn execute_tool(
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
             json_text(json!({ "entries": cli_core::read_audit_log(limit) }))
         }
+        "list_groups" => match cli_ops::list_groups(opt_str(args, "workspace", default_ws)) {
+            Ok(groups) => json_text(json!({ "groups": groups })),
+            Err(e) => err_text(e),
+        },
+        "list_tags" => match cli_ops::list_tags(opt_str(args, "workspace", default_ws)) {
+            Ok(tags) => json_text(json!({ "tags": tags })),
+            Err(e) => err_text(e),
+        },
+        "list_identities" => json_text(json!({ "identities": cli_ops::list_identities() })),
+        "list_ssh_keys" => json_text(json!({ "sshKeys": cli_ops::list_ssh_keys() })),
+        "list_proxy_profiles" => json_text(json!({ "proxyProfiles": cli_ops::list_proxy_profiles() })),
+        "list_known_hosts" => json_text(json!({ "knownHosts": cli_ops::list_known_hosts() })),
+        "list_port_forwards" => {
+            match cli_ops::list_port_forwards(opt_str(args, "workspace", default_ws)) {
+                Ok(rules) => json_text(json!({ "portForwards": rules })),
+                Err(e) => err_text(e),
+            }
+        }
+        "list_snippets" => {
+            let ws = opt_str(args, "workspace", default_ws);
+            let query = args.get("query").and_then(Value::as_str);
+            match cli_ops::list_snippets(ws, query) {
+                Ok(snippets) => json_text(json!({ "snippets": snippets })),
+                Err(e) => err_text(e),
+            }
+        }
+        "run_snippet" => {
+            let snip_q = match req_str(args, "snippet") {
+                Ok(s) => s,
+                Err(e) => return err_text(e),
+            };
+            let ws = opt_str(args, "workspace", default_ws);
+            let snippet = match cli_ops::resolve_snippet(snip_q, ws) {
+                Ok(s) => s,
+                Err(e) => return err_text(e),
+            };
+            let mut host_queries: Vec<String> = Vec::new();
+            if let Some(h) = args.get("host").and_then(Value::as_str) {
+                if !h.trim().is_empty() {
+                    host_queries.push(h.trim().to_string());
+                }
+            }
+            if let Some(arr) = args.get("hosts").and_then(Value::as_array) {
+                for item in arr {
+                    if let Some(h) = item.as_str() {
+                        if !h.trim().is_empty() {
+                            host_queries.push(h.trim().to_string());
+                        }
+                    }
+                }
+            }
+            if host_queries.is_empty() {
+                return err_text("Provide 'host' or non-empty 'hosts' array".to_string());
+            }
+            let mut targets = Vec::new();
+            for hq in host_queries {
+                match cli_core::resolve_host(&hq, ws) {
+                    Ok(h) => targets.push(h),
+                    Err(e) => return err_text(e),
+                }
+            }
+            let code_override = args.get("code_override").and_then(Value::as_str);
+            let timeout = args
+                .get("timeout_secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(cli_core::DEFAULT_EXEC_TIMEOUT_SECS);
+            let results = cli_ops::run_snippet(
+                pool,
+                &snippet,
+                &targets,
+                code_override,
+                "mcp:run_snippet",
+                policy,
+                flag_bool(args, "allow_prod"),
+                flag_bool(args, "yes"),
+                false,
+                timeout,
+            )
+            .await;
+            json_text(json!({ "snippet": snippet.name, "results": results }))
+        }
+        "docker_snapshot" => {
+            let host = match resolve_target(args, default_ws) {
+                Ok(h) => h,
+                Err(e) => return err_text(e),
+            };
+            match cli_ops::fetch_docker_snapshot(pool, &host).await {
+                Ok(snap) => json_text(serde_json::to_value(snap).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "docker_inspect" => {
+            let host = match resolve_target(args, default_ws) {
+                Ok(h) => h,
+                Err(e) => return err_text(e),
+            };
+            let cid = match req_str(args, "container_id") {
+                Ok(c) => c,
+                Err(e) => return err_text(e),
+            };
+            match cli_ops::inspect_docker_container(pool, &host, cid).await {
+                Ok(detail) => json_text(serde_json::to_value(detail).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "docker_logs" => {
+            let host = match resolve_target(args, default_ws) {
+                Ok(h) => h,
+                Err(e) => return err_text(e),
+            };
+            let cid = match req_str(args, "container_id") {
+                Ok(c) => c,
+                Err(e) => return err_text(e),
+            };
+            let tail = args.get("tail").and_then(Value::as_u64).unwrap_or(200) as u32;
+            let timestamps = flag_bool(args, "timestamps");
+            match cli_ops::read_docker_logs(pool, &host, cid, tail, timestamps, false).await {
+                Ok((out, count)) => json_text(json!({
+                    "containerId": cid,
+                    "redactedCount": count,
+                    "logs": truncate_head_utf8(&out, MAX_OUTPUT_BYTES),
+                })),
+                Err(e) => err_text(e),
+            }
+        }
+        "docker_action" => {
+            let host = match resolve_target(args, default_ws) {
+                Ok(h) => h,
+                Err(e) => return err_text(e),
+            };
+            let scope = match req_str(args, "scope") {
+                Ok(s) => s,
+                Err(e) => return err_text(e),
+            };
+            let action = match req_str(args, "action") {
+                Ok(a) => a,
+                Err(e) => return err_text(e),
+            };
+            let target = args.get("target").and_then(Value::as_str).unwrap_or("");
+            match cli_ops::run_docker_action(
+                pool,
+                &host,
+                scope,
+                action,
+                target,
+                "mcp:docker_action",
+                policy,
+                flag_bool(args, "allow_prod"),
+                flag_bool(args, "yes"),
+            )
+            .await
+            {
+                Ok(snap) => json_text(serde_json::to_value(snap).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "get_host_metrics" => {
+            let host = match resolve_target(args, default_ws) {
+                Ok(h) => h,
+                Err(e) => return err_text(e),
+            };
+            match cli_ops::fetch_host_metrics(pool, &host).await {
+                Ok(m) => json_text(serde_json::to_value(m).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "kill_process" => {
+            let host = match resolve_target(args, default_ws) {
+                Ok(h) => h,
+                Err(e) => return err_text(e),
+            };
+            let pid = match args.get("pid").and_then(Value::as_u64) {
+                Some(p) if p > 0 && p <= u32::MAX as u64 => p as u32,
+                _ => return err_text("Invalid or missing 'pid'".to_string()),
+            };
+            let force = flag_bool(args, "force");
+            match cli_ops::kill_remote_process(
+                pool,
+                &host,
+                pid,
+                force,
+                "mcp:kill_process",
+                policy,
+                flag_bool(args, "allow_prod"),
+                flag_bool(args, "yes"),
+            )
+            .await
+            {
+                Ok(out) => json_text(json!({ "ok": true, "pid": pid, "force": force, "output": out })),
+                Err(e) => err_text(e),
+            }
+        }
+        "list_session_logs" => {
+            let query = args.get("query").and_then(Value::as_str);
+            match cli_ops::list_session_logs(query) {
+                Ok(logs) => json_text(json!({ "logs": logs })),
+                Err(e) => err_text(e),
+            }
+        }
+        "read_session_log" => {
+            let file_name = match req_str(args, "file_name") {
+                Ok(f) => f,
+                Err(e) => return err_text(e),
+            };
+            let offset = args.get("offset").and_then(Value::as_u64);
+            let max_bytes = args.get("max_bytes").and_then(Value::as_u64);
+            match cli_ops::read_session_log(file_name, offset, max_bytes, false) {
+                Ok((page, count)) => json_text(json!({
+                    "fileName": page.file_name,
+                    "offset": page.offset,
+                    "nextOffset": page.next_offset,
+                    "totalBytes": page.total_bytes,
+                    "hasMore": page.has_more,
+                    "redactedCount": count,
+                    "content": page.content,
+                })),
+                Err(e) => err_text(e),
+            }
+        }
         other => err_text(format!("Unknown tool: {other}")),
     }
 }
@@ -746,9 +1127,14 @@ mod tests {
         )
         .unwrap();
         let tools = list_resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 15);
+        assert_eq!(tools.len(), 32);
         assert!(tools.iter().any(|t| t["name"] == "run_ssh_command"));
         assert!(tools.iter().any(|t| t["name"] == "sftp_delete"));
+        assert!(tools.iter().any(|t| t["name"] == "docker_snapshot"));
+        assert!(tools.iter().any(|t| t["name"] == "run_snippet"));
+        assert!(tools.iter().any(|t| t["name"] == "get_host_metrics"));
+        assert!(tools.iter().any(|t| t["name"] == "list_port_forwards"));
+        assert!(tools.iter().any(|t| t["name"] == "read_session_log"));
     }
 
     #[tokio::test]

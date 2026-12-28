@@ -6,6 +6,7 @@ pub mod agent_runtime;
 pub mod cli_core;
 pub mod cli_install;
 pub mod cli_mcp;
+pub mod cli_ops;
 pub mod frame_batcher;
 pub mod host_store;
 pub mod installer;

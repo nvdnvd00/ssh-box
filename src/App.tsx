@@ -155,6 +155,14 @@ import {
   savePendingUpdateMeta,
   type ChangelogRelease,
 } from "./utils/changelog";
+import {
+  type DiskUiSettingsPayload,
+  keepReferenceIfEqual,
+  resolveExternalUiSettings,
+  serializeUiSettingsPayload,
+  STORE_CHANGED_EVENT,
+  type StoreChangedEvent,
+} from "./utils/storeReload";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { SessionLogsWorkspace } from "./components/SessionLogsWorkspace";
 import {
@@ -856,17 +864,21 @@ export default function App() {
   const settingsSyncedRef = useRef(false);
   const hadLocalSettingsOnMountRef = useRef(hasStoredAppSettings());
   const lastSeenVersionRef = useRef(loadLastSeenVersion());
+  const lastPersistedSettingsJsonRef = useRef("");
+  const themeConfigRef = useRef(themeConfig);
+  const appSettingsRef = useRef(appSettings);
+
+  useEffect(() => {
+    themeConfigRef.current = themeConfig;
+    appSettingsRef.current = appSettings;
+  }, [themeConfig, appSettings]);
 
   useEffect(() => {
     const isTauri =
       typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
     Promise.all([
-      invoke<{
-        theme?: Partial<ThemeConfig>;
-        settings?: Partial<AppSettingsConfig>;
-        lastSeenVersion?: string;
-      } | null>("get_ui_settings").catch(() => null),
+      invoke<DiskUiSettingsPayload | null>("get_ui_settings").catch(() => null),
       isTauri ? getVersion().catch(() => "") : Promise.resolve(""),
     ])
       .then(([disk, rawVersion]) => {
@@ -928,16 +940,23 @@ export default function App() {
           }
         }
 
+        const resolvedTheme = disk?.theme
+          ? parseThemeConfig(disk.theme, disk.theme)
+          : loadThemeConfig();
+        const resolvedSettings = disk?.settings
+          ? parseAppSettings(disk.settings)
+          : loadAppSettings();
+        lastPersistedSettingsJsonRef.current = serializeUiSettingsPayload(
+          resolvedTheme,
+          resolvedSettings,
+          lastSeenVersionRef.current || undefined,
+        );
         settingsSyncedRef.current = true;
         if (!disk || (rawVersion && diskLastSeen !== nextLastSeen)) {
           invoke("save_ui_settings", {
             data: {
-              theme: disk?.theme
-                ? parseThemeConfig(disk.theme, disk.theme)
-                : loadThemeConfig(),
-              settings: disk?.settings
-                ? parseAppSettings(disk.settings)
-                : loadAppSettings(),
+              theme: resolvedTheme,
+              settings: resolvedSettings,
               lastSeenVersion: lastSeenVersionRef.current || undefined,
             },
           }).catch(() => undefined);
@@ -960,15 +979,21 @@ export default function App() {
   useEffect(() => {
     saveThemeConfig(themeConfig);
     saveAppSettings(appSettings);
-    if (settingsSyncedRef.current) {
-      invoke("save_ui_settings", {
-        data: {
-          theme: themeConfig,
-          settings: appSettings,
-          lastSeenVersion: lastSeenVersionRef.current || undefined,
-        },
-      }).catch(() => undefined);
-    }
+    if (!settingsSyncedRef.current) return;
+    const serialized = serializeUiSettingsPayload(
+      themeConfig,
+      appSettings,
+      lastSeenVersionRef.current || undefined,
+    );
+    if (serialized === lastPersistedSettingsJsonRef.current) return;
+    lastPersistedSettingsJsonRef.current = serialized;
+    invoke("save_ui_settings", {
+      data: {
+        theme: themeConfig,
+        settings: appSettings,
+        lastSeenVersion: lastSeenVersionRef.current || undefined,
+      },
+    }).catch(() => undefined);
   }, [themeConfig, appSettings]);
 
   const handleUpdateTheme = useCallback(
@@ -987,13 +1012,13 @@ export default function App() {
 
   const loadHosts = useCallback(() => {
     invoke<HostEntry[]>("list_hosts")
-      .then((list) => setHosts(list))
+      .then((list) => setHosts((prev) => keepReferenceIfEqual(prev, list)))
       .catch(() => undefined);
   }, []);
 
   const loadResources = useCallback(() => {
     invoke<ResourcesStoreData>("get_resources")
-      .then((data) => setResources(data))
+      .then((data) => setResources((prev) => keepReferenceIfEqual(prev, data)))
       .catch(() => undefined);
   }, []);
 
@@ -1001,11 +1026,65 @@ export default function App() {
     invoke<WorkspacesStoreData>("list_workspaces")
       .then((data) => {
         if (data?.workspaces?.length) {
-          setWorkspacesStore(data);
+          setWorkspacesStore((prev) => keepReferenceIfEqual(prev, data));
         }
       })
       .catch(() => undefined);
   }, []);
+
+  const reloadUiSettings = useCallback(() => {
+    invoke<DiskUiSettingsPayload | null>("get_ui_settings")
+      .then((disk) => {
+        const resolved = resolveExternalUiSettings(
+          disk,
+          themeConfigRef.current,
+          appSettingsRef.current,
+          lastSeenVersionRef.current,
+        );
+        if (!resolved) return;
+        lastPersistedSettingsJsonRef.current = resolved.serialized;
+        if (resolved.nextLastSeen) {
+          lastSeenVersionRef.current = resolved.nextLastSeen;
+          saveLastSeenVersion(resolved.nextLastSeen);
+        }
+        if (resolved.themeChanged) {
+          applyAppThemeToRoot(resolved.nextTheme);
+          saveThemeConfig(resolved.nextTheme);
+          setThemeConfig(resolved.nextTheme);
+        }
+        if (resolved.settingsChanged) {
+          saveAppSettings(resolved.nextSettings);
+          setAppSettings(resolved.nextSettings);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    listen<StoreChangedEvent>(STORE_CHANGED_EVENT, (event) => {
+      if (!active) return;
+      const payload = event.payload;
+      if (!payload) return;
+      if (payload.workspaces) loadWorkspaces();
+      if (payload.hosts) loadHosts();
+      if (payload.resources) loadResources();
+      if (payload.settings) reloadUiSettings();
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [loadWorkspaces, loadHosts, loadResources, reloadUiSettings]);
 
   // Deleting a tag also strips it from machines, so refresh them alongside.
   const handleUpdateResources = useCallback(

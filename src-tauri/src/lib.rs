@@ -11,6 +11,7 @@ pub mod resources;
 pub mod session_logs;
 pub mod sftp;
 pub mod ssh_pool;
+pub mod store_watcher;
 pub mod sync_engine;
 pub mod sync_folder;
 pub mod sync_git;
@@ -2915,6 +2916,7 @@ pub fn run() {
                 host_store::app_config_dir(),
                 session_logs::default_session_logs_dir(),
             );
+            store_watcher::spawn_store_watcher(app.handle().clone());
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             Ok(())

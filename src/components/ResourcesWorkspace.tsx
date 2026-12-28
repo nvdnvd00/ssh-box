@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import {
+  keepReferenceIfEqual,
+  STORE_CHANGED_EVENT,
+  type StoreChangedEvent,
+} from "../utils/storeReload";
 import {
   Activity,
   AlertTriangle,
@@ -179,7 +185,7 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
 
   const loadKnownHosts = useCallback(() => {
     invoke<KnownHostEntry[]>("list_known_hosts")
-      .then((list) => setKnownHosts(list))
+      .then((list) => setKnownHosts((prev) => keepReferenceIfEqual(prev, list)))
       .catch(() => undefined);
   }, []);
 
@@ -187,6 +193,31 @@ export const ResourcesWorkspace: React.FC<ResourcesWorkspaceProps> = ({
     if (activeSubTab === "knownHosts") {
       loadKnownHosts();
     }
+  }, [activeSubTab, loadKnownHosts]);
+
+  useEffect(() => {
+    if (
+      activeSubTab !== "knownHosts" ||
+      typeof window === "undefined" ||
+      !("__TAURI_INTERNALS__" in window)
+    ) {
+      return;
+    }
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    listen<StoreChangedEvent>(STORE_CHANGED_EVENT, (event) => {
+      if (!active || !event.payload?.knownHosts) return;
+      loadKnownHosts();
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
   }, [activeSubTab, loadKnownHosts]);
   const [sftpTargetHostId, setSftpTargetHostId] = useState<string>(activeHostId);
   const [displayStyle, setDisplayStyle] =

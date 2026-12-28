@@ -7,6 +7,15 @@ license = "Apache-2.0"
 homepage = "https://github.com/nvdnvd00/ssh-box"
 repository = "https://github.com/nvdnvd00/ssh-box"
 edition = "2021"
+default-run = "ssh-box"
+
+[[bin]]
+name = "ssh-box"
+path = "src/main.rs"
+
+[[bin]]
+name = "sshbox"
+path = "src/bin/sshbox.rs"
 
 [lib]
 name = "ssh_box_lib"

@@ -3,6 +3,9 @@ pub mod agent_bridge;
 pub mod agent_llm;
 pub mod agent_mcp;
 pub mod agent_runtime;
+pub mod cli_core;
+pub mod cli_install;
+pub mod cli_mcp;
 pub mod frame_batcher;
 pub mod host_store;
 pub mod installer;
@@ -2527,6 +2530,21 @@ pub struct StartAgentSessionResponse {
 }
 
 #[tauri::command]
+async fn get_cli_install_status() -> Result<cli_install::CliInstallStatus, String> {
+    Ok(cli_install::get_cli_install_status().await)
+}
+
+#[tauri::command]
+async fn install_cli_command() -> Result<cli_install::CliInstallStatus, String> {
+    cli_install::install_cli().await
+}
+
+#[tauri::command]
+async fn uninstall_cli_command() -> Result<cli_install::CliInstallStatus, String> {
+    cli_install::uninstall_cli().await
+}
+
+#[tauri::command]
 async fn detect_agent_runtimes(
     overrides: agent_runtime::AgentRuntimeOverrides,
 ) -> Result<Vec<agent_runtime::DetectedAgentRuntime>, String> {
@@ -3034,6 +3052,9 @@ pub fn run() {
             vps_create_linux_user,
             vps_set_user_lock,
             vps_set_user_sudo,
+            get_cli_install_status,
+            install_cli_command,
+            uninstall_cli_command,
             detect_agent_runtimes,
             start_agent_session,
             stop_agent_session,

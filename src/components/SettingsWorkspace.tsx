@@ -3,6 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Check,
+  Copy,
   Globe,
   Highlighter,
   Info,
@@ -33,6 +34,7 @@ import {
   AppSettingsConfig,
   AppThemeId,
   AppThemeMode,
+  CliPolicyMode,
   DEFAULT_APP_SETTINGS,
   DEFAULT_THEME_CONFIG,
   getSystemPrefersDark,
@@ -204,6 +206,17 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [hasSavedApiKey, setHasSavedApiKey] = useState(false);
   const [apiKeyNotice, setApiKeyNotice] = useState<string | null>(null);
+  const [cliStatus, setCliStatus] = useState<{
+    installed: boolean;
+    installedPath?: string | null;
+    targetBinary?: string | null;
+    inPath: boolean;
+    pathHint?: string | null;
+    platform: string;
+  } | null>(null);
+  const [cliBusy, setCliBusy] = useState(false);
+  const [cliFeedback, setCliFeedback] = useState<string | null>(null);
+  const [mcpCopied, setMcpCopied] = useState(false);
 
   const rescanAgentRuntimes = () => {
     setScanningAgents(true);
@@ -230,7 +243,67 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
     invoke<AgentAuditEntry[]>("get_agent_audit_log")
       .then(setAgentAuditLog)
       .catch(() => setAgentAuditLog([]));
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+      invoke<{
+        installed: boolean;
+        installedPath?: string | null;
+        targetBinary?: string | null;
+        inPath: boolean;
+        pathHint?: string | null;
+        platform: string;
+      }>("get_cli_install_status")
+        .then(setCliStatus)
+        .catch(() => setCliStatus(null));
+    }
   }, [activeTab]);
+
+  const handleInstallCli = async () => {
+    setCliBusy(true);
+    setCliFeedback(null);
+    try {
+      const next = await invoke<{
+        installed: boolean;
+        installedPath?: string | null;
+        targetBinary?: string | null;
+        inPath: boolean;
+        pathHint?: string | null;
+        platform: string;
+      }>("install_cli_command");
+      setCliStatus(next);
+      setCliFeedback(
+        lang === "vi"
+          ? "Đã cài đặt sshbox CLI."
+          : "Installed sshbox CLI.",
+      );
+    } catch (err) {
+      setCliFeedback(String(err));
+    } finally {
+      setCliBusy(false);
+    }
+  };
+
+  const handleUninstallCli = async () => {
+    setCliBusy(true);
+    setCliFeedback(null);
+    try {
+      const next = await invoke<{
+        installed: boolean;
+        installedPath?: string | null;
+        targetBinary?: string | null;
+        inPath: boolean;
+        pathHint?: string | null;
+        platform: string;
+      }>("uninstall_cli_command");
+      setCliStatus(next);
+      setCliFeedback(
+        lang === "vi" ? "Đã gỡ sshbox CLI." : "Uninstalled sshbox CLI.",
+      );
+    } catch (err) {
+      setCliFeedback(String(err));
+    } finally {
+      setCliBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (activeTab !== "aiAgent") return;
@@ -2091,6 +2164,196 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
 
               return (
                 <>
+                  {/* 0. Standalone CLI & External MCP (available regardless of built-in AI toggle) */}
+                  <section className="space-y-2">
+                    <h2 className="text-[13px] font-semibold text-foreground px-1">
+                      {lang === "vi"
+                        ? "SSH Box CLI & MCP bên ngoài"
+                        : "SSH Box CLI & External MCP"}
+                    </h2>
+                    <div className="rounded-2xl border border-border/80 bg-card/65 p-4 space-y-3.5">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[13px] font-medium text-foreground font-mono">
+                              sshbox
+                            </span>
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                cliStatus?.installed
+                                  ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                                  : "bg-secondary text-muted-foreground border-border"
+                              }`}
+                            >
+                              {cliStatus?.installed
+                                ? lang === "vi"
+                                  ? "Đã cài"
+                                  : "Installed"
+                                : lang === "vi"
+                                  ? "Chưa cài"
+                                  : "Not installed"}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {lang === "vi"
+                              ? "Chạy độc lập kể cả khi tắt SSH Box, truy cập toàn bộ workspace và hỗ trợ sshbox mcp cho AI agent."
+                              : "Works standalone even when SSH Box is closed, spans all workspaces, and exposes sshbox mcp for external AI agents."}
+                          </div>
+                          {cliStatus?.installedPath && (
+                            <div className="text-[11px] font-mono text-muted-foreground/90 break-all">
+                              {cliStatus.installedPath}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={cliBusy}
+                            onClick={handleInstallCli}
+                            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                          >
+                            {cliStatus?.installed
+                              ? lang === "vi"
+                                ? "Cài lại"
+                                : "Reinstall"
+                              : lang === "vi"
+                                ? "Cài đặt CLI"
+                                : "Install CLI"}
+                          </button>
+                          {cliStatus?.installed && (
+                            <button
+                              type="button"
+                              disabled={cliBusy}
+                              onClick={handleUninstallCli}
+                              className="px-3 py-1.5 rounded-lg text-xs font-medium border border-border bg-secondary/70 text-foreground hover:bg-secondary disabled:opacity-50 cursor-pointer"
+                            >
+                              {lang === "vi" ? "Gỡ bỏ" : "Uninstall"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {cliStatus?.pathHint && (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 space-y-1">
+                          <div>
+                            {lang === "vi"
+                              ? "Thư mục CLI chưa nằm trong PATH:"
+                              : "CLI directory is not in PATH yet:"}
+                          </div>
+                          <code className="block font-mono text-[11px] break-all">
+                            {cliStatus.pathHint}
+                          </code>
+                        </div>
+                      )}
+
+                      {cliFeedback && (
+                        <div className="text-[11px] text-muted-foreground">
+                          {cliFeedback}
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-border/60 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-medium text-foreground">
+                            {lang === "vi"
+                              ? "Chính sách CLI & MCP"
+                              : "CLI & MCP Policy"}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {lang === "vi"
+                              ? "Standard từ chối ngay lệnh nguy hiểm (cần --yes) và thay đổi trên host prod (cần --allow-prod)."
+                              : "Standard fails fast on high-risk commands (--yes) and production mutations (--allow-prod)."}
+                          </div>
+                        </div>
+                        <div className="inline-flex rounded-lg border border-border/80 bg-background/70 p-0.5">
+                          {(
+                            [
+                              { id: "readOnly", label: "Read-only" },
+                              { id: "standard", label: "Standard" },
+                              { id: "full", label: "Full" },
+                            ] as { id: CliPolicyMode; label: string }[]
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                onChangeAppSettings((prev) => ({
+                                  ...prev,
+                                  cliPolicy: opt.id,
+                                }))
+                              }
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                                (appSettings.cliPolicy ?? "standard") === opt.id
+                                  ? "bg-primary text-primary-foreground"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-border/60 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-foreground">
+                            {lang === "vi"
+                              ? "Cấu hình MCP (Claude / Codex / Cursor)"
+                              : "MCP Config (Claude / Codex / Cursor)"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const snippet = JSON.stringify(
+                                {
+                                  mcpServers: {
+                                    sshbox: {
+                                      command: "sshbox",
+                                      args: ["mcp"],
+                                    },
+                                  },
+                                },
+                                null,
+                                2,
+                              );
+                              void navigator.clipboard
+                                ?.writeText(snippet)
+                                .then(() => {
+                                  setMcpCopied(true);
+                                  window.setTimeout(
+                                    () => setMcpCopied(false),
+                                    1800,
+                                  );
+                                });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] border border-border bg-secondary/70 text-foreground hover:bg-secondary cursor-pointer"
+                          >
+                            {mcpCopied ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            {mcpCopied
+                              ? lang === "vi"
+                                ? "Đã chép"
+                                : "Copied"
+                              : lang === "vi"
+                                ? "Sao chép"
+                                : "Copy"}
+                          </button>
+                        </div>
+                        <pre className="rounded-xl bg-background/80 border border-border/70 p-2.5 text-[11px] font-mono text-muted-foreground overflow-x-auto">{`{
+  "mcpServers": {
+    "sshbox": {
+      "command": "sshbox",
+      "args": ["mcp"]
+    }
+  }
+}`}</pre>
+                      </div>
+                    </div>
+                  </section>
+
                   {/* 1. Simple On/Off Toggle */}
                   <section>
                     <div className="rounded-2xl border border-border/80 bg-card/65 px-4 py-3.5 flex items-center justify-between gap-4">

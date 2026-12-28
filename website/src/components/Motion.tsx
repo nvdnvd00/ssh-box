@@ -395,22 +395,14 @@ export function ScrollProgressBar() {
   );
 }
 
-export interface StageChipData {
-  label: string;
-  value: string;
-  accent: "emerald" | "cyan";
-}
-
 /**
  * Ambrel-inspired 3D perspective stage that smoothly unfolds flat on scroll
- * with a top convergence light beam and floating Strata frosted glass chips.
+ * with a top convergence light beam. No floating chips overlap window content.
  */
 export function PerspectiveStage({
   children,
-  chips,
 }: {
   children: ReactNode;
-  chips: [StageChipData, StageChipData];
 }) {
   const outerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -487,55 +479,6 @@ export function PerspectiveStage({
       className="relative"
       style={{ perspective: "1400px" }}
     >
-      {/* Floating Strata frosted glass callouts */}
-      <div
-        aria-hidden="true"
-        className="glass-chip animate-float-slow pointer-events-none absolute -top-5 left-6 z-30 hidden items-center gap-2.5 rounded-xl px-3.5 py-2 lg:flex"
-      >
-        <span className="relative flex h-2 w-2">
-          <span
-            className={`status-ping absolute inline-flex h-full w-full rounded-full ${
-              chips[0].accent === "emerald" ? "bg-emerald-400" : "bg-cyan-400"
-            }`}
-          />
-          <span
-            className={`relative inline-flex h-2 w-2 rounded-full ${
-              chips[0].accent === "emerald" ? "bg-emerald-500" : "bg-cyan-400"
-            }`}
-          />
-        </span>
-        <span className="font-mono text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-          {chips[0].value}
-        </span>
-        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-          {chips[0].label}
-        </span>
-      </div>
-
-      <div
-        aria-hidden="true"
-        className="glass-chip animate-float-slow-alt pointer-events-none absolute right-6 -bottom-4 z-30 hidden items-center gap-2.5 rounded-xl px-3.5 py-2 lg:flex"
-      >
-        <span className="relative flex h-2 w-2">
-          <span
-            className={`status-ping absolute inline-flex h-full w-full rounded-full ${
-              chips[1].accent === "emerald" ? "bg-emerald-400" : "bg-cyan-400"
-            }`}
-          />
-          <span
-            className={`relative inline-flex h-2 w-2 rounded-full ${
-              chips[1].accent === "emerald" ? "bg-emerald-500" : "bg-cyan-400"
-            }`}
-          />
-        </span>
-        <span className="font-mono text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-          {chips[1].value}
-        </span>
-        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-          {chips[1].label}
-        </span>
-      </div>
-
       <div
         ref={frameRef}
         className="relative"
@@ -552,17 +495,98 @@ export function PerspectiveStage({
 }
 
 /**
- * SSR-safe progressive scroll reveal:
+ * Fixed full-page ambient aurora backdrop with subtle scroll parallax
+ * and pointer glow across every section.
+ */
+export function AmbientBackdrop({ theme }: { theme: Theme }) {
+  const layerRef = useRef<HTMLDivElement>(null);
+  const pointerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    if (reduceMotion) return;
+
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const el = layerRef.current;
+        if (!el) return;
+        const shift = Math.min(220, window.scrollY * 0.08);
+        el.style.transform = `translate3d(0, ${-shift.toFixed(1)}px, 0)`;
+      });
+    };
+
+    const onPointerMove = (e: globalThis.PointerEvent) => {
+      const p = pointerRef.current;
+      if (!p) return;
+      p.style.transform = `translate3d(${e.clientX - 240}px, ${e.clientY - 240}px, 0)`;
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pointermove", onPointerMove);
+    };
+  }, []);
+
+  const orbOpacity = theme === "dark" ? "opacity-100" : "opacity-60";
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+    >
+      <div
+        ref={layerRef}
+        className={`relative h-[120vh] w-full ${orbOpacity} transition-opacity duration-500`}
+        style={{ willChange: "transform" }}
+      >
+        <div className="ambient-orb-a absolute -top-32 left-[-8%] h-[420px] w-[420px] rounded-full bg-blue-600/15 blur-[110px] dark:bg-blue-600/18" />
+        <div className="ambient-orb-b absolute top-[28%] right-[-6%] h-[460px] w-[460px] rounded-full bg-indigo-600/12 blur-[120px] dark:bg-indigo-500/16" />
+        <div className="ambient-orb-c absolute top-[64%] left-[22%] h-[380px] w-[380px] rounded-full bg-cyan-500/10 blur-[110px] dark:bg-cyan-500/12" />
+      </div>
+      <div
+        ref={pointerRef}
+        className="hidden h-[480px] w-[480px] rounded-full bg-blue-500/[0.06] blur-[90px] lg:block dark:bg-blue-400/[0.07]"
+        style={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          willChange: "transform",
+          transform: "translate3d(-999px, -999px, 0)",
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Luminous gliding hairline divider between major sections.
+ */
+export function SectionBeam() {
+  return <div aria-hidden="true" className="section-beam" />;
+}
+
+/**
+ * SSR-safe progressive scroll reveal with directional choreography:
  * Always visible in prerendered HTML for SEO bots and instant first paint,
  * only hiding elements genuinely below the fold after hydration.
  */
 export function Reveal({
   children,
   delay = 0,
+  direction = "up",
   className = "",
 }: {
   children: ReactNode;
   delay?: number;
+  direction?: "up" | "left" | "right" | "scale";
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -600,9 +624,18 @@ export function Reveal({
     return () => observer.disconnect();
   }, []);
 
+  const hiddenClass =
+    direction === "left"
+      ? "reveal-hidden-left"
+      : direction === "right"
+        ? "reveal-hidden-right"
+        : direction === "scale"
+          ? "reveal-hidden-scale"
+          : "reveal-hidden";
+
   const stateClass =
     state === "hidden"
-      ? "reveal-hidden"
+      ? hiddenClass
       : state === "visible"
         ? "reveal-visible"
         : "";
@@ -623,9 +656,11 @@ export function Reveal({
  */
 export function SpotlightCard({
   children,
+  lift = false,
   className = "",
 }: {
   children: ReactNode;
+  lift?: boolean;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -642,7 +677,7 @@ export function SpotlightCard({
     <div
       ref={ref}
       onPointerMove={onPointerMove}
-      className={`spotlight-card ${className}`}
+      className={`spotlight-card ${lift ? "transition-transform duration-300 hover:-translate-y-0.5" : ""} ${className}`}
     >
       {children}
     </div>

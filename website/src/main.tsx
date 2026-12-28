@@ -1,12 +1,21 @@
 import React from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import App from "./App";
+import type { Lang } from "./content";
 import "./index.css";
 
 const rootEl = document.getElementById("root")!;
+const pathname = window.location.pathname;
+const initialLang: Lang =
+  document.documentElement.lang === "vi" ||
+  pathname === "/vi" ||
+  pathname.startsWith("/vi/")
+    ? "vi"
+    : "en";
+
 const app = (
   <React.StrictMode>
-    <App />
+    <App initialLang={initialLang} />
   </React.StrictMode>
 );
 

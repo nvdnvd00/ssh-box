@@ -3,7 +3,8 @@
 > Free, open-source (Apache-2.0) local-first desktop SSH client, cluster topology studio, and AI server workspace for macOS, Windows, and Linux.
 
 ## Website & Source
-- Homepage: https://sshbox.zmon.me/
+- Homepage (English): https://sshbox.zmon.me/
+- Homepage (Tiếng Việt): https://sshbox.zmon.me/vi/
 - GitHub Repository: https://github.com/nvdnvd00/ssh-box
 - Releases: https://github.com/nvdnvd00/ssh-box/releases/latest
 - Changelog: https://github.com/nvdnvd00/ssh-box/blob/main/CHANGELOG.md

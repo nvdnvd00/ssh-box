@@ -1,6 +1,9 @@
 use crate::agent_bridge::{redact_secrets, truncate_head_utf8, CommandRisk, MAX_OUTPUT_BYTES};
+use crate::cli_advanced;
 use crate::cli_core::{self, CliPolicy};
 use crate::cli_ops;
+use crate::installer::InstallAction;
+use crate::vps_config::{FirewallRuleItem, SshdSettings};
 use crate::host_store::HostEntry;
 use crate::ssh_pool::SshPool;
 use crate::{host_store, sftp, workspace_store};
@@ -10,7 +13,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
 fn tool_definitions() -> Value {
-    json!([
+    let mut tools = match json!([
         {
             "name": "status",
             "description": "Show SSH Box CLI status, policy, data directory, workspace count, and host count.",
@@ -362,7 +365,130 @@ fn tool_definitions() -> Value {
                 }
             }
         }
-    ])
+    ]) {
+        Value::Array(items) => items,
+        _ => Vec::new(),
+    };
+    if let Value::Array(extra) = json!([
+        {
+            "name": "vps_probe",
+            "description": "Probe VPS OS, privilege status, and capabilities.",
+            "inputSchema": { "type": "object", "required": ["host"], "properties": { "host": { "type": "string" }, "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "vps_get_sshd",
+            "description": "Inspect effective sshd settings on a host.",
+            "inputSchema": { "type": "object", "required": ["host"], "properties": { "host": { "type": "string" }, "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "vps_apply_sshd",
+            "description": "Apply sshd settings with automatic rollback timer (high-risk: requires yes=true).",
+            "inputSchema": { "type": "object", "required": ["host", "desired"], "properties": { "host": { "type": "string" }, "desired": { "type": "object" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_finish_sshd",
+            "description": "Confirm and commit a pending sshd change.",
+            "inputSchema": { "type": "object", "required": ["host"], "properties": { "host": { "type": "string" }, "new_port": { "type": "integer" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_revert_sshd",
+            "description": "Revert a pending sshd change immediately (high-risk: requires yes=true).",
+            "inputSchema": { "type": "object", "required": ["host"], "properties": { "host": { "type": "string" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_get_firewall",
+            "description": "Inspect firewall status and rules on a host.",
+            "inputSchema": { "type": "object", "required": ["host"], "properties": { "host": { "type": "string" }, "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "vps_add_firewall_rule",
+            "description": "Add a firewall rule on a host.",
+            "inputSchema": { "type": "object", "required": ["host", "action", "port"], "properties": { "host": { "type": "string" }, "action": { "type": "string" }, "source": { "type": "string" }, "port": { "type": "string" }, "proto": { "type": "string" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_delete_firewall_rule",
+            "description": "Delete a firewall rule on a host (high-risk: requires yes=true).",
+            "inputSchema": { "type": "object", "required": ["host", "rule"], "properties": { "host": { "type": "string" }, "rule": { "type": "object" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_set_firewall_state",
+            "description": "Enable or disable the firewall on a host (disabling requires yes=true).",
+            "inputSchema": { "type": "object", "required": ["host", "enable"], "properties": { "host": { "type": "string" }, "enable": { "type": "boolean" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_get_access_keys",
+            "description": "Inspect Linux users and authorized SSH keys on a host.",
+            "inputSchema": { "type": "object", "required": ["host"], "properties": { "host": { "type": "string" }, "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "vps_authorize_key",
+            "description": "Authorize a public SSH key for a Linux user on a host.",
+            "inputSchema": { "type": "object", "required": ["host", "username", "key_line"], "properties": { "host": { "type": "string" }, "username": { "type": "string" }, "key_line": { "type": "string" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_revoke_key",
+            "description": "Revoke an authorized SSH key from a Linux user (high-risk: requires yes=true).",
+            "inputSchema": { "type": "object", "required": ["host", "username", "key_body"], "properties": { "host": { "type": "string" }, "username": { "type": "string" }, "key_body": { "type": "string" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_create_user",
+            "description": "Create a Linux user on a host.",
+            "inputSchema": { "type": "object", "required": ["host", "username"], "properties": { "host": { "type": "string" }, "username": { "type": "string" }, "sudo": { "type": "string" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_set_user_lock",
+            "description": "Lock or unlock a Linux user account on a host.",
+            "inputSchema": { "type": "object", "required": ["host", "username", "lock"], "properties": { "host": { "type": "string" }, "username": { "type": "string" }, "lock": { "type": "boolean" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "vps_set_user_sudo",
+            "description": "Change sudo privilege mode for a Linux user (high-risk: requires yes=true).",
+            "inputSchema": { "type": "object", "required": ["host", "username", "sudo"], "properties": { "host": { "type": "string" }, "username": { "type": "string" }, "sudo": { "type": "string" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        },
+        {
+            "name": "list_topologies",
+            "description": "List saved topology diagrams across all workspaces.",
+            "inputSchema": { "type": "object", "properties": { "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "get_topology",
+            "description": "Get full nodes, groups, and edges of a topology diagram.",
+            "inputSchema": { "type": "object", "required": ["topology"], "properties": { "topology": { "type": "string" }, "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "discover_live_topology",
+            "description": "Connect to one or more hosts and infer live network/service topology links.",
+            "inputSchema": { "type": "object", "required": ["hosts"], "properties": { "hosts": { "type": "array", "items": { "type": "string" } }, "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "workspace_sync_status",
+            "description": "Inspect pending sync changes and status for a workspace.",
+            "inputSchema": { "type": "object", "required": ["workspace"], "properties": { "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "sync_workspace",
+            "description": "Sync or pull-only a workspace configured with Git or Shared Folder.",
+            "inputSchema": { "type": "object", "required": ["workspace"], "properties": { "workspace": { "type": "string" }, "mode": { "type": "string" }, "commit_message": { "type": "string" } } }
+        },
+        {
+            "name": "installer_scan",
+            "description": "Scan package managers and installed tools on a host or local machine.",
+            "inputSchema": { "type": "object", "required": ["host"], "properties": { "host": { "type": "string" }, "os": { "type": "string" }, "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "installer_search",
+            "description": "Search installable packages on a host or local machine.",
+            "inputSchema": { "type": "object", "required": ["host", "query"], "properties": { "host": { "type": "string" }, "query": { "type": "string" }, "os": { "type": "string" }, "present": { "type": "array", "items": { "type": "string" } }, "workspace": { "type": "string" } } }
+        },
+        {
+            "name": "installer_run",
+            "description": "Install, uninstall, enable service, or refresh package managers on a host or local machine.",
+            "inputSchema": { "type": "object", "required": ["host", "action"], "properties": { "host": { "type": "string" }, "os": { "type": "string" }, "action": { "type": "object" }, "workspace": { "type": "string" }, "allow_prod": { "type": "boolean" }, "yes": { "type": "boolean" } } }
+        }
+    ]) {
+        tools.extend(extra);
+    }
+    Value::Array(tools)
 }
 
 fn opt_str<'a>(args: &'a Value, key: &str, default_ws: Option<&'a str>) -> Option<&'a str> {
@@ -981,6 +1107,237 @@ async fn execute_tool(
                 Err(e) => err_text(e),
             }
         }
+        "vps_probe" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let sudo_pw = cli_advanced::resolve_sudo_password(None);
+            match cli_advanced::vps_probe(pool, &host, sudo_pw).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_get_sshd" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let sudo_pw = cli_advanced::resolve_sudo_password(None);
+            match cli_advanced::vps_get_sshd(pool, &host, sudo_pw).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_apply_sshd" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let desired: SshdSettings = match args.get("desired").cloned().ok_or_else(|| "Missing 'desired'".to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                Ok(d) => d,
+                Err(e) => return err_text(e),
+            };
+            match cli_advanced::vps_apply_sshd(pool, &host, desired, cli_advanced::resolve_sudo_password(None), "mcp:vps_apply_sshd", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_finish_sshd" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let new_port = args.get("new_port").and_then(Value::as_u64).map(|p| p as u16);
+            match cli_advanced::vps_finish_sshd(pool, &host, new_port, cli_advanced::resolve_sudo_password(None), "mcp:vps_finish_sshd", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_revert_sshd" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            match cli_advanced::vps_revert_sshd(pool, &host, cli_advanced::resolve_sudo_password(None), "mcp:vps_revert_sshd", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_get_firewall" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            match cli_advanced::vps_get_firewall(pool, &host, cli_advanced::resolve_sudo_password(None)).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_add_firewall_rule" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let action = match req_str(args, "action") { Ok(v) => v.to_string(), Err(e) => return err_text(e) };
+            let port = match req_str(args, "port") { Ok(v) => v.to_string(), Err(e) => return err_text(e) };
+            let source = args.get("source").and_then(Value::as_str).unwrap_or("Anywhere").to_string();
+            let proto = args.get("proto").and_then(Value::as_str).unwrap_or("tcp").to_string();
+            match cli_advanced::vps_add_firewall_rule(pool, &host, action, source, port, proto, cli_advanced::resolve_sudo_password(None), "mcp:vps_add_firewall_rule", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_delete_firewall_rule" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let rule: FirewallRuleItem = match args.get("rule").cloned().ok_or_else(|| "Missing 'rule'".to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                Ok(r) => r,
+                Err(e) => return err_text(e),
+            };
+            match cli_advanced::vps_delete_firewall_rule(pool, &host, rule, cli_advanced::resolve_sudo_password(None), "mcp:vps_delete_firewall_rule", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_set_firewall_state" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let enable = flag_bool(args, "enable");
+            match cli_advanced::vps_set_firewall_state(pool, &host, enable, cli_advanced::resolve_sudo_password(None), "mcp:vps_set_firewall_state", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_get_access_keys" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            match cli_advanced::vps_get_access_keys(pool, &host, cli_advanced::resolve_sudo_password(None)).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_authorize_key" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let username = match req_str(args, "username") { Ok(v) => v.to_string(), Err(e) => return err_text(e) };
+            let key_line = match req_str(args, "key_line") { Ok(v) => v.to_string(), Err(e) => return err_text(e) };
+            match cli_advanced::vps_authorize_key(pool, &host, username, key_line, cli_advanced::resolve_sudo_password(None), "mcp:vps_authorize_key", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_revoke_key" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let username = match req_str(args, "username") { Ok(v) => v.to_string(), Err(e) => return err_text(e) };
+            let key_body = match req_str(args, "key_body") { Ok(v) => v.to_string(), Err(e) => return err_text(e) };
+            match cli_advanced::vps_revoke_key(pool, &host, username, key_body, cli_advanced::resolve_sudo_password(None), "mcp:vps_revoke_key", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_create_user" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let username = match req_str(args, "username") { Ok(v) => v.to_string(), Err(e) => return err_text(e) };
+            let sudo = match cli_advanced::parse_sudo_mode(args.get("sudo").and_then(Value::as_str).unwrap_or("none")) {
+                Ok(m) => m,
+                Err(e) => return err_text(e),
+            };
+            match cli_advanced::vps_create_user(pool, &host, username, sudo, None, cli_advanced::resolve_sudo_password(None), "mcp:vps_create_user", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_set_user_lock" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let username = match req_str(args, "username") { Ok(v) => v.to_string(), Err(e) => return err_text(e) };
+            let lock = flag_bool(args, "lock");
+            match cli_advanced::vps_set_user_lock(pool, &host, username, lock, cli_advanced::resolve_sudo_password(None), "mcp:vps_set_user_lock", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "vps_set_user_sudo" => {
+            let host = match resolve_target(args, default_ws) { Ok(h) => h, Err(e) => return err_text(e) };
+            let username = match req_str(args, "username") { Ok(v) => v.to_string(), Err(e) => return err_text(e) };
+            let sudo = match cli_advanced::parse_sudo_mode(match req_str(args, "sudo") { Ok(s) => s, Err(e) => return err_text(e) }) {
+                Ok(m) => m,
+                Err(e) => return err_text(e),
+            };
+            match cli_advanced::vps_set_user_sudo(pool, &host, username, sudo, None, cli_advanced::resolve_sudo_password(None), "mcp:vps_set_user_sudo", policy, flag_bool(args, "allow_prod"), flag_bool(args, "yes")).await {
+                Ok(v) => json_text(serde_json::to_value(v).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "list_topologies" => match cli_advanced::list_topologies(opt_str(args, "workspace", default_ws)) {
+            Ok(diagrams) => json_text(json!({ "topologies": diagrams })),
+            Err(e) => err_text(e),
+        },
+        "get_topology" => {
+            let topo = match req_str(args, "topology") { Ok(t) => t, Err(e) => return err_text(e) };
+            match cli_advanced::get_topology(topo, opt_str(args, "workspace", default_ws)) {
+                Ok(d) => json_text(serde_json::to_value(d).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "discover_live_topology" => {
+            let hosts: Vec<String> = args
+                .get("hosts")
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().filter_map(Value::as_str).map(String::from).collect())
+                .unwrap_or_default();
+            match cli_advanced::discover_live_topology(pool, &hosts, opt_str(args, "workspace", default_ws)).await {
+                Ok(r) => json_text(serde_json::to_value(r).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "workspace_sync_status" => {
+            let ws = match req_str(args, "workspace") { Ok(w) => w, Err(e) => return err_text(e) };
+            match cli_advanced::get_sync_status(ws) {
+                Ok(s) => json_text(serde_json::to_value(s).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "sync_workspace" => {
+            let ws = match req_str(args, "workspace") { Ok(w) => w, Err(e) => return err_text(e) };
+            let mode = args.get("mode").and_then(Value::as_str).unwrap_or("sync");
+            let msg = args.get("commit_message").and_then(Value::as_str);
+            match cli_advanced::run_sync(ws, mode, msg, policy).await {
+                Ok(r) => json_text(serde_json::to_value(r).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "installer_scan" => {
+            let host_q = match req_str(args, "host") { Ok(h) => h, Err(e) => return err_text(e) };
+            let os_opt = match args.get("os").and_then(Value::as_str) {
+                Some(raw) => match cli_advanced::parse_host_os(raw) { Ok(o) => Some(o), Err(e) => return err_text(e) },
+                None => None,
+            };
+            match cli_advanced::installer_scan(pool, host_q, opt_str(args, "workspace", default_ws), os_opt).await {
+                Ok(s) => json_text(serde_json::to_value(s).unwrap_or_else(|_| json!({}))),
+                Err(e) => err_text(e),
+            }
+        }
+        "installer_search" => {
+            let host_q = match req_str(args, "host") { Ok(h) => h, Err(e) => return err_text(e) };
+            let query = match req_str(args, "query") { Ok(q) => q.to_string(), Err(e) => return err_text(e) };
+            let os_opt = match args.get("os").and_then(Value::as_str) {
+                Some(raw) => match cli_advanced::parse_host_os(raw) { Ok(o) => Some(o), Err(e) => return err_text(e) },
+                None => None,
+            };
+            let present: Vec<String> = args
+                .get("present")
+                .and_then(Value::as_array)
+                .map(|arr| arr.iter().filter_map(Value::as_str).map(String::from).collect())
+                .unwrap_or_default();
+            match cli_advanced::installer_search(pool, host_q, opt_str(args, "workspace", default_ws), os_opt, present, query).await {
+                Ok(hits) => json_text(json!({ "hits": hits })),
+                Err(e) => err_text(e),
+            }
+        }
+        "installer_run" => {
+            let host_q = match req_str(args, "host") { Ok(h) => h, Err(e) => return err_text(e) };
+            let action: InstallAction = match args.get("action").cloned().ok_or_else(|| "Missing 'action'".to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
+                Ok(a) => a,
+                Err(e) => return err_text(e),
+            };
+            let os_opt = match args.get("os").and_then(Value::as_str) {
+                Some(raw) => match cli_advanced::parse_host_os(raw) { Ok(o) => Some(o), Err(e) => return err_text(e) },
+                None => None,
+            };
+            match cli_advanced::installer_run(
+                pool,
+                host_q,
+                opt_str(args, "workspace", default_ws),
+                os_opt,
+                action,
+                cli_advanced::resolve_sudo_password(None),
+                "mcp:installer_run",
+                policy,
+                flag_bool(args, "allow_prod"),
+                flag_bool(args, "yes"),
+            )
+            .await
+            {
+                Ok(out) => json_text(json!({ "ok": true, "output": truncate_head_utf8(&out, MAX_OUTPUT_BYTES) })),
+                Err(e) => err_text(e),
+            }
+        }
         other => err_text(format!("Unknown tool: {other}")),
     }
 }
@@ -1127,7 +1484,7 @@ mod tests {
         )
         .unwrap();
         let tools = list_resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 32);
+        assert_eq!(tools.len(), 55);
         assert!(tools.iter().any(|t| t["name"] == "run_ssh_command"));
         assert!(tools.iter().any(|t| t["name"] == "sftp_delete"));
         assert!(tools.iter().any(|t| t["name"] == "docker_snapshot"));
@@ -1135,6 +1492,10 @@ mod tests {
         assert!(tools.iter().any(|t| t["name"] == "get_host_metrics"));
         assert!(tools.iter().any(|t| t["name"] == "list_port_forwards"));
         assert!(tools.iter().any(|t| t["name"] == "read_session_log"));
+        assert!(tools.iter().any(|t| t["name"] == "vps_probe"));
+        assert!(tools.iter().any(|t| t["name"] == "discover_live_topology"));
+        assert!(tools.iter().any(|t| t["name"] == "sync_workspace"));
+        assert!(tools.iter().any(|t| t["name"] == "installer_scan"));
     }
 
     #[tokio::test]

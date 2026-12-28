@@ -3,6 +3,7 @@ pub mod agent_bridge;
 pub mod agent_llm;
 pub mod agent_mcp;
 pub mod agent_runtime;
+pub mod cli_advanced;
 pub mod cli_core;
 pub mod cli_install;
 pub mod cli_mcp;
@@ -409,7 +410,7 @@ async fn test_workspace_sync_connection(
     transport.test_connection().await
 }
 
-async fn execute_workspace_sync(
+pub(crate) async fn execute_workspace_sync(
     workspace_id: &str,
     mode: &str,
     selected_change_ids: Option<&[String]>,

@@ -1,10 +1,13 @@
 use serde_json::{json, Value};
 use ssh_box_lib::agent_bridge::{redact_secrets, CommandRisk};
+use ssh_box_lib::cli_advanced;
 use ssh_box_lib::cli_core::{self, CliPolicy};
 use ssh_box_lib::cli_mcp;
 use ssh_box_lib::cli_ops;
 use ssh_box_lib::host_store::{self, HostEntry, HostSource};
-use ssh_box_lib::resources::{ConnectionProxyProfile, PortForwardingRule};
+use ssh_box_lib::installer::InstallAction;
+use ssh_box_lib::resources::{ConnectionProxyProfile, PortForwardingRule, TopologyDiagram};
+use ssh_box_lib::vps_config::SshdSettings;
 use ssh_box_lib::sftp;
 use ssh_box_lib::ssh_pool::SshPool;
 use ssh_box_lib::workspace_store;
@@ -71,6 +74,11 @@ COMMANDS:
   metrics <host>                          Collect server CPU/RAM/disk/net metrics
   ps kill <host> <pid> [--force]          Send SIGTERM/SIGKILL to a remote process
   logs list|read|delete|clear             Inspect and manage session logs
+  vps probe|sshd|firewall|keys|users      Manage VPS security, sshd, firewall, users
+  topology list|get|save|delete|discover  Manage and discover topology diagrams
+  sync status|run|revert <workspace>      Manage Git / Shared Folder workspace sync
+  installer scan|search|install|uninstall|enable-service|refresh
+                                          Manage packages on remote hosts or local
   mcp                                     Start standalone stdio MCP server (JSON-RPC 2.0)
 ";
 
@@ -257,6 +265,10 @@ async fn dispatch(args: Vec<String>, opts: &GlobalOpts, policy: CliPolicy) -> Re
         "metrics" => handle_metrics(&args[1..], opts).await,
         "ps" => handle_ps(sub, &args[args.len().min(2)..], opts, policy).await,
         "logs" => handle_logs(sub, &args[args.len().min(2)..], opts, policy),
+        "vps" => handle_vps(sub, &args[args.len().min(2)..], opts, policy).await,
+        "topology" => handle_topology(sub, &args[args.len().min(2)..], opts, policy).await,
+        "sync" => handle_sync(sub, &args[args.len().min(2)..], opts, policy).await,
+        "installer" => handle_installer(sub, &args[args.len().min(2)..], opts, policy).await,
         "mcp" => cli_mcp::run_stdio_mcp(policy, opts.workspace.clone()).await,
         other => Err(format!(
             "Unknown command '{other}'. Run 'sshbox --help' for usage."
@@ -2100,6 +2112,689 @@ fn handle_logs(
         }
         other => Err(format!(
             "Unknown logs subcommand '{other}'. Expected: list, read, delete, clear"
+        )),
+    }
+}
+
+async fn handle_vps(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    let ws = opts.workspace.as_deref();
+    let pool = SshPool::default();
+    let has_sudo_stdin = rest.iter().any(|a| a == "--sudo-password-stdin");
+    let sudo_pw_from_stdin = if has_sudo_stdin {
+        Some(read_stdin_string()?)
+    } else {
+        None
+    };
+    let sudo_pw = cli_advanced::resolve_sudo_password(sudo_pw_from_stdin);
+    let clean: Vec<String> = rest
+        .iter()
+        .filter(|a| a.as_str() != "--sudo-password-stdin")
+        .cloned()
+        .collect();
+
+    match sub {
+        "probe" => {
+            let host_q = clean
+                .first()
+                .ok_or_else(|| "Usage: sshbox vps probe <host> [--sudo-password-stdin]".to_string())?;
+            let host = cli_core::resolve_host(host_q, ws)?;
+            let res = cli_advanced::vps_probe(&pool, &host, sudo_pw).await?;
+            print_json(&serde_json::to_value(res).unwrap_or_else(|_| json!({})));
+            Ok(())
+        }
+        "sshd" => {
+            let action = clean.first().map(String::as_str).unwrap_or("get");
+            let host_q = clean.get(1).ok_or_else(|| {
+                "Usage: sshbox vps sshd get|apply|finish|revert <host> [flags]".to_string()
+            })?;
+            let host = cli_core::resolve_host(host_q, ws)?;
+            match action {
+                "get" => {
+                    let v = cli_advanced::vps_get_sshd(&pool, &host, sudo_pw).await?;
+                    print_json(&serde_json::to_value(v).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "apply" => {
+                    let mut file_path = None;
+                    let mut i = 2;
+                    while i < clean.len() {
+                        match clean[i].as_str() {
+                            "--file" => file_path = Some(take_opt_value(&clean, &mut i, "--file")?),
+                            other => return Err(format!("Unknown flag '{other}' for 'vps sshd apply'")),
+                        }
+                        i += 1;
+                    }
+                    let path = file_path.ok_or_else(|| "Missing required --file <sshd.json>".to_string())?;
+                    let raw = std::fs::read_to_string(&path)
+                        .map_err(|e| format!("Failed to read '{path}': {e}"))?;
+                    let desired: SshdSettings = serde_json::from_str(&raw)
+                        .map_err(|e| format!("Invalid SshdSettings JSON: {e}"))?;
+                    let started = cli_advanced::vps_apply_sshd(
+                        &pool,
+                        &host,
+                        desired,
+                        sudo_pw,
+                        "cli:vps_sshd_apply",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(started).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "finish" => {
+                    let mut new_port = None;
+                    let mut i = 2;
+                    while i < clean.len() {
+                        match clean[i].as_str() {
+                            "--port" => {
+                                let raw = take_opt_value(&clean, &mut i, "--port")?;
+                                new_port = Some(raw.parse::<u16>().map_err(|_| format!("Invalid --port '{raw}'"))?);
+                            }
+                            other => return Err(format!("Unknown flag '{other}' for 'vps sshd finish'")),
+                        }
+                        i += 1;
+                    }
+                    let v = cli_advanced::vps_finish_sshd(
+                        &pool,
+                        &host,
+                        new_port,
+                        sudo_pw,
+                        "cli:vps_sshd_finish",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(v).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "revert" => {
+                    let v = cli_advanced::vps_revert_sshd(
+                        &pool,
+                        &host,
+                        sudo_pw,
+                        "cli:vps_sshd_revert",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(v).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                other => Err(format!("Unknown vps sshd action '{other}'")),
+            }
+        }
+        "firewall" => {
+            let action = clean.first().map(String::as_str).unwrap_or("list");
+            let host_q = clean.get(1).ok_or_else(|| {
+                "Usage: sshbox vps firewall list|add|delete|enable|disable <host> [flags]".to_string()
+            })?;
+            let host = cli_core::resolve_host(host_q, ws)?;
+            match action {
+                "list" => {
+                    let snap = cli_advanced::vps_get_firewall(&pool, &host, sudo_pw).await?;
+                    print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "add" => {
+                    let mut fw_action = "allow".to_string();
+                    let mut source = "Anywhere".to_string();
+                    let mut port = None;
+                    let mut proto = "tcp".to_string();
+                    let mut i = 2;
+                    while i < clean.len() {
+                        match clean[i].as_str() {
+                            "--action" => fw_action = take_opt_value(&clean, &mut i, "--action")?,
+                            "--source" => source = take_opt_value(&clean, &mut i, "--source")?,
+                            "--port" => port = Some(take_opt_value(&clean, &mut i, "--port")?),
+                            "--proto" => proto = take_opt_value(&clean, &mut i, "--proto")?,
+                            other => return Err(format!("Unknown flag '{other}' for 'vps firewall add'")),
+                        }
+                        i += 1;
+                    }
+                    let port = port.ok_or_else(|| "Missing required --port".to_string())?;
+                    let snap = cli_advanced::vps_add_firewall_rule(
+                        &pool,
+                        &host,
+                        fw_action,
+                        source,
+                        port,
+                        proto,
+                        sudo_pw,
+                        "cli:vps_fw_add",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "delete" => {
+                    let mut index: Option<u32> = None;
+                    let mut i = 2;
+                    while i < clean.len() {
+                        match clean[i].as_str() {
+                            "--index" => {
+                                let raw = take_opt_value(&clean, &mut i, "--index")?;
+                                index = Some(raw.parse::<u32>().map_err(|_| format!("Invalid --index '{raw}'"))?);
+                            }
+                            other => return Err(format!("Unknown flag '{other}' for 'vps firewall delete'")),
+                        }
+                        i += 1;
+                    }
+                    let target_idx = index.ok_or_else(|| "Missing required --index <n>".to_string())?;
+                    // Enforce policy fail-fast before connecting to fetch rule list.
+                    cli_core::check_remote_mutation_allowed(
+                        policy,
+                        &host,
+                        &format!("vps firewall delete #{target_idx}"),
+                        true,
+                        opts.allow_prod,
+                        opts.yes,
+                    )?;
+                    let snap = cli_advanced::vps_get_firewall(&pool, &host, sudo_pw.clone()).await?;
+                    let rule = snap
+                        .rules
+                        .into_iter()
+                        .find(|r| r.index == target_idx)
+                        .ok_or_else(|| format!("Firewall rule index {target_idx} not found."))?;
+                    let updated = cli_advanced::vps_delete_firewall_rule(
+                        &pool,
+                        &host,
+                        rule,
+                        sudo_pw,
+                        "cli:vps_fw_delete",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(updated).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "enable" | "disable" => {
+                    let enable = action == "enable";
+                    let snap = cli_advanced::vps_set_firewall_state(
+                        &pool,
+                        &host,
+                        enable,
+                        sudo_pw,
+                        "cli:vps_fw_state",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                other => Err(format!("Unknown vps firewall action '{other}'")),
+            }
+        }
+        "keys" => {
+            let action = clean.first().map(String::as_str).unwrap_or("list");
+            let host_q = clean.get(1).ok_or_else(|| {
+                "Usage: sshbox vps keys list|authorize|revoke <host> [args]".to_string()
+            })?;
+            let host = cli_core::resolve_host(host_q, ws)?;
+            match action {
+                "list" => {
+                    let snap = cli_advanced::vps_get_access_keys(&pool, &host, sudo_pw).await?;
+                    print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "authorize" => {
+                    let username = clean
+                        .get(2)
+                        .ok_or_else(|| "Usage: sshbox vps keys authorize <host> <user> (--key LINE | --stdin)".to_string())?;
+                    let mut key_line = None;
+                    let mut use_stdin = false;
+                    let mut i = 3;
+                    while i < clean.len() {
+                        match clean[i].as_str() {
+                            "--key" => key_line = Some(take_opt_value(&clean, &mut i, "--key")?),
+                            "--stdin" => use_stdin = true,
+                            other => return Err(format!("Unknown flag '{other}' for 'vps keys authorize'")),
+                        }
+                        i += 1;
+                    }
+                    let line = if let Some(k) = key_line {
+                        k
+                    } else if use_stdin {
+                        read_stdin_string()?
+                    } else {
+                        return Err("Provide --key <pubkey-line> or --stdin".to_string());
+                    };
+                    let snap = cli_advanced::vps_authorize_key(
+                        &pool,
+                        &host,
+                        username.clone(),
+                        line,
+                        sudo_pw,
+                        "cli:vps_keys_auth",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "revoke" => {
+                    let username = clean
+                        .get(2)
+                        .ok_or_else(|| "Usage: sshbox vps keys revoke <host> <user> <key-body>".to_string())?;
+                    let key_body = clean
+                        .get(3)
+                        .ok_or_else(|| "Usage: sshbox vps keys revoke <host> <user> <key-body>".to_string())?;
+                    let snap = cli_advanced::vps_revoke_key(
+                        &pool,
+                        &host,
+                        username.clone(),
+                        key_body.clone(),
+                        sudo_pw,
+                        "cli:vps_keys_revoke",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                other => Err(format!("Unknown vps keys action '{other}'")),
+            }
+        }
+        "users" => {
+            let action = clean.first().map(String::as_str).unwrap_or("");
+            let host_q = clean.get(1).ok_or_else(|| {
+                "Usage: sshbox vps users create|lock|unlock|sudo <host> <user> [flags]".to_string()
+            })?;
+            let username = clean.get(2).ok_or_else(|| {
+                "Usage: sshbox vps users create|lock|unlock|sudo <host> <user> [flags]".to_string()
+            })?;
+            let host = cli_core::resolve_host(host_q, ws)?;
+            match action {
+                "create" => {
+                    let mut sudo_str = "none".to_string();
+                    let mut i = 3;
+                    while i < clean.len() {
+                        match clean[i].as_str() {
+                            "--sudo" => sudo_str = take_opt_value(&clean, &mut i, "--sudo")?,
+                            other => return Err(format!("Unknown flag '{other}' for 'vps users create'")),
+                        }
+                        i += 1;
+                    }
+                    let sudo = cli_advanced::parse_sudo_mode(&sudo_str)?;
+                    let snap = cli_advanced::vps_create_user(
+                        &pool,
+                        &host,
+                        username.clone(),
+                        sudo,
+                        None,
+                        sudo_pw,
+                        "cli:vps_users_create",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "lock" | "unlock" => {
+                    let lock = action == "lock";
+                    let snap = cli_advanced::vps_set_user_lock(
+                        &pool,
+                        &host,
+                        username.clone(),
+                        lock,
+                        sudo_pw,
+                        "cli:vps_users_lock",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                "sudo" => {
+                    let sudo_str = clean
+                        .get(3)
+                        .ok_or_else(|| "Usage: sshbox vps users sudo <host> <user> <none|nopasswd|password>".to_string())?;
+                    let sudo = cli_advanced::parse_sudo_mode(sudo_str)?;
+                    let snap = cli_advanced::vps_set_user_sudo(
+                        &pool,
+                        &host,
+                        username.clone(),
+                        sudo,
+                        None,
+                        sudo_pw,
+                        "cli:vps_users_sudo",
+                        policy,
+                        opts.allow_prod,
+                        opts.yes,
+                    )
+                    .await?;
+                    print_json(&serde_json::to_value(snap).unwrap_or_else(|_| json!({})));
+                    Ok(())
+                }
+                other => Err(format!("Unknown vps users action '{other}'")),
+            }
+        }
+        other => Err(format!(
+            "Unknown vps subcommand '{other}'. Expected: probe, sshd, firewall, keys, users"
+        )),
+    }
+}
+
+async fn handle_topology(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    let ws = opts.workspace.as_deref();
+    match sub {
+        "" | "list" => {
+            let list = cli_advanced::list_topologies(ws)?;
+            if opts.json {
+                print_json(&json!({ "topologies": list }));
+            } else if list.is_empty() {
+                println!("No topology diagrams found.");
+            } else {
+                println!("{:<14} {:<24} {:<8} {}", "WORKSPACE", "NAME", "NODES", "EDGES");
+                for d in list {
+                    println!(
+                        "{:<14} {:<24} {:<8} {}",
+                        d.workspace_id,
+                        d.name,
+                        d.nodes.len(),
+                        d.edges.len()
+                    );
+                }
+            }
+            Ok(())
+        }
+        "get" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox topology get <id|name>".to_string())?;
+            let d = cli_advanced::get_topology(target, ws)?;
+            print_json(&serde_json::to_value(d).unwrap_or_else(|_| json!({})));
+            Ok(())
+        }
+        "save" => {
+            let mut file_path = None;
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--file" => file_path = Some(take_opt_value(rest, &mut i, "--file")?),
+                    other => return Err(format!("Unknown flag '{other}' for 'topology save'")),
+                }
+                i += 1;
+            }
+            let path = file_path.ok_or_else(|| "Missing required --file <topology.json>".to_string())?;
+            let raw = std::fs::read_to_string(&path)
+                .map_err(|e| format!("Failed to read '{path}': {e}"))?;
+            let diagram: TopologyDiagram = serde_json::from_str(&raw)
+                .map_err(|e| format!("Invalid TopologyDiagram JSON: {e}"))?;
+            let saved = cli_advanced::save_topology(diagram, ws, policy)?;
+            if opts.json {
+                print_json(&serde_json::to_value(saved).unwrap_or_else(|_| json!({})));
+            } else {
+                println!("Saved topology '{}' ({})", saved.name, saved.id);
+            }
+            Ok(())
+        }
+        "delete" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "Usage: sshbox topology delete <id|name> --yes".to_string())?;
+            let deleted = cli_advanced::delete_topology(target, ws, policy, opts.yes)?;
+            if opts.json {
+                print_json(&json!({ "deleted": true, "id": deleted.id, "name": deleted.name }));
+            } else {
+                println!("Deleted topology '{}' ({})", deleted.name, deleted.id);
+            }
+            Ok(())
+        }
+        "discover" => {
+            if rest.is_empty() {
+                return Err("Usage: sshbox topology discover <host>...".to_string());
+            }
+            let pool = SshPool::default();
+            let report = cli_advanced::discover_live_topology(&pool, rest, ws).await?;
+            print_json(&serde_json::to_value(report).unwrap_or_else(|_| json!({})));
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown topology subcommand '{other}'. Expected: list, get, save, delete, discover"
+        )),
+    }
+}
+
+async fn handle_sync(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    match sub {
+        "status" => {
+            let ws_q = rest
+                .first()
+                .map(String::as_str)
+                .or(opts.workspace.as_deref())
+                .ok_or_else(|| "Usage: sshbox sync status <workspace>".to_string())?;
+            let status = cli_advanced::get_sync_status(ws_q)?;
+            if opts.json {
+                print_json(&serde_json::to_value(status).unwrap_or_else(|_| json!({})));
+            } else {
+                println!(
+                    "Workspace '{}': pending={} readOnly={} hasBase={}",
+                    ws_q, status.pending_changes, status.read_only, status.has_base
+                );
+            }
+            Ok(())
+        }
+        "run" => {
+            let ws_q = rest
+                .first()
+                .map(String::as_str)
+                .ok_or_else(|| "Usage: sshbox sync run <workspace> [--mode sync|pullOnly] [--message M]".to_string())?;
+            let mut mode = "sync".to_string();
+            let mut message = None;
+            let mut i = 1;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--mode" => mode = take_opt_value(rest, &mut i, "--mode")?,
+                    "--message" | "-m" => message = Some(take_opt_value(rest, &mut i, "--message")?),
+                    other => return Err(format!("Unknown flag '{other}' for 'sync run'")),
+                }
+                i += 1;
+            }
+            let res = cli_advanced::run_sync(ws_q, &mode, message.as_deref(), policy).await?;
+            print_json(&serde_json::to_value(res).unwrap_or_else(|_| json!({})));
+            Ok(())
+        }
+        "revert" => {
+            let ws_q = rest
+                .first()
+                .map(String::as_str)
+                .ok_or_else(|| "Usage: sshbox sync revert <workspace> --change-id <id>... --yes".to_string())?;
+            let mut ids = Vec::new();
+            let mut i = 1;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--change-id" => ids.push(take_opt_value(rest, &mut i, "--change-id")?),
+                    other => return Err(format!("Unknown flag '{other}' for 'sync revert'")),
+                }
+                i += 1;
+            }
+            if ids.is_empty() {
+                return Err("Provide at least one --change-id <id>".to_string());
+            }
+            let status = cli_advanced::revert_sync_changes(ws_q, &ids, policy, opts.yes)?;
+            print_json(&serde_json::to_value(status).unwrap_or_else(|_| json!({})));
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown sync subcommand '{other}'. Expected: status, run, revert"
+        )),
+    }
+}
+
+async fn handle_installer(
+    sub: &str,
+    rest: &[String],
+    opts: &GlobalOpts,
+    policy: CliPolicy,
+) -> Result<(), String> {
+    let ws = opts.workspace.as_deref();
+    let pool = SshPool::default();
+    let mut os_opt = None;
+    let mut clean = Vec::new();
+    let mut i = 0;
+    while i < rest.len() {
+        if rest[i] == "--os" {
+            let raw = take_opt_value(rest, &mut i, "--os")?;
+            os_opt = Some(cli_advanced::parse_host_os(&raw)?);
+        } else {
+            clean.push(rest[i].clone());
+        }
+        i += 1;
+    }
+
+    match sub {
+        "scan" => {
+            let host_q = clean
+                .first()
+                .ok_or_else(|| "Usage: sshbox installer scan <host|local> [--os linux|macos|windows]".to_string())?;
+            let scan = cli_advanced::installer_scan(&pool, host_q, ws, os_opt).await?;
+            print_json(&serde_json::to_value(scan).unwrap_or_else(|_| json!({})));
+            Ok(())
+        }
+        "search" => {
+            let host_q = clean
+                .first()
+                .ok_or_else(|| "Usage: sshbox installer search <host|local> <query> [--os ...]".to_string())?;
+            let query = clean
+                .get(1)
+                .ok_or_else(|| "Usage: sshbox installer search <host|local> <query> [--os ...]".to_string())?;
+            let hits = cli_advanced::installer_search(&pool, host_q, ws, os_opt, Vec::new(), query.clone()).await?;
+            print_json(&json!({ "hits": hits }));
+            Ok(())
+        }
+        "install" | "uninstall" => {
+            let host_q = clean
+                .first()
+                .ok_or_else(|| format!("Usage: sshbox installer {sub} <host|local> <manager> <package> [--os ...]"))?;
+            let manager = clean
+                .get(1)
+                .ok_or_else(|| format!("Usage: sshbox installer {sub} <host|local> <manager> <package> [--os ...]"))?;
+            let package = clean
+                .get(2)
+                .ok_or_else(|| format!("Usage: sshbox installer {sub} <host|local> <manager> <package> [--os ...]"))?;
+            let action = if sub == "install" {
+                InstallAction::Install {
+                    manager: manager.clone(),
+                    package: package.clone(),
+                }
+            } else {
+                InstallAction::Uninstall {
+                    manager: manager.clone(),
+                    package: package.clone(),
+                }
+            };
+            let out = cli_advanced::installer_run(
+                &pool,
+                host_q,
+                ws,
+                os_opt,
+                action,
+                cli_advanced::resolve_sudo_password(None),
+                "cli:installer",
+                policy,
+                opts.allow_prod,
+                opts.yes,
+            )
+            .await?;
+            if opts.json {
+                print_json(&json!({ "ok": true, "output": out }));
+            } else {
+                print!("{out}");
+                if !out.is_empty() && !out.ends_with('\n') {
+                    println!();
+                }
+            }
+            Ok(())
+        }
+        "enable-service" => {
+            let host_q = clean
+                .first()
+                .ok_or_else(|| "Usage: sshbox installer enable-service <host|local> <service> [--os ...]".to_string())?;
+            let service = clean
+                .get(1)
+                .ok_or_else(|| "Usage: sshbox installer enable-service <host|local> <service> [--os ...]".to_string())?;
+            let out = cli_advanced::installer_run(
+                &pool,
+                host_q,
+                ws,
+                os_opt,
+                InstallAction::EnableService {
+                    service: service.clone(),
+                },
+                cli_advanced::resolve_sudo_password(None),
+                "cli:installer",
+                policy,
+                opts.allow_prod,
+                opts.yes,
+            )
+            .await?;
+            if opts.json {
+                print_json(&json!({ "ok": true, "output": out }));
+            } else {
+                print!("{out}");
+            }
+            Ok(())
+        }
+        "refresh" => {
+            let host_q = clean
+                .first()
+                .ok_or_else(|| "Usage: sshbox installer refresh <host|local> [--os ...]".to_string())?;
+            let out = cli_advanced::installer_run(
+                &pool,
+                host_q,
+                ws,
+                os_opt,
+                InstallAction::Refresh,
+                cli_advanced::resolve_sudo_password(None),
+                "cli:installer",
+                policy,
+                opts.allow_prod,
+                opts.yes,
+            )
+            .await?;
+            if opts.json {
+                print_json(&json!({ "ok": true, "output": out }));
+            } else {
+                print!("{out}");
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "Unknown installer subcommand '{other}'. Expected: scan, search, install, uninstall, enable-service, refresh"
         )),
     }
 }

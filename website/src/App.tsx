@@ -212,9 +212,9 @@ function KeyCapGroup({ keys, active }: { keys: string[]; active?: boolean }) {
   );
 }
 
-export default function App() {
+export default function App({ initialLang = "en" }: { initialLang?: Lang }) {
   // Deterministic initial state so SSR HTML and initial client hydration match 100%
-  const [lang, setLang] = useState<Lang>("en");
+  const lang = initialLang;
   const [theme, setTheme] = useState<Theme>("dark");
   const [detectedOs, setDetectedOs] = useState<OsKey>("macos");
   const [version, setVersion] = useState<string>(`v${__APP_VERSION__}`);
@@ -239,28 +239,22 @@ export default function App() {
     setDetectedOs(os);
     setShortcutOs(os === "macos" ? "mac" : "win");
 
+    document.documentElement.lang = initialLang;
+
     const params = new URLSearchParams(window.location.search);
     const urlLang = params.get("lang");
-    if (urlLang === "vi" || urlLang === "en") {
-      setLang(urlLang);
-      document.documentElement.lang = urlLang;
-    } else {
-      let saved: string | null = null;
-      try {
-        saved = localStorage.getItem("sshbox-site-lang");
-      } catch {
-        // ignore storage errors
-      }
-      const initialLang: Lang =
-        saved === "vi" || saved === "en"
-          ? saved
-          : navigator.language.toLowerCase().startsWith("vi")
-            ? "vi"
-            : "en";
-      setLang(initialLang);
-      document.documentElement.lang = initialLang;
+    const isViPath =
+      window.location.pathname === "/vi" ||
+      window.location.pathname.startsWith("/vi/");
+    if (urlLang === "vi" && !isViPath) {
+      window.location.replace(`/vi/${window.location.hash}`);
+      return;
     }
-  }, []);
+    if (urlLang === "en" && isViPath) {
+      window.location.replace(`/${window.location.hash}`);
+      return;
+    }
+  }, [initialLang]);
 
   // Scroll-spy for sticky navigation highlight
   useEffect(() => {
@@ -298,16 +292,6 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
-
-  const handleLangChange = (next: Lang) => {
-    setLang(next);
-    document.documentElement.lang = next;
-    try {
-      localStorage.setItem("sshbox-site-lang", next);
-    } catch {
-      // ignore storage errors
-    }
-  };
 
   const handleThemeToggle = () => {
     const next: Theme = theme === "dark" ? "light" : "dark";
@@ -356,7 +340,7 @@ export default function App() {
       { id: "go-download", label: `${t.nav.download} (#download)`, run: () => (window.location.hash = "#download") },
       { id: "go-faq", label: `${t.nav.faq} (#faq)`, run: () => (window.location.hash = "#faq") },
       { id: "toggle-theme", label: theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode", run: handleThemeToggle },
-      { id: "toggle-lang", label: lang === "en" ? "Chuyển sang Tiếng Việt (VI)" : "Switch to English (EN)", run: () => handleLangChange(lang === "en" ? "vi" : "en") },
+      { id: "toggle-lang", label: lang === "en" ? "Chuyển sang Tiếng Việt (VI)" : "Switch to English (EN)", run: () => window.location.assign(`${lang === "en" ? "/vi/" : "/"}${window.location.hash}`) },
       { id: "dl-os", label: t.hero.downloadFor[detectedOs], run: () => (window.location.href = getPrimaryDownloadUrl(detectedOs)) },
     ],
     [lang, theme, detectedOs, t],
@@ -444,30 +428,30 @@ export default function App() {
               aria-label="Language selector"
               className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs font-semibold"
             >
-              <button
-                type="button"
-                onClick={() => handleLangChange("en")}
-                aria-pressed={lang === "en"}
-                className={`cursor-pointer rounded-md px-2 py-1 transition ${
+              <a
+                href="/"
+                hrefLang="en"
+                aria-current={lang === "en" ? "page" : undefined}
+                className={`rounded-md px-2 py-1 transition ${
                   lang === "en"
                     ? "bg-blue-600 text-white"
                     : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                 }`}
               >
                 EN
-              </button>
-              <button
-                type="button"
-                onClick={() => handleLangChange("vi")}
-                aria-pressed={lang === "vi"}
-                className={`cursor-pointer rounded-md px-2 py-1 transition ${
+              </a>
+              <a
+                href="/vi/"
+                hrefLang="vi"
+                aria-current={lang === "vi" ? "page" : undefined}
+                className={`rounded-md px-2 py-1 transition ${
                   lang === "vi"
                     ? "bg-blue-600 text-white"
                     : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                 }`}
               >
                 VI
-              </button>
+              </a>
             </div>
 
             {/* Theme toggle */}

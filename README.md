@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://sshbox.zmon.me/"><img alt="Website" src="https://img.shields.io/badge/website-sshbox.zmon.me-2563eb?style=flat-square" /></a>
   <a href="https://github.com/nvdnvd00/ssh-box/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/nvdnvd00/ssh-box?style=flat-square&logo=github&label=release&color=2563eb" /></a>
   <a href="https://github.com/nvdnvd00/ssh-box/releases"><img alt="Total Downloads" src="https://img.shields.io/github/downloads/nvdnvd00/ssh-box/total?style=flat-square&label=downloads&color=4f46e5" /></a>
   <a href="https://github.com/nvdnvd00/ssh-box/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/nvdnvd00/ssh-box?style=flat-square&label=stars&color=0891b2" /></a>
@@ -25,6 +26,8 @@
 </p>
 
 <p align="center">
+  <a href="https://sshbox.zmon.me/"><strong>🌐 Website</strong></a>
+  &nbsp;·&nbsp;
   <a href="#download"><strong>⬇️ Download</strong></a>
   &nbsp;·&nbsp;
   <a href="#features"><strong>✨ Features</strong></a>
@@ -43,7 +46,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-workspace-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/hero-workspace-light.svg" />
-  <img alt="SSH Box workspace showing nested host sidebar, split SSH and local terminal panes, live network telemetry, and built-in AI assistant diff preview" src="docs/readme/hero-workspace-dark.svg" width="100%" />
+  <img alt="SSH Box desktop workspace featuring AppSidebar, WorkspaceSwitcher, split SSH and local terminal panes, live telemetry rings, and built-in AI Assistant diff preview" src="docs/readme/hero-workspace-dark.svg" width="100%" />
 </picture>
 
 <br />
@@ -138,7 +141,7 @@ Instead of juggling a terminal emulator, an SFTP client, a monitoring tool, a di
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-topology-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-topology-light.svg" />
-  <img alt="Cluster Topology Map with sticky clusters, animated route paths, Jump and Port Forward overlays, and Auto-Map Servers preview card" src="docs/readme/feature-topology-dark.svg" width="100%" />
+  <img alt="Interactive Cluster Topology Studio showing external, edge, and core VPS clusters, 1-hop highlighted routes, and Details and Markdown Note inspector" src="docs/readme/feature-topology-dark.svg" width="100%" />
 </picture>
 
 - **Process & Cluster Architecture Canvas:** Model VPS clusters (`vps`, `cross-vps`, `external`, `logical` with subtitles, solid/dashed borders, and quick SSH launch) alongside `machine`, `service`, `process`, and `External` nodes featuring role accent bars, `runtime`/`env` badges, `:ports`, and domains.
@@ -154,7 +157,7 @@ Instead of juggling a terminal emulator, an SFTP client, a monitoring tool, a di
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-ai-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-ai-light.svg" />
-  <img alt="Built-in AI Assistant with Sidebar and Embedded Terminal modes, diff preview with production confirmation, and practical server workflows" src="docs/readme/feature-ai-dark.svg" width="100%" />
+  <img alt="Built-in AI Assistant with AI Sidebar and Embedded AI Terminal modes, secret-redacted server context, proposed config diff, auto-backup, and PROD confirmation" src="docs/readme/feature-ai-dark.svg" width="100%" />
 </picture>
 
 - **Two Opt-In Modes:** Work in the native **AI Sidebar** (bring your own local model like Ollama, or providers like OpenAI, Anthropic, and MiniMax) or launch the **Embedded AI Terminal** (Claude Code, Codex, OpenCode) with full macOS Vietnamese typing support.
@@ -168,7 +171,7 @@ Instead of juggling a terminal emulator, an SFTP client, a monitoring tool, a di
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-ops-sftp-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-ops-sftp-light.svg" />
-  <img alt="Three bento cards displaying live server telemetry and Docker containers, visual server config with anti-lockout verification, and dual-pane SFTP with built-in editor" src="docs/readme/feature-ops-sftp-dark.svg" width="100%" />
+  <img alt="Machine Detail Hub with Monitor circular gauges, 28-segment per-core CPU LEDs, Docker Compose stacks, Safe Server Config, and Dual-Pane SFTP with built-in code editor" src="docs/readme/feature-ops-sftp-dark.svg" width="100%" />
 </picture>
 
 <table>
@@ -259,7 +262,7 @@ sshbox installer scan prod-api
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/themes-gallery-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/themes-gallery-light.svg" />
-  <img alt="Gallery of 6 SSH Box app themes (Dark, Light & System mode), 6 accent colors, and 8 terminal color presets" src="docs/readme/themes-gallery-dark.svg" width="100%" />
+  <img alt="Gallery of 6 SSH Box app themes including Obsidian, Zinc, Carbon, Midnight, Daylight, and Paper, 6 accent colors, and 8 terminal color presets" src="docs/readme/themes-gallery-dark.svg" width="100%" />
 </picture>
 
 <p align="center">
@@ -358,6 +361,8 @@ Distributed under the [**Apache License 2.0**](LICENSE). Copyright © 2026 **Neo
 
 <div align="center">
   <p>
+    <a href="https://sshbox.zmon.me/"><strong>Website</strong></a>
+    &nbsp;·&nbsp;
     <a href="https://github.com/nvdnvd00/ssh-box"><strong>⭐ Star on GitHub</strong></a>
     &nbsp;·&nbsp;
     <a href="https://github.com/nvdnvd00/ssh-box/releases/latest"><strong>Releases</strong></a>

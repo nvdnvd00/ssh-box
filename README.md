@@ -209,6 +209,43 @@ Check which essential security and developer tools are missing on your remote se
 
 </details>
 
+<details>
+<summary><strong>▸ Standalone CLI &amp; External MCP (<code>sshbox</code>)</strong></summary>
+
+<br />
+
+- **Standalone Across All Workspaces:** Runs on **macOS, Windows, and Linux** even when the SSH Box window is closed. Edits to hosts, resources, workspaces, settings, or `~/.ssh/config` automatically live-reload into any open SSH Box window within ~500ms.
+- **One-Click Install:** Go to **Settings → AI Agent → Install CLI** to install `sshbox` into `~/.local/bin/sshbox` (macOS/Linux) or `%LOCALAPPDATA%\SSH Box\bin\sshbox.exe` (Windows, auto-adds to User `PATH`).
+- **Full Command Coverage:** Supports `status`, `workspaces`, `hosts`, `exec`, `sftp`, `groups`, `tags`, `identities`, `keys`, `proxies`, `known-hosts`, `pf`, `snippets`, `docker`, `metrics`, `ps`, `logs`, `audit`, `vps`, `topology`, `sync`, `installer`, and `mcp` (use `--json` for structured output).
+- **Fail-Fast Safety Policy:** Defaults to `standard` (selectable between `read-only` / `standard` / `full` in Settings, `SSHBOX_POLICY`, or `--policy`). Never blocks waiting for a GUI popup — refuses high-risk actions without `--yes` and production mutations without `--allow-prod`, never prints vault secrets or private keys, redacts secrets in output, and logs to `ai-audit.jsonl`.
+
+```bash
+sshbox hosts list --json
+sshbox exec prod-api -- "uptime"
+sshbox sftp ls prod-api /etc/nginx
+sshbox docker ps prod-api
+sshbox pf run pg-tunnel
+sshbox vps probe prod-api
+sshbox topology discover prod-api db-1
+sshbox sync status team-workspace
+sshbox installer scan prod-api
+```
+
+- **Stdio MCP Server (55 tools):** Add `sshbox mcp` to Claude Code, Codex, Cursor, or Antigravity:
+
+```json
+{
+  "mcpServers": {
+    "sshbox": {
+      "command": "sshbox",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+</details>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/divider-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/divider-light.svg" />

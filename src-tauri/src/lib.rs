@@ -3,6 +3,11 @@ pub mod agent_bridge;
 pub mod agent_llm;
 pub mod agent_mcp;
 pub mod agent_runtime;
+pub mod cli_advanced;
+pub mod cli_core;
+pub mod cli_install;
+pub mod cli_mcp;
+pub mod cli_ops;
 pub mod frame_batcher;
 pub mod host_store;
 pub mod installer;
@@ -11,6 +16,7 @@ pub mod resources;
 pub mod session_logs;
 pub mod sftp;
 pub mod ssh_pool;
+pub mod store_watcher;
 pub mod sync_engine;
 pub mod sync_folder;
 pub mod sync_git;
@@ -404,7 +410,7 @@ async fn test_workspace_sync_connection(
     transport.test_connection().await
 }
 
-async fn execute_workspace_sync(
+pub(crate) async fn execute_workspace_sync(
     workspace_id: &str,
     mode: &str,
     selected_change_ids: Option<&[String]>,
@@ -2526,6 +2532,21 @@ pub struct StartAgentSessionResponse {
 }
 
 #[tauri::command]
+async fn get_cli_install_status() -> Result<cli_install::CliInstallStatus, String> {
+    Ok(cli_install::get_cli_install_status().await)
+}
+
+#[tauri::command]
+async fn install_cli_command() -> Result<cli_install::CliInstallStatus, String> {
+    cli_install::install_cli().await
+}
+
+#[tauri::command]
+async fn uninstall_cli_command() -> Result<cli_install::CliInstallStatus, String> {
+    cli_install::uninstall_cli().await
+}
+
+#[tauri::command]
 async fn detect_agent_runtimes(
     overrides: agent_runtime::AgentRuntimeOverrides,
 ) -> Result<Vec<agent_runtime::DetectedAgentRuntime>, String> {
@@ -2915,6 +2936,7 @@ pub fn run() {
                 host_store::app_config_dir(),
                 session_logs::default_session_logs_dir(),
             );
+            store_watcher::spawn_store_watcher(app.handle().clone());
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             Ok(())
@@ -3032,6 +3054,9 @@ pub fn run() {
             vps_create_linux_user,
             vps_set_user_lock,
             vps_set_user_sudo,
+            get_cli_install_status,
+            install_cli_command,
+            uninstall_cli_command,
             detect_agent_runtimes,
             start_agent_session,
             stop_agent_session,

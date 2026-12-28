@@ -155,6 +155,23 @@ import {
   savePendingUpdateMeta,
   type ChangelogRelease,
 } from "./utils/changelog";
+import {
+  type DiskUiSettingsPayload,
+  keepReferenceIfEqual,
+  resolveExternalUiSettings,
+  serializeUiSettingsPayload,
+  STORE_CHANGED_EVENT,
+  type StoreChangedEvent,
+} from "./utils/storeReload";
+import {
+  shouldAutoRelaunchImmediately,
+  shouldDownloadUpdate,
+  shouldRunUpdateCheck,
+  UPDATE_POLL_INTERVAL_MS,
+  type AutoUpdateUiState,
+  type UpdateCheckReason,
+  type UpdateCheckResult,
+} from "./utils/autoUpdateSchedule";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { SessionLogsWorkspace } from "./components/SessionLogsWorkspace";
 import {
@@ -173,11 +190,7 @@ const KEYCHAIN_TABS: TabResources[] = [
 
 const BUNDLED_CHANGELOG = parseChangelogMarkdown(changelogRaw);
 
-type AutoUpdateState =
-  | { status: "idle" }
-  | { status: "downloading"; version: string; progressPercent: number | null }
-  | { status: "installing"; version: string }
-  | { status: "readyToRestart"; version: string; installedOnDisk: boolean };
+type AutoUpdateState = AutoUpdateUiState;
 
 const EMPTY_RESOURCES: ResourcesStoreData = {
   groups: [],
@@ -628,24 +641,53 @@ export default function App() {
   }, [appVersion]);
 
   const updateCheckStartedRef = useRef(false);
+  const updateCheckInFlightRef = useRef(false);
+  const lastUpdateCheckAtRef = useRef(0);
+  const readyUpdateVersionRef = useRef("");
+  const autoUpdateRef = useRef<AutoUpdateState>(autoUpdate);
+  useEffect(() => {
+    autoUpdateRef.current = autoUpdate;
+  }, [autoUpdate]);
   const downloadedUpdateRef = useRef<Update | null>(null);
   const closingForUpdateRef = useRef(false);
 
-  // Automatic zero-click update check & download (fails silently in dev and on mobile).
-  // Do NOT cancel this one-shot ref guard on unmount so React 18 StrictMode does not kill it.
-  useEffect(() => {
-    if (updateCheckStartedRef.current) return;
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
-      return;
-    }
-    updateCheckStartedRef.current = true;
+  // Automatic & manual update check & download (fails silently in dev and on mobile).
+  // Re-checks periodically (30m), on window focus / visibility, and on network reconnect (5m cooldown).
+  const runAutoUpdate = useCallback(
+    async (reason: UpdateCheckReason): Promise<UpdateCheckResult> => {
+      if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+        return reason === "manual" ? "error" : "skipped";
+      }
+      if (
+        !shouldRunUpdateCheck({
+          reason,
+          now: Date.now(),
+          lastCheckedAt: lastUpdateCheckAtRef.current,
+          inFlight: updateCheckInFlightRef.current,
+          isInstalling: autoUpdateRef.current.status === "installing",
+        })
+      ) {
+        return "skipped";
+      }
 
-    const runAutoUpdate = async () => {
+      updateCheckInFlightRef.current = true;
+      lastUpdateCheckAtRef.current = Date.now();
+      const prevState = autoUpdateRef.current;
+
       try {
         const update = await check();
-        if (!update) return;
+        if (!update) return "upToDate";
 
         const cleanVersion = normalizeVersion(update.version);
+        if (
+          !shouldDownloadUpdate({
+            incomingVersion: cleanVersion,
+            readyVersion: readyUpdateVersionRef.current,
+          })
+        ) {
+          return "ready";
+        }
+
         setAutoUpdate({
           status: "downloading",
           version: cleanVersion,
@@ -686,16 +728,22 @@ export default function App() {
           body: update.body,
         });
 
-        if (tabsCountRef.current === 0) {
+        if (
+          shouldAutoRelaunchImmediately({
+            reason,
+            openTabsCount: tabsCountRef.current,
+          })
+        ) {
           setAutoUpdate({ status: "installing", version: cleanVersion });
           await update.install({ restartAfterInstall: true });
           await relaunch();
-          return;
+          return "ready";
         }
 
         if (!isWindowsDesktop) {
           // macOS/Linux: replace bundle on disk without exiting active SSH sessions.
           await update.install();
+          readyUpdateVersionRef.current = cleanVersion;
           setAutoUpdate({
             status: "readyToRestart",
             version: cleanVersion,
@@ -704,19 +752,63 @@ export default function App() {
         } else {
           // Windows: NSIS installer exits the app on install(), so defer until close or user click.
           downloadedUpdateRef.current = update;
+          readyUpdateVersionRef.current = cleanVersion;
           setAutoUpdate({
             status: "readyToRestart",
             version: cleanVersion,
             installedOnDisk: false,
           });
         }
+        return "ready";
       } catch {
-        setAutoUpdate({ status: "idle" });
+        // Keep an already-staged update banner intact on transient network errors.
+        setAutoUpdate(
+          prevState.status === "readyToRestart" ? prevState : { status: "idle" },
+        );
+        return "error";
+      } finally {
+        updateCheckInFlightRef.current = false;
+      }
+    },
+    [isWindowsDesktop],
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    if (!updateCheckStartedRef.current) {
+      updateCheckStartedRef.current = true;
+      void runAutoUpdate("startup");
+    }
+
+    const intervalId = window.setInterval(() => {
+      void runAutoUpdate("periodic");
+    }, UPDATE_POLL_INTERVAL_MS);
+
+    const handleFocus = () => {
+      void runAutoUpdate("focus");
+    };
+    const handleOnline = () => {
+      void runAutoUpdate("online");
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void runAutoUpdate("focus");
       }
     };
 
-    void runAutoUpdate();
-  }, [isWindowsDesktop]);
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [runAutoUpdate]);
 
   // Windows deferred install: apply downloaded update silently when the user closes the window.
   useEffect(() => {
@@ -856,17 +948,21 @@ export default function App() {
   const settingsSyncedRef = useRef(false);
   const hadLocalSettingsOnMountRef = useRef(hasStoredAppSettings());
   const lastSeenVersionRef = useRef(loadLastSeenVersion());
+  const lastPersistedSettingsJsonRef = useRef("");
+  const themeConfigRef = useRef(themeConfig);
+  const appSettingsRef = useRef(appSettings);
+
+  useEffect(() => {
+    themeConfigRef.current = themeConfig;
+    appSettingsRef.current = appSettings;
+  }, [themeConfig, appSettings]);
 
   useEffect(() => {
     const isTauri =
       typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
     Promise.all([
-      invoke<{
-        theme?: Partial<ThemeConfig>;
-        settings?: Partial<AppSettingsConfig>;
-        lastSeenVersion?: string;
-      } | null>("get_ui_settings").catch(() => null),
+      invoke<DiskUiSettingsPayload | null>("get_ui_settings").catch(() => null),
       isTauri ? getVersion().catch(() => "") : Promise.resolve(""),
     ])
       .then(([disk, rawVersion]) => {
@@ -928,16 +1024,23 @@ export default function App() {
           }
         }
 
+        const resolvedTheme = disk?.theme
+          ? parseThemeConfig(disk.theme, disk.theme)
+          : loadThemeConfig();
+        const resolvedSettings = disk?.settings
+          ? parseAppSettings(disk.settings)
+          : loadAppSettings();
+        lastPersistedSettingsJsonRef.current = serializeUiSettingsPayload(
+          resolvedTheme,
+          resolvedSettings,
+          lastSeenVersionRef.current || undefined,
+        );
         settingsSyncedRef.current = true;
         if (!disk || (rawVersion && diskLastSeen !== nextLastSeen)) {
           invoke("save_ui_settings", {
             data: {
-              theme: disk?.theme
-                ? parseThemeConfig(disk.theme, disk.theme)
-                : loadThemeConfig(),
-              settings: disk?.settings
-                ? parseAppSettings(disk.settings)
-                : loadAppSettings(),
+              theme: resolvedTheme,
+              settings: resolvedSettings,
               lastSeenVersion: lastSeenVersionRef.current || undefined,
             },
           }).catch(() => undefined);
@@ -960,15 +1063,21 @@ export default function App() {
   useEffect(() => {
     saveThemeConfig(themeConfig);
     saveAppSettings(appSettings);
-    if (settingsSyncedRef.current) {
-      invoke("save_ui_settings", {
-        data: {
-          theme: themeConfig,
-          settings: appSettings,
-          lastSeenVersion: lastSeenVersionRef.current || undefined,
-        },
-      }).catch(() => undefined);
-    }
+    if (!settingsSyncedRef.current) return;
+    const serialized = serializeUiSettingsPayload(
+      themeConfig,
+      appSettings,
+      lastSeenVersionRef.current || undefined,
+    );
+    if (serialized === lastPersistedSettingsJsonRef.current) return;
+    lastPersistedSettingsJsonRef.current = serialized;
+    invoke("save_ui_settings", {
+      data: {
+        theme: themeConfig,
+        settings: appSettings,
+        lastSeenVersion: lastSeenVersionRef.current || undefined,
+      },
+    }).catch(() => undefined);
   }, [themeConfig, appSettings]);
 
   const handleUpdateTheme = useCallback(
@@ -987,13 +1096,13 @@ export default function App() {
 
   const loadHosts = useCallback(() => {
     invoke<HostEntry[]>("list_hosts")
-      .then((list) => setHosts(list))
+      .then((list) => setHosts((prev) => keepReferenceIfEqual(prev, list)))
       .catch(() => undefined);
   }, []);
 
   const loadResources = useCallback(() => {
     invoke<ResourcesStoreData>("get_resources")
-      .then((data) => setResources(data))
+      .then((data) => setResources((prev) => keepReferenceIfEqual(prev, data)))
       .catch(() => undefined);
   }, []);
 
@@ -1001,11 +1110,65 @@ export default function App() {
     invoke<WorkspacesStoreData>("list_workspaces")
       .then((data) => {
         if (data?.workspaces?.length) {
-          setWorkspacesStore(data);
+          setWorkspacesStore((prev) => keepReferenceIfEqual(prev, data));
         }
       })
       .catch(() => undefined);
   }, []);
+
+  const reloadUiSettings = useCallback(() => {
+    invoke<DiskUiSettingsPayload | null>("get_ui_settings")
+      .then((disk) => {
+        const resolved = resolveExternalUiSettings(
+          disk,
+          themeConfigRef.current,
+          appSettingsRef.current,
+          lastSeenVersionRef.current,
+        );
+        if (!resolved) return;
+        lastPersistedSettingsJsonRef.current = resolved.serialized;
+        if (resolved.nextLastSeen) {
+          lastSeenVersionRef.current = resolved.nextLastSeen;
+          saveLastSeenVersion(resolved.nextLastSeen);
+        }
+        if (resolved.themeChanged) {
+          applyAppThemeToRoot(resolved.nextTheme);
+          saveThemeConfig(resolved.nextTheme);
+          setThemeConfig(resolved.nextTheme);
+        }
+        if (resolved.settingsChanged) {
+          saveAppSettings(resolved.nextSettings);
+          setAppSettings(resolved.nextSettings);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    listen<StoreChangedEvent>(STORE_CHANGED_EVENT, (event) => {
+      if (!active) return;
+      const payload = event.payload;
+      if (!payload) return;
+      if (payload.workspaces) loadWorkspaces();
+      if (payload.hosts) loadHosts();
+      if (payload.resources) loadResources();
+      if (payload.settings) reloadUiSettings();
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [loadWorkspaces, loadHosts, loadResources, reloadUiSettings]);
 
   // Deleting a tag also strips it from machines, so refresh them alongside.
   const handleUpdateResources = useCallback(
@@ -4037,6 +4200,9 @@ export default function App() {
               onChangeTheme={handleUpdateTheme}
               onChangeAppSettings={handleUpdateAppSettings}
               onUpdateResources={handleUpdateResources}
+              autoUpdate={autoUpdate}
+              onCheckForUpdates={() => runAutoUpdate("manual")}
+              onRestartForUpdate={handleRestartForUpdate}
               onOpenChangelog={() =>
                 setChangelogModal({
                   mode: "history",

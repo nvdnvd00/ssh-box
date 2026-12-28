@@ -86,6 +86,7 @@ export interface AppSettingsConfig {
   aiDefaultRuntime: "claude" | "codex" | "opencode";
   aiExecutionPolicy: "suggestOnly" | "askAll" | "autoReadOnly";
   aiProtectProdHosts: boolean;
+  cliPolicy: CliPolicyMode;
   aiClaudePath: string;
   aiCodexPath: string;
   aiOpencodePath: string;
@@ -561,6 +562,8 @@ const APP_THEME_STORAGE_KEY = "ssh-box:app-theme-v2";
 const TERM_THEME_STORAGE_KEY = "ssh-box:terminal-theme-v2";
 const APP_SETTINGS_STORAGE_KEY = "ssh-box:app-settings-v1";
 
+export type CliPolicyMode = "readOnly" | "standard" | "full";
+
 export const DEFAULT_APP_THEME: AppThemeConfig = {
   appTheme: "obsidian-dark",
   themeMode: "dark",
@@ -600,6 +603,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsConfig = {
   aiDefaultRuntime: "claude",
   aiExecutionPolicy: "askAll",
   aiProtectProdHosts: true,
+  cliPolicy: "standard",
   aiClaudePath: "",
   aiCodexPath: "",
   aiOpencodePath: "",
@@ -915,6 +919,12 @@ export function parseAppSettings(
       typeof parsed.aiProtectProdHosts === "boolean"
         ? parsed.aiProtectProdHosts
         : DEFAULT_APP_SETTINGS.aiProtectProdHosts,
+    cliPolicy:
+      parsed.cliPolicy === "readOnly" ||
+      parsed.cliPolicy === "standard" ||
+      parsed.cliPolicy === "full"
+        ? parsed.cliPolicy
+        : DEFAULT_APP_SETTINGS.cliPolicy,
     aiClaudePath:
       typeof parsed.aiClaudePath === "string"
         ? parsed.aiClaudePath

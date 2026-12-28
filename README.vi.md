@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://sshbox.zmon.me/vi/"><img alt="Trang chủ" src="https://img.shields.io/badge/website-sshbox.zmon.me%2Fvi-2563eb?style=flat-square" /></a>
   <a href="https://github.com/nvdnvd00/ssh-box/releases/latest"><img alt="Bản phát hành mới nhất" src="https://img.shields.io/github/v/release/nvdnvd00/ssh-box?style=flat-square&logo=github&label=release&color=2563eb" /></a>
   <a href="https://github.com/nvdnvd00/ssh-box/releases"><img alt="Tổng lượt tải" src="https://img.shields.io/github/downloads/nvdnvd00/ssh-box/total?style=flat-square&label=downloads&color=4f46e5" /></a>
   <a href="https://github.com/nvdnvd00/ssh-box/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/nvdnvd00/ssh-box?style=flat-square&label=stars&color=0891b2" /></a>
@@ -25,6 +26,8 @@
 </p>
 
 <p align="center">
+  <a href="https://sshbox.zmon.me/vi/"><strong>🌐 Trang chủ</strong></a>
+  &nbsp;·&nbsp;
   <a href="#download"><strong>⬇️ Tải xuống</strong></a>
   &nbsp;·&nbsp;
   <a href="#features"><strong>✨ Tính năng</strong></a>
@@ -43,7 +46,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-workspace-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/hero-workspace-light.svg" />
-  <img alt="Không gian làm việc SSH Box với danh sách máy chủ lồng nhau, chia khung SSH và shell cục bộ, biểu đồ mạng và trợ lý AI xem trước khác biệt" src="docs/readme/hero-workspace-dark.svg" width="100%" />
+  <img alt="Không gian làm việc SSH Box với thanh bên AppSidebar, WorkspaceSwitcher, chia khung SSH và shell cục bộ, vòng đo giám sát trực tiếp và trợ lý AI xem trước diff" src="docs/readme/hero-workspace-dark.svg" width="100%" />
 </picture>
 
 <br />
@@ -138,7 +141,7 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-topology-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-topology-light.svg" />
-  <img alt="Sơ đồ Cluster Topology Map với cụm nhóm dính kết, luồng gói tin động, lớp ProxyJump / Port Forwarding và thẻ Auto-Map Servers" src="docs/readme/feature-topology-dark.svg" width="100%" />
+  <img alt="Sơ đồ Cluster Topology tương tác với các cụm external, edge và core VPS, luồng định tuyến 1-hop nổi bật và bảng Details cùng Markdown Note" src="docs/readme/feature-topology-dark.svg" width="100%" />
 </picture>
 
 - **Sơ đồ kiến trúc mức tiến trình & Cluster:** Gom các tiến trình/container chung 1 VPS thành cluster (`vps`, `cross-vps`, `external`, `logical` kèm phụ đề CPU/RAM/IP, viền liền/nét đứt, mở SSH nhanh), hỗ trợ node `machine`, `service`, `process`, và `External` với thanh màu theo `role`, badge `runtime`/`env`, chip `:ports` và domain.
@@ -154,7 +157,7 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-ai-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-ai-light.svg" />
-  <img alt="Trợ lý AI tích hợp với chế độ Sidebar và Terminal, xem trước khác biệt kèm xác nhận Production và các tác vụ máy chủ thiết thực" src="docs/readme/feature-ai-dark.svg" width="100%" />
+  <img alt="Trợ lý AI tích hợp với chế độ AI Sidebar và Terminal AI nhúng, ngữ cảnh đã che bí mật, bản xem trước diff, tự sao lưu và xác nhận PROD" src="docs/readme/feature-ai-dark.svg" width="100%" />
 </picture>
 
 - **Hai chế độ linh hoạt (tùy chọn bật/tắt):** Làm việc qua **AI Sidebar** (dùng mô hình cục bộ như Ollama hoặc các nhà cung cấp OpenAI, Anthropic, MiniMax) hoặc mở **Terminal AI nhúng** (Claude Code, Codex, OpenCode) có hỗ trợ đầy đủ bộ gõ tiếng Việt trên macOS.
@@ -168,7 +171,7 @@ Thay vì phải chuyển qua lại giữa phần mềm Terminal, SFTP client, c�
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/feature-ops-sftp-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/feature-ops-sftp-light.svg" />
-  <img alt="Ba thẻ Bento giới thiệu giám sát máy chủ và Docker logs, cấu hình bảo mật chống tự khoá máy, và trình quản lý SFTP 2 cột kèm trình sửa mã" src="docs/readme/feature-ops-sftp-dark.svg" width="100%" />
+  <img alt="Machine Detail Hub với vòng đo giám sát, thanh tải CPU 28 đoạn LED, Docker Compose, cấu hình an toàn và SFTP 2 cột kèm trình sửa mã tích hợp" src="docs/readme/feature-ops-sftp-dark.svg" width="100%" />
 </picture>
 
 <table>
@@ -259,7 +262,7 @@ sshbox installer scan prod-api
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/themes-gallery-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/readme/themes-gallery-light.svg" />
-  <img alt="Bộ sưu tập 6 chủ đề ứng dụng (chế độ Tối, Sáng & Hệ thống), 6 màu nhấn và 8 bảng màu terminal của SSH Box" src="docs/readme/themes-gallery-dark.svg" width="100%" />
+  <img alt="Bộ sưu tập 6 chủ đề ứng dụng SSH Box (Obsidian, Zinc, Carbon, Midnight, Daylight, Paper), 6 màu nhấn và 8 bảng màu terminal" src="docs/readme/themes-gallery-dark.svg" width="100%" />
 </picture>
 
 <p align="center">
@@ -358,6 +361,8 @@ Phát hành theo giấy phép [**Apache License 2.0**](LICENSE). Copyright © 20
 
 <div align="center">
   <p>
+    <a href="https://sshbox.zmon.me/vi/"><strong>Trang chủ</strong></a>
+    &nbsp;·&nbsp;
     <a href="https://github.com/nvdnvd00/ssh-box"><strong>⭐ Tặng sao trên GitHub</strong></a>
     &nbsp;·&nbsp;
     <a href="https://github.com/nvdnvd00/ssh-box/releases/latest"><strong>Bản phát hành</strong></a>

@@ -2,6 +2,14 @@
 
 All notable changes to **SSH Box** are documented in this file.
 
+## [0.6.0] - 2026-12-28
+
+### Added
+- **Standalone Cross-Platform `sshbox` CLI (macOS, Windows & Linux)**: Full standalone CLI covering all workspaces even when the SSH Box window is closed (`status`, `workspaces`, `hosts`, `exec`, `sftp`, `groups`, `tags`, `identities`, `keys`, `proxies`, `known-hosts`, `pf`, `snippets`, `docker`, `metrics`, `ps`, `logs`, `audit`, `vps`, `topology`, `sync`, `installer`, `help [command]`, and `--json` output with compact list summaries and `--full` option).
+- **Standalone Stdio MCP Server (`sshbox mcp`, 55 Tools)**: JSON-RPC 2.0 stdio MCP server spanning all workspaces with multiplexed `SshPool` reuse, compact summary payloads (`list_hosts`, `list_topologies`), zero secret exposure, automatic secret redaction, and shared `ai-audit.jsonl` persistence for external AI agents (Claude Code, Codex, Cursor, Antigravity).
+- **Fail-Fast CLI Policy & One-Click Installer in Settings**: Added `read-only` / `standard` / `full` CLI policy (`--policy`, `SSHBOX_POLICY`, `settings.cliPolicy`) that fails fast on high-risk actions (`--yes`) and production host mutations (`--allow-prod`) without blocking on GUI popups, plus a new **SSH Box CLI & External MCP** section in **Settings → AI Agent** for 1-click install/uninstall (`~/.local/bin/sshbox` on macOS/Linux, `%LOCALAPPDATA%\SSH Box\bin\sshbox.exe` + User `PATH` on Windows) and copyable MCP JSON configuration.
+- **Automatic Live Reload for Store & SSH Config Files**: Background store watcher (`store_watcher`) detects external or manual edits to `hosts.json`, `~/.ssh/config`, `resources.json`, `workspaces.json`, `workspace_bindings.json`, `settings.json`, and `known_hosts` with JSON validity guards, 2-tick deletion confirmation, deep-equal bailout, and write-back loop suppression — refreshing UI state automatically within ~500ms without interrupting open SSH terminals or SFTP sessions.
+
 ## [0.5.1] - 2026-12-26
 
 ### Changed

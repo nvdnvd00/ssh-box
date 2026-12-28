@@ -6,3 +6,4 @@ src-tauri/target/
 docs/superpowers/
 src-tauri/target-win/
 .claude/
+src-tauri/binaries/

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>SSH Box — Modern SSH Client, Topology Studio &amp; AI Workspace</title>
+    <meta
+      name="description"
+      content="Free, open-source desktop SSH client for macOS, Windows &amp; Linux with split terminals, cluster topology maps, dual-pane SFTP, Docker monitoring, CLI/MCP &amp; AI."
+    />
+    <meta
+      name="keywords"
+      content="SSH client, SFTP client, terminal emulator, cluster topology map, Docker monitoring, VPS security, MCP server, AI terminal, macOS SSH, Windows SSH, Linux SSH, Tauri, open source"
+    />
+    <meta name="author" content="Neos Nguyen" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta name="theme-color" content="#0b0e14" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
+
+    <link rel="canonical" href="https://sshbox.zmon.me/" />
+    <link rel="alternate" hreflang="en" href="https://sshbox.zmon.me/" />
+    <link rel="alternate" hreflang="vi" href="https://sshbox.zmon.me/?lang=vi" />
+    <link rel="alternate" hreflang="x-default" href="https://sshbox.zmon.me/" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icon-512.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SSH Box" />
+    <meta property="og:url" content="https://sshbox.zmon.me/" />
+    <meta property="og:title" content="SSH Box — Modern SSH Client, Topology Studio &amp; AI Workspace" />
+    <meta
+      property="og:description"
+      content="Replace 6 fragmented tools with one fast, local-first desktop app for macOS, Windows, and Linux."
+    />
+    <meta property="og:image" content="https://sshbox.zmon.me/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="SSH Box — Modern SSH Client, Topology Studio &amp; AI Server Workspace" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="vi_VN" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SSH Box — Modern SSH Client, Topology Studio &amp; AI Workspace" />
+    <meta
+      name="twitter:description"
+      content="Replace 6 fragmented tools with one fast, local-first desktop app for macOS, Windows, and Linux."
+    />
+    <meta name="twitter:image" content="https://sshbox.zmon.me/og-image.png" />
+    <meta name="twitter:image:alt" content="SSH Box — Modern SSH Client, Topology Studio &amp; AI Server Workspace" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "SSH Box",
+            "alternateName": "sshbox",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "macOS, Windows, Linux",
+            "softwareVersion": "__APP_VERSION__",
+            "url": "https://sshbox.zmon.me/",
+            "downloadUrl": "https://github.com/nvdnvd00/ssh-box/releases/latest",
+            "installUrl": "https://sshbox.zmon.me/#download",
+            "license": "https://www.apache.org/licenses/LICENSE-2.0",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "author": {
+              "@type": "Person",
+              "name": "Neos Nguyen",
+              "url": "https://github.com/nvdnvd00"
+            },
+            "image": "https://sshbox.zmon.me/og-image.png",
+            "screenshot": "https://sshbox.zmon.me/og-image.png",
+            "description": "Fast, local-first desktop SSH client for macOS, Windows, and Linux with split terminal panes, interactive cluster topology maps, dual-pane SFTP, live Docker monitoring, safe server config, standalone CLI & 55-tool MCP server, and an opt-in AI assistant.",
+            "featureList": [
+              "Split SSH and local terminal panes with saved workspaces and auto-reconnect",
+              "Interactive cluster topology map with auto-layout and SVG/PNG export",
+              "Dual-pane drag-and-drop SFTP with transfer queue and built-in code editor",
+              "Live CPU, RAM, Disk, RX/TX monitoring and Docker container control",
+              "Safe visual server config with diff preview and anti-lockout rollback",
+              "Opt-in AI sidebar and embedded AI terminal with secret masking",
+              "AES-256-GCM encrypted vault unlocked via OS Keychain",
+              "Standalone sshbox CLI and 55-tool stdio MCP server"
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "name": "SSH Box",
+            "url": "https://sshbox.zmon.me/",
+            "inLanguage": ["en", "vi"]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is SSH Box free and open source?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. SSH Box is completely free and open source under the Apache License 2.0. You can download prebuilt installers for macOS, Windows, and Linux from GitHub Releases or inspect and build the source code yourself."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How are SSH passwords, passphrases, and API keys stored?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "All secrets are encrypted locally inside an AES-256-GCM vault unlocked by a single master key stored in your operating system keychain (macOS Keychain, Windows Credential Manager, or Linux Secret Service). No credentials are written into saved layouts or synced repositories."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does SSH Box require a cloud account or telemetry?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. SSH Box is strictly local-first and works offline without creating an account. Team workspace sync is optional and uses your own Git repository or shared folder with selective per-scope review."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which AI providers and external MCP clients are supported?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The opt-in AI Sidebar supports local models like Ollama as well as OpenAI, Anthropic, and MiniMax. The embedded AI Terminal runs Claude Code, Codex, and OpenCode. The standalone sshbox CLI also exposes a 55-tool stdio MCP server for Claude Code, Codex, Cursor, and Antigravity."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does Safe Server Config prevent getting locked out of a VPS?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Before applying changes to SSH login, firewall rules, or users and keys, SSH Box previews an old → new diff, validates configuration syntax, verifies live connectivity after reload, and automatically rolls back if connectivity fails."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which operating systems and architectures are supported?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "SSH Box ships as a Universal macOS .dmg (Apple Silicon and Intel), a 64-bit Windows NSIS installer (.exe), and Linux .AppImage and .deb packages built on Ubuntu 22.04 (glibc 2.35) for broad distro compatibility."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("sshbox-site-theme");
+          var prefersLight =
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: light)").matches;
+          var isDark = saved === "dark" ? true : saved === "light" ? false : !prefersLight;
+          var root = document.documentElement;
+          root.classList.toggle("dark", isDark);
+          root.style.colorScheme = isDark ? "dark" : "light";
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"><!--app-html--></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

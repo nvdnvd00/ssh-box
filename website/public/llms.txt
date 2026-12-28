@@ -1,0 +1,28 @@
+# SSH Box
+
+> Free, open-source (Apache-2.0) local-first desktop SSH client, cluster topology studio, and AI server workspace for macOS, Windows, and Linux.
+
+## Website & Source
+- Homepage: https://sshbox.zmon.me/
+- GitHub Repository: https://github.com/nvdnvd00/ssh-box
+- Releases: https://github.com/nvdnvd00/ssh-box/releases/latest
+- Changelog: https://github.com/nvdnvd00/ssh-box/blob/main/CHANGELOG.md
+- License: Apache-2.0 (https://github.com/nvdnvd00/ssh-box/blob/main/LICENSE)
+
+## Direct Downloads
+- macOS (Universal .dmg, Apple Silicon & Intel): https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box.dmg
+- Windows (64-bit NSIS .exe): https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box-setup.exe
+- Linux (AppImage): https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box.AppImage
+- Linux (Debian/Ubuntu .deb): https://github.com/nvdnvd00/ssh-box/releases/latest/download/ssh-box.deb
+
+## Core Capabilities
+- Split SSH & local terminal panes with Saved Workspaces, auto-reconnect, optional auto-tmux, keyword highlight rules, regex scrollback search, and searchable Session Logs.
+- Dual-pane drag-and-drop SFTP with Transfer Queue and built-in code editor.
+- Live server monitoring (CPU, RAM/Swap, Disk, RX/TX, temperature, processes) and Docker control (Compose grouping, secret-masked Inspect drawer, streaming `-f` logs, container shell).
+- Interactive Cluster Topology Studio with process/service/cluster modeling, 1-hop highlight, Auto-Layout, Fit to Screen, Markdown notes, one-click Auto-Mapping, JSON import, and SVG/PNG export.
+- Safe Server Config inside Machine Detail Hub (SSH Login, Firewall, Users & SSH Keys) with `old → new` diff preview and automatic anti-lockout rollback.
+- Opt-in AI Assistant (AI Sidebar with Ollama, OpenAI, Anthropic, MiniMax; Embedded AI Terminal for Claude Code, Codex, OpenCode) with secret masking, diff preview, 1-click rollback, and PROD confirmation.
+- Local-first security: `~/.ssh/config` sync, AES-256-GCM encrypted vault unlocked via OS Keychain / Credential Manager / Secret Service, multi-hop Jump Hosts, SOCKS5 / HTTP CONNECT proxies, and Port Forwarding.
+- Standalone cross-platform `sshbox` CLI and 55-tool stdio MCP server (`sshbox mcp`) with fail-fast policy (`read-only`, `standard`, `full`) and `ai-audit.jsonl` logging.
+- Team Workspaces & selective sync via Git Repo or Shared Folder.
+- 6 app themes (Dark, Light, System), 6 accents, 8 terminal presets, customizable keybindings, and instant English / Vietnamese switching.

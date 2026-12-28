@@ -14,6 +14,7 @@ import {
   Monitor,
   Moon,
   Plus,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Sliders,
@@ -59,6 +60,10 @@ import {
   MachineTag,
   ResourcesStoreData,
 } from "../types";
+import {
+  type AutoUpdateUiState,
+  type UpdateCheckResult,
+} from "../utils/autoUpdateSchedule";
 import { SelectField } from "./SelectField";
 import { ShortcutSettings } from "./ShortcutSettings";
 import {
@@ -91,6 +96,9 @@ interface SettingsWorkspaceProps {
   ) => void;
   onUpdateResources: (next: ResourcesStoreData) => void;
   onOpenChangelog?: () => void;
+  autoUpdate?: AutoUpdateUiState;
+  onCheckForUpdates?: () => Promise<UpdateCheckResult>;
+  onRestartForUpdate?: () => void;
 }
 
 const TAG_COLORS = [
@@ -187,6 +195,9 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
   onChangeAppSettings,
   onUpdateResources,
   onOpenChangelog,
+  autoUpdate,
+  onCheckForUpdates,
+  onRestartForUpdate,
 }) => {
   const lang: AppLanguage = appSettings.language ?? "vi";
   const i18n = getI18n(lang);
@@ -217,6 +228,8 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
   const [cliBusy, setCliBusy] = useState(false);
   const [cliFeedback, setCliFeedback] = useState<string | null>(null);
   const [mcpCopied, setMcpCopied] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckNotice, setUpdateCheckNotice] = useState<string | null>(null);
 
   const rescanAgentRuntimes = () => {
     setScanningAgents(true);
@@ -235,6 +248,36 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
         setAcpRuntimes(acpList);
       })
       .finally(() => setScanningAgents(false));
+  };
+
+  useEffect(() => {
+    if (activeTab !== "about") {
+      setUpdateCheckNotice(null);
+    }
+  }, [activeTab]);
+
+  const handleManualCheckUpdate = async () => {
+    if (!onCheckForUpdates || checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateCheckNotice(null);
+    try {
+      const result = await onCheckForUpdates();
+      if (result === "upToDate") {
+        setUpdateCheckNotice(
+          lang === "vi"
+            ? "Bạn đang dùng phiên bản mới nhất."
+            : "You're up to date.",
+        );
+      } else if (result === "error") {
+        setUpdateCheckNotice(
+          lang === "vi"
+            ? "Không thể kiểm tra cập nhật lúc này."
+            : "Unable to check for updates right now.",
+        );
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
   };
 
   useEffect(() => {
@@ -302,6 +345,36 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
       setCliFeedback(String(err));
     } finally {
       setCliBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== "about") {
+      setUpdateCheckNotice(null);
+    }
+  }, [activeTab]);
+
+  const handleManualCheckUpdate = async () => {
+    if (!onCheckForUpdates || checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateCheckNotice(null);
+    try {
+      const result = await onCheckForUpdates();
+      if (result === "upToDate") {
+        setUpdateCheckNotice(
+          lang === "vi"
+            ? "Bạn đang dùng phiên bản mới nhất."
+            : "You're up to date.",
+        );
+      } else if (result === "error") {
+        setUpdateCheckNotice(
+          lang === "vi"
+            ? "Không thể kiểm tra cập nhật lúc này."
+            : "Unable to check for updates right now.",
+        );
+      }
+    } finally {
+      setCheckingUpdate(false);
     }
   };
 
@@ -3016,7 +3089,57 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({
                           <span>{i18n.changelogViewBtn}</span>
                         </button>
                       )}
+                      {autoUpdate?.status === "readyToRestart" && onRestartForUpdate ? (
+                        <button
+                          type="button"
+                          onClick={onRestartForUpdate}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 text-[11px] font-medium transition-opacity cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>
+                            {lang === "vi"
+                              ? `Khởi động lại để cập nhật v${autoUpdate.version}`
+                              : `Restart to update v${autoUpdate.version}`}
+                          </span>
+                        </button>
+                      ) : autoUpdate?.status === "downloading" ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/30 text-[11px] font-medium">
+                          <RefreshCw className="w-3 h-3 animate-spin" />
+                          <span>
+                            {autoUpdate.progressPercent !== null
+                              ? `${lang === "vi" ? "Đang tải" : "Downloading"} v${autoUpdate.version} (${autoUpdate.progressPercent}%)`
+                              : `${lang === "vi" ? "Đang tải" : "Downloading"} v${autoUpdate.version}...`}
+                          </span>
+                        </span>
+                      ) : (
+                        onCheckForUpdates && (
+                          <button
+                            type="button"
+                            disabled={checkingUpdate || autoUpdate?.status === "installing"}
+                            onClick={handleManualCheckUpdate}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary hover:bg-accent text-foreground border border-border/80 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3 h-3 ${checkingUpdate ? "animate-spin text-primary" : ""}`}
+                            />
+                            <span>
+                              {checkingUpdate
+                                ? lang === "vi"
+                                  ? "Đang kiểm tra..."
+                                  : "Checking..."
+                                : lang === "vi"
+                                  ? "Kiểm tra cập nhật"
+                                  : "Check for updates"}
+                            </span>
+                          </button>
+                        )
+                      )}
                     </div>
+                    {updateCheckNotice && (
+                      <div className="text-[11px] text-muted-foreground mt-1">
+                        {updateCheckNotice}
+                      </div>
+                    )}
                     <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                       {lang === "vi"
                         ? "Ứng dụng quản lý SSH, Terminal, SFTP và điều khiển máy chủ toàn diện."

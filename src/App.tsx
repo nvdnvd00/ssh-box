@@ -163,6 +163,15 @@ import {
   STORE_CHANGED_EVENT,
   type StoreChangedEvent,
 } from "./utils/storeReload";
+import {
+  shouldAutoRelaunchImmediately,
+  shouldDownloadUpdate,
+  shouldRunUpdateCheck,
+  UPDATE_POLL_INTERVAL_MS,
+  type AutoUpdateUiState,
+  type UpdateCheckReason,
+  type UpdateCheckResult,
+} from "./utils/autoUpdateSchedule";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { SessionLogsWorkspace } from "./components/SessionLogsWorkspace";
 import {
@@ -181,11 +190,7 @@ const KEYCHAIN_TABS: TabResources[] = [
 
 const BUNDLED_CHANGELOG = parseChangelogMarkdown(changelogRaw);
 
-type AutoUpdateState =
-  | { status: "idle" }
-  | { status: "downloading"; version: string; progressPercent: number | null }
-  | { status: "installing"; version: string }
-  | { status: "readyToRestart"; version: string; installedOnDisk: boolean };
+type AutoUpdateState = AutoUpdateUiState;
 
 const EMPTY_RESOURCES: ResourcesStoreData = {
   groups: [],
@@ -636,24 +641,53 @@ export default function App() {
   }, [appVersion]);
 
   const updateCheckStartedRef = useRef(false);
+  const updateCheckInFlightRef = useRef(false);
+  const lastUpdateCheckAtRef = useRef(0);
+  const readyUpdateVersionRef = useRef("");
+  const autoUpdateRef = useRef<AutoUpdateState>(autoUpdate);
+  useEffect(() => {
+    autoUpdateRef.current = autoUpdate;
+  }, [autoUpdate]);
   const downloadedUpdateRef = useRef<Update | null>(null);
   const closingForUpdateRef = useRef(false);
 
-  // Automatic zero-click update check & download (fails silently in dev and on mobile).
-  // Do NOT cancel this one-shot ref guard on unmount so React 18 StrictMode does not kill it.
-  useEffect(() => {
-    if (updateCheckStartedRef.current) return;
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
-      return;
-    }
-    updateCheckStartedRef.current = true;
+  // Automatic & manual update check & download (fails silently in dev and on mobile).
+  // Re-checks periodically (30m), on window focus / visibility, and on network reconnect (5m cooldown).
+  const runAutoUpdate = useCallback(
+    async (reason: UpdateCheckReason): Promise<UpdateCheckResult> => {
+      if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+        return reason === "manual" ? "error" : "skipped";
+      }
+      if (
+        !shouldRunUpdateCheck({
+          reason,
+          now: Date.now(),
+          lastCheckedAt: lastUpdateCheckAtRef.current,
+          inFlight: updateCheckInFlightRef.current,
+          isInstalling: autoUpdateRef.current.status === "installing",
+        })
+      ) {
+        return "skipped";
+      }
 
-    const runAutoUpdate = async () => {
+      updateCheckInFlightRef.current = true;
+      lastUpdateCheckAtRef.current = Date.now();
+      const prevState = autoUpdateRef.current;
+
       try {
         const update = await check();
-        if (!update) return;
+        if (!update) return "upToDate";
 
         const cleanVersion = normalizeVersion(update.version);
+        if (
+          !shouldDownloadUpdate({
+            incomingVersion: cleanVersion,
+            readyVersion: readyUpdateVersionRef.current,
+          })
+        ) {
+          return "ready";
+        }
+
         setAutoUpdate({
           status: "downloading",
           version: cleanVersion,
@@ -694,16 +728,22 @@ export default function App() {
           body: update.body,
         });
 
-        if (tabsCountRef.current === 0) {
+        if (
+          shouldAutoRelaunchImmediately({
+            reason,
+            openTabsCount: tabsCountRef.current,
+          })
+        ) {
           setAutoUpdate({ status: "installing", version: cleanVersion });
           await update.install({ restartAfterInstall: true });
           await relaunch();
-          return;
+          return "ready";
         }
 
         if (!isWindowsDesktop) {
           // macOS/Linux: replace bundle on disk without exiting active SSH sessions.
           await update.install();
+          readyUpdateVersionRef.current = cleanVersion;
           setAutoUpdate({
             status: "readyToRestart",
             version: cleanVersion,
@@ -712,19 +752,63 @@ export default function App() {
         } else {
           // Windows: NSIS installer exits the app on install(), so defer until close or user click.
           downloadedUpdateRef.current = update;
+          readyUpdateVersionRef.current = cleanVersion;
           setAutoUpdate({
             status: "readyToRestart",
             version: cleanVersion,
             installedOnDisk: false,
           });
         }
+        return "ready";
       } catch {
-        setAutoUpdate({ status: "idle" });
+        // Keep an already-staged update banner intact on transient network errors.
+        setAutoUpdate(
+          prevState.status === "readyToRestart" ? prevState : { status: "idle" },
+        );
+        return "error";
+      } finally {
+        updateCheckInFlightRef.current = false;
+      }
+    },
+    [isWindowsDesktop],
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    if (!updateCheckStartedRef.current) {
+      updateCheckStartedRef.current = true;
+      void runAutoUpdate("startup");
+    }
+
+    const intervalId = window.setInterval(() => {
+      void runAutoUpdate("periodic");
+    }, UPDATE_POLL_INTERVAL_MS);
+
+    const handleFocus = () => {
+      void runAutoUpdate("focus");
+    };
+    const handleOnline = () => {
+      void runAutoUpdate("online");
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void runAutoUpdate("focus");
       }
     };
 
-    void runAutoUpdate();
-  }, [isWindowsDesktop]);
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [runAutoUpdate]);
 
   // Windows deferred install: apply downloaded update silently when the user closes the window.
   useEffect(() => {
@@ -4116,6 +4200,9 @@ export default function App() {
               onChangeTheme={handleUpdateTheme}
               onChangeAppSettings={handleUpdateAppSettings}
               onUpdateResources={handleUpdateResources}
+              autoUpdate={autoUpdate}
+              onCheckForUpdates={() => runAutoUpdate("manual")}
+              onRestartForUpdate={handleRestartForUpdate}
               onOpenChangelog={() =>
                 setChangelogModal({
                   mode: "history",

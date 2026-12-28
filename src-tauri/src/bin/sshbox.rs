@@ -80,7 +80,177 @@ COMMANDS:
   installer scan|search|install|uninstall|enable-service|refresh
                                           Manage packages on remote hosts or local
   mcp                                     Start standalone stdio MCP server (JSON-RPC 2.0)
+  help [command]                          Show general or command-specific help
 ";
+
+fn command_help(cmd: &str) -> Option<&'static str> {
+    Some(match cmd {
+        "status" => "\
+sshbox status [--json]
+  Show CLI version, resolved data dir, active policy, active workspace, and counts.
+",
+        "workspaces" => "\
+sshbox workspaces <subcommand>
+  list                 List all workspaces with active and read-only status
+  active [id|name]     Show or switch the active workspace (blocked in read-only)
+",
+        "hosts" => "\
+sshbox hosts <subcommand> [options]
+  list [--group G] [--tag T] [--query Q] [--full]
+                       List hosts across all workspaces (compact JSON by default; --full adds notes)
+  get <host>           Show host metadata and full markdown note (never secrets)
+  add --alias A --host H [--user U] [--port P] [--group G] [--tag T]...
+      [--remark R] [--note N] [--password-stdin]
+  update <host> [--alias A] [--host H] [--user U] [--port P]
+         [--group G] [--remark R] [--note N] [--password-stdin]
+  note <host> [--set TEXT | --stdin]
+                       Print or update a host's markdown note
+  delete <host> --yes  Delete a custom host (destructive)
+  test <host>          Verify SSH connectivity and authentication
+",
+        "exec" => "\
+sshbox exec <host> [--timeout SECS] [--] <command...>
+  Execute a shell command over SSH. Pass '--' before remote flags like '--help'.
+  Policy (standard): high-risk commands require --yes; prod mutations require --allow-prod.
+  Use --raw to disable secret redaction.
+",
+        "sftp" => "\
+sshbox sftp <subcommand> [args]
+  ls <host> [path]                         List remote directory
+  cat <host> <remote-path>                 Read UTF-8 file (max 2 MB, redacted unless --raw)
+  write <host> <remote-path> [--content T | --stdin]
+  get <host> <remote-path> <local-dir>     Download file/dir into <local-dir>
+  put <host> <local-path> <remote-dir>     Upload file/dir into <remote-dir>
+  mkdir <host> <remote-path>               Create remote directory
+  mv <host> <old-path> <new-path>          Rename/move remote entry
+  rm <host> <remote-path> --yes            Delete remote entry (high-risk)
+  chmod <host> <mode> <remote-path>        Set octal permissions (e.g. 0644, 755)
+",
+        "audit" => "\
+sshbox audit [--limit N] [--json]
+  Read recent CLI/MCP/AI audit log entries from ai-audit.jsonl (max 200).
+",
+        "groups" => "\
+sshbox groups <subcommand>
+  list                                     List machine groups
+  add --name N [--remark R]                Create or update a group
+  rename <old> <new>                       Rename a group tree and update hosts
+  delete <id|name> --yes                   Delete a group and reassign hosts to Production
+",
+        "tags" => "\
+sshbox tags <subcommand>
+  list                                     List machine tags
+  add --name N [--color #HEX]              Create or update a tag
+  delete <id|name> --yes                   Delete a tag and strip it from hosts
+",
+        "identities" => "\
+sshbox identities <subcommand>
+  list                                     List reusable SSH identities (no passwords)
+  add --name N --user U [--key-id K] [--remark R] [--password-stdin]
+  delete <id|name> --yes                   Delete an identity
+",
+        "keys" => "\
+sshbox keys <subcommand>
+  list                                     List SSH keys metadata & public keys (no private keys)
+  generate --name N [--type ed25519|rsa|ecdsa] [--remark R] [--passphrase-stdin]
+  import --name N --private-key-file F [--public-key-file P] [--remark R] [--passphrase-stdin]
+  export-to-host <key> <host>              Install public key on remote host
+  delete <id|name> --yes                   Delete an SSH key
+",
+        "proxies" => "\
+sshbox proxies <subcommand>
+  list                                     List SOCKS5/HTTP CONNECT proxy profiles (no passwords)
+  add --name N --type socks5|httpConnect --host H --port P [--user U] [--remark R] [--password-stdin]
+  delete <id|name> --yes                   Delete a proxy profile
+",
+        "known-hosts" => "\
+sshbox known-hosts <subcommand>
+  list                                     List known_hosts entries
+  delete <pattern> [--type KEY_TYPE] --yes Delete matching known_hosts entries
+  clear --yes                              Clear all known_hosts entries
+",
+        "pf" => "\
+sshbox pf <subcommand>
+  list                                     List port forwarding rules
+  add --name N --host <host> --mode local|remote|dynamic --local-port P
+      [--local-host H] [--remote-host H] [--remote-port P]
+      [--target-host H] [--target-port P] [--remark R]
+  delete <id|name> --yes                   Delete a port forwarding rule
+  run <id|name>                            Run tunnel in foreground (Ctrl+C to stop)
+",
+        "snippets" => "\
+sshbox snippets <subcommand>
+  list [--query Q]                         List saved snippets
+  add --name N (--code TEXT | --stdin) [--package PKG_ID] [--remark R]
+  delete <id|name> --yes                   Delete a snippet
+  run <snippet> --host <h>... [--group G] [--code TEXT] [--timeout SECS]
+  packages list | add --name N [--remark R] | delete <id|name> --yes
+",
+        "docker" => "\
+sshbox docker <subcommand>
+  ps <host>                                Fetch full Docker snapshot
+  inspect <host> <container>               Inspect container JSON
+  logs <host> <container> [--tail N] [--timestamps]
+  action <host> <scope> <action> [target]  scope: container|compose|image|volume|network
+                                           rm/prune/down require --yes under standard policy
+",
+        "metrics" => "\
+sshbox metrics <host> [--json]
+  Collect live CPU, memory, disk, load, uptime, and process metrics from a Linux host.
+",
+        "ps" => "\
+sshbox ps kill <host> <pid> [--force]
+  Send SIGTERM (or SIGKILL with --force/-9, which requires --yes under standard policy).
+",
+        "logs" => "\
+sshbox logs <subcommand>
+  list [--query Q]                         List recorded session logs
+  read <file> [--offset N] [--max-bytes N] Read a redacted page of a session log
+  delete <file> --yes                      Delete one session log
+  clear [--older-than-days N] --yes        Clear session logs
+",
+        "vps" => "\
+sshbox vps <subcommand> [args] [--sudo-password-stdin]
+  probe <host>
+  sshd get|apply <host> --file F | finish <host> [--port P] | revert <host>
+  firewall list|add <host> --action allow|deny --port P [--proto P] [--source S]
+           delete <host> --index N | enable <host> | disable <host>
+  keys list|authorize <host> <user> (--key LINE | --stdin) | revoke <host> <user> <key-body>
+  users create <host> <user> [--sudo none|nopasswd|password]
+        lock|unlock <host> <user> | sudo <host> <user> <none|nopasswd|password>
+  Sudo password is accepted only via --sudo-password-stdin or SSHBOX_SUDO_PASSWORD.
+",
+        "topology" => "\
+sshbox topology <subcommand>
+  list [--full]                            List compact summaries (add --full for nodes/edges)
+  get <id|name>                            Get full topology diagram JSON
+  save --file <topology.json>              Create or update a topology diagram
+  delete <id|name> --yes                   Delete a topology diagram
+  discover <host>...                       Connect and infer live service/network links
+",
+        "sync" => "\
+sshbox sync <subcommand>
+  status <workspace>                       Show pending changes and sync state
+  run <workspace> [--mode sync|pullOnly] [--message M]
+  revert <workspace> --change-id <id>... --yes
+",
+        "installer" => "\
+sshbox installer <subcommand>
+  scan <host|local> [--os linux|macos|windows]
+  search <host|local> <query> [--os ...]
+  install <host|local> <manager> <package> [--os ...]
+  uninstall <host|local> <manager> <package> [--os ...] --yes
+  enable-service <host|local> <service> [--os ...]
+  refresh <host|local> [--os ...]
+",
+        "mcp" => "\
+sshbox mcp
+  Start the standalone stdio MCP server (JSON-RPC 2.0, 55 tools across all workspaces).
+  Respects --workspace, --policy, and settings.cliPolicy.
+",
+        _ => return None,
+    })
+}
 
 #[derive(Default)]
 struct GlobalOpts {
@@ -205,8 +375,30 @@ async fn run(args: Vec<String>) -> Result<(), (String, bool)> {
         }
         return Ok(());
     }
-    if opts.help || rest.is_empty() {
+    if rest.is_empty() {
         print!("{HELP_TEXT}");
+        return Ok(());
+    }
+    if rest[0] == "help" {
+        if let Some(target) = rest.get(1) {
+            if let Some(text) = command_help(target) {
+                print!("{text}");
+                return Ok(());
+            }
+            return Err((
+                format!("Unknown command '{target}'. Run 'sshbox help' for available commands."),
+                opts.json,
+            ));
+        }
+        print!("{HELP_TEXT}");
+        return Ok(());
+    }
+    if opts.help || rest.get(1).map(String::as_str) == Some("help") {
+        if let Some(text) = command_help(&rest[0]) {
+            print!("{text}");
+        } else {
+            print!("{HELP_TEXT}");
+        }
         return Ok(());
     }
 
@@ -2873,5 +3065,68 @@ async fn main() {
             eprintln!("error: {msg}");
         }
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_exists_for_all_top_level_commands() {
+        let cmds = [
+            "status",
+            "workspaces",
+            "hosts",
+            "exec",
+            "sftp",
+            "audit",
+            "groups",
+            "tags",
+            "identities",
+            "keys",
+            "proxies",
+            "known-hosts",
+            "pf",
+            "snippets",
+            "docker",
+            "metrics",
+            "ps",
+            "logs",
+            "vps",
+            "topology",
+            "sync",
+            "installer",
+            "mcp",
+        ];
+        for cmd in cmds {
+            assert!(
+                command_help(cmd).is_some(),
+                "missing help text for command '{cmd}'"
+            );
+        }
+        assert!(command_help("nonexistent").is_none());
+    }
+
+    #[test]
+    fn double_dash_preserves_remote_help_flag() {
+        let args = vec!["exec", "api", "--", "ls", "--help"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let (opts, rest) = parse_global_opts(args).unwrap();
+        assert!(!opts.help);
+        assert_eq!(rest, vec!["exec", "api", "--", "ls", "--help"]);
+    }
+
+    #[test]
+    fn subcommand_help_flag_sets_help_for_target_command() {
+        let args = vec!["hosts", "--help"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let (opts, rest) = parse_global_opts(args).unwrap();
+        assert!(opts.help);
+        assert_eq!(rest, vec!["hosts"]);
     }
 }
